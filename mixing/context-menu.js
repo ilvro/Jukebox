@@ -448,6 +448,58 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             menu.appendChild(playAndStopItem);
         }
 
+        if (typeof actions.previewLoopSeam === 'function') {
+            const previewSeamItem = document.createElement('div');
+            previewSeamItem.className = 'context-menu-item';
+            previewSeamItem.textContent = 'Preview Loop Seam';
+            Object.assign(previewSeamItem.style, {
+                cursor: 'default',
+                padding: '5px 5px 5px 15px',
+                transition: 'all 0.3s ease',
+                borderLeft: '2px solid transparent',
+                color: '#7ed8ff'
+            });
+            previewSeamItem.addEventListener('mouseover', () => {
+                previewSeamItem.style.borderLeft = '2px solid #4a9eff';
+                previewSeamItem.style.backgroundColor = 'rgba(74, 158, 255, 0.14)';
+            });
+            previewSeamItem.addEventListener('mouseout', () => {
+                previewSeamItem.style.borderLeft = '2px solid transparent';
+                previewSeamItem.style.backgroundColor = 'transparent';
+            });
+            previewSeamItem.addEventListener('click', () => {
+                actions.previewLoopSeam();
+                destroyMenu();
+            });
+            menu.appendChild(previewSeamItem);
+        }
+
+        if (typeof actions.exportExtendedLoop === 'function') {
+            const exportLoopItem = document.createElement('div');
+            exportLoopItem.className = 'context-menu-item';
+            exportLoopItem.textContent = 'Export Extended Loop…';
+            Object.assign(exportLoopItem.style, {
+                cursor: 'default',
+                padding: '5px 5px 5px 15px',
+                transition: 'all 0.3s ease',
+                borderLeft: '2px solid transparent',
+                color: '#2bdba0'
+            });
+            exportLoopItem.addEventListener('mouseover', () => {
+                exportLoopItem.style.borderLeft = '2px solid #2bdba0';
+                exportLoopItem.style.backgroundColor = 'rgba(43, 219, 160, 0.14)';
+            });
+            exportLoopItem.addEventListener('mouseout', () => {
+                exportLoopItem.style.borderLeft = '2px solid transparent';
+                exportLoopItem.style.backgroundColor = 'transparent';
+            });
+            exportLoopItem.addEventListener('click', () => {
+                actions.exportExtendedLoop();
+                destroyMenu();
+            });
+            menu.appendChild(exportLoopItem);
+        }
+
         if (typeof actions.removeSelectedRegion === 'function') {
             const removeSelectionItem = document.createElement('div');
             removeSelectionItem.className = 'context-menu-item';

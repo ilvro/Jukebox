@@ -2163,6 +2163,147 @@ dialog.default-presets-dialog::backdrop {
     background: rgba(238, 66, 14, 0.36);
 }
 
+.jukebox-loop-export-dialog {
+    width: min(500px, 100%);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+}
+
+.jukebox-loop-export-subtitle {
+    margin: 0 0 16px;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 13px;
+}
+
+.jukebox-loop-export-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+}
+
+.jukebox-loop-export-field label,
+.jukebox-loop-export-label {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.8);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.jukebox-loop-export-input,
+.jukebox-loop-export-select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+}
+
+.jukebox-loop-export-select option {
+    background: #181818;
+    color: #fff;
+}
+
+.jukebox-loop-export-input:focus,
+.jukebox-loop-export-select:focus {
+    outline: none;
+    border-color: rgba(43, 219, 160, 0.8);
+}
+
+.jukebox-loop-export-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.jukebox-loop-export-chip {
+    padding: 5px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.85);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.jukebox-loop-export-chip:hover {
+    border-color: rgba(43, 219, 160, 0.6);
+}
+
+.jukebox-loop-export-chip.active {
+    border-color: #2bdba0;
+    background: rgba(43, 219, 160, 0.2);
+    color: #fff;
+}
+
+.jukebox-loop-export-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.jukebox-loop-export-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.88);
+    cursor: pointer;
+    user-select: none;
+}
+
+.jukebox-loop-export-checkbox input {
+    accent-color: #2bdba0;
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+}
+
+.jukebox-loop-export-summary {
+    margin: 4px 0 0;
+    padding: 9px 12px;
+    border-radius: 6px;
+    background: rgba(43, 219, 160, 0.1);
+    border: 1px solid rgba(43, 219, 160, 0.28);
+    color: #b7f5de;
+    font-size: 13px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.jukebox-loop-export-actions {
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.jukebox-loop-export-actions-right {
+    display: flex;
+    gap: 10px;
+}
+
+.jukebox-confirm-actions .jukebox-confirm-primary {
+    border-color: rgba(43, 219, 160, 0.75);
+    background: rgba(43, 219, 160, 0.22);
+    color: #e9fff7;
+}
+
+.jukebox-confirm-actions .jukebox-confirm-primary:hover,
+.jukebox-confirm-actions .jukebox-confirm-primary:focus-visible {
+    border-color: #2bdba0;
+    background: rgba(43, 219, 160, 0.36);
+}
+
 .song-item input {
     font-size: 18px;
     margin: 10px 0 0px;

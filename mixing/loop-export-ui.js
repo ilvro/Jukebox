@@ -1,0 +1,558 @@
+import { planExtendedLoop } from '../loop-export.mjs';
+import { formatTime } from '../playback-guards.mjs';
+
+const DURATION_PRESETS = [
+    { label: '1x (Clip)', mode: 'reps', value: 1 },
+    { label: '5 min', mode: 'duration', value: 300 },
+    { label: '10 min', mode: 'duration', value: 600 },
+    { label: '12 min', mode: 'duration', value: 720 },
+    { label: '15 min', mode: 'duration', value: 900 },
+    { label: '30 min', mode: 'duration', value: 1800 }
+];
+
+const CROSSFADE_PRESETS = [
+    { label: '0s (Hard)', value: 0 },
+    { label: '1s', value: 1 },
+    { label: '2s (Smooth)', value: 2 }
+];
+
+function normalizeMarkersBefore(markers, limitSeconds) {
+    return (Array.isArray(markers) ? markers : [])
+        .map(marker => (typeof marker === 'number'
+            ? { time: marker, text: '' }
+            : { time: Number(marker?.time), text: String(marker?.text || '').trim() }))
+        .filter(marker => Number.isFinite(marker.time) && marker.time > 0.2 && marker.time < limitSeconds - 0.2)
+        .sort((a, b) => a.time - b.time);
+}
+
+export function promptExtendedLoopExport({
+    songTitle = 'Track',
+    audioDuration = 0,
+    region,
+    markers = [],
+    defaultCrossfade = 0,
+    onPreviewSeam = null
+}) {
+    return new Promise(resolve => {
+        const previousModal = document.querySelector('.jukebox-confirm-overlay');
+        previousModal?.remove();
+
+        const regionStart = Number(region?.start) || 0;
+        const regionEnd = Number(region?.end) || 0;
+        const regionDuration = Math.max(0.25, regionEnd - regionStart);
+        const maxCrossfade = Math.min(5, Math.round(regionDuration * 0.4 * 10) / 10);
+
+        const state = {
+            title: `${songTitle} (Extended - Loop)`,
+            mode: 'duration',
+            targetDuration: 720, // 12 min default (Fungi Link sweet spot)
+            repetitions: 1,
+            crossfade: Math.min(maxCrossfade, Number(defaultCrossfade) || 0),
+            includeIntro: false,
+            introStart: 0,
+            fadeIn: 0,
+            fadeOut: 4,
+            format: 'mp3'
+        };
+
+        const overlay = document.createElement('div');
+        overlay.className = 'jukebox-confirm-overlay';
+        overlay.setAttribute('role', 'presentation');
+
+        const dialog = document.createElement('div');
+        dialog.className = 'jukebox-confirm-dialog jukebox-loop-export-dialog';
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.setAttribute('aria-labelledby', 'export-loop-title');
+
+        const heading = document.createElement('h2');
+        heading.id = 'export-loop-title';
+        heading.textContent = 'Export Extended Loop';
+
+        const subtitle = document.createElement('p');
+        subtitle.className = 'jukebox-loop-export-subtitle';
+        subtitle.textContent = `Region ${formatTime(regionStart)} → ${formatTime(regionEnd)} (${formatTime(regionDuration)})`;
+
+        // Title field
+        const titleField = document.createElement('div');
+        titleField.className = 'jukebox-loop-export-field';
+        const titleLabel = document.createElement('label');
+        titleLabel.htmlFor = 'loop-export-title-input';
+        titleLabel.textContent = 'Output filename';
+        const titleInput = document.createElement('input');
+        titleInput.id = 'loop-export-title-input';
+        titleInput.type = 'text';
+        titleInput.className = 'jukebox-loop-export-input';
+        titleInput.value = state.title;
+        titleInput.addEventListener('input', () => {
+            state.title = titleInput.value;
+        });
+        titleField.append(titleLabel, titleInput);
+
+        // Target duration field
+        const durationField = document.createElement('div');
+        durationField.className = 'jukebox-loop-export-field';
+        const durationLabel = document.createElement('div');
+        durationLabel.className = 'jukebox-loop-export-label';
+        durationLabel.innerHTML = '<span>Target length</span>';
+        const durationChips = document.createElement('div');
+        durationChips.className = 'jukebox-loop-export-chips';
+
+        const customMinutesInput = document.createElement('input');
+        customMinutesInput.type = 'number';
+        customMinutesInput.min = '1';
+        customMinutesInput.max = '60';
+        customMinutesInput.step = '1';
+        customMinutesInput.value = String(Math.round(state.targetDuration / 60));
+        customMinutesInput.className = 'jukebox-loop-export-input';
+        customMinutesInput.style.width = '78px';
+        customMinutesInput.style.padding = '4px 8px';
+        customMinutesInput.title = 'Custom duration in minutes';
+        customMinutesInput.setAttribute('aria-label', 'Custom duration in minutes');
+
+        const durationPresetButtons = DURATION_PRESETS.map(preset => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jukebox-loop-export-chip';
+            btn.textContent = preset.label;
+            btn.addEventListener('click', () => {
+                state.mode = preset.mode;
+                if (preset.mode === 'reps') {
+                    state.repetitions = preset.value;
+                    if (state.fadeOut === 4) {
+                        state.fadeOut = 0;
+                        fadeOutInput.value = '0';
+                    }
+                } else {
+                    state.targetDuration = preset.value;
+                    customMinutesInput.value = String(Math.round(preset.value / 60));
+                    if (state.fadeOut === 0) {
+                        state.fadeOut = 4;
+                        fadeOutInput.value = '4';
+                    }
+                }
+                syncUI();
+            });
+            durationChips.appendChild(btn);
+            return { preset, btn };
+        });
+
+        customMinutesInput.addEventListener('input', () => {
+            const mins = Number(customMinutesInput.value);
+            if (Number.isFinite(mins) && mins > 0) {
+                state.mode = 'duration';
+                state.targetDuration = Math.min(3600, Math.max(10, mins * 60));
+                syncUI();
+            }
+        });
+        durationChips.appendChild(customMinutesInput);
+        durationField.append(durationLabel, durationChips);
+
+        // Crossfade field
+        const crossfadeField = document.createElement('div');
+        crossfadeField.className = 'jukebox-loop-export-field';
+        const crossfadeLabel = document.createElement('div');
+        crossfadeLabel.className = 'jukebox-loop-export-label';
+        const crossfadeTitle = document.createElement('span');
+        crossfadeTitle.textContent = 'Loop seam crossfade';
+        const crossfadeReadout = document.createElement('span');
+        crossfadeLabel.append(crossfadeTitle, crossfadeReadout);
+
+        const crossfadeSlider = document.createElement('input');
+        crossfadeSlider.type = 'range';
+        crossfadeSlider.min = '0';
+        crossfadeSlider.max = String(maxCrossfade);
+        crossfadeSlider.step = '0.1';
+        crossfadeSlider.value = String(state.crossfade);
+        crossfadeSlider.className = 'filter-slider';
+        crossfadeSlider.addEventListener('input', () => {
+            state.crossfade = Number(crossfadeSlider.value) || 0;
+            syncUI();
+        });
+
+        const crossfadeChips = document.createElement('div');
+        crossfadeChips.className = 'jukebox-loop-export-chips';
+        const crossfadePresetButtons = CROSSFADE_PRESETS.map(preset => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jukebox-loop-export-chip';
+            btn.textContent = preset.label;
+            btn.disabled = preset.value > maxCrossfade;
+            btn.addEventListener('click', () => {
+                state.crossfade = Math.min(maxCrossfade, preset.value);
+                crossfadeSlider.value = String(state.crossfade);
+                syncUI();
+            });
+            crossfadeChips.appendChild(btn);
+            return { preset, btn };
+        });
+        crossfadeField.append(crossfadeLabel, crossfadeSlider, crossfadeChips);
+
+        // Intro option
+        const introField = document.createElement('div');
+        introField.className = 'jukebox-loop-export-field';
+        const introCheckboxLabel = document.createElement('label');
+        introCheckboxLabel.className = 'jukebox-loop-export-checkbox';
+        const introCheckbox = document.createElement('input');
+        introCheckbox.type = 'checkbox';
+        introCheckbox.disabled = regionStart <= 0.2;
+        const introText = document.createElement('span');
+        introText.textContent = regionStart <= 0.2
+            ? 'Include intro before loop (region already starts at 0:00)'
+            : 'Include intro before entering the loop';
+        introCheckboxLabel.append(introCheckbox, introText);
+
+        const introSelect = document.createElement('select');
+        introSelect.className = 'jukebox-loop-export-select';
+        introSelect.hidden = true;
+        const startOpt = document.createElement('option');
+        startOpt.value = '0';
+        startOpt.textContent = `From track start (0:00 → ${formatTime(regionStart)})`;
+        introSelect.appendChild(startOpt);
+
+        normalizeMarkersBefore(markers, regionStart).forEach(marker => {
+            const opt = document.createElement('option');
+            opt.value = String(marker.time);
+            const label = marker.text ? `${marker.text} (${formatTime(marker.time)})` : `Marker at ${formatTime(marker.time)}`;
+            opt.textContent = `From ${label}`;
+            introSelect.appendChild(opt);
+        });
+
+        introCheckbox.addEventListener('change', () => {
+            state.includeIntro = introCheckbox.checked;
+            introSelect.hidden = !state.includeIntro;
+            syncUI();
+        });
+        introSelect.addEventListener('change', () => {
+            state.introStart = Number(introSelect.value) || 0;
+            syncUI();
+        });
+        introField.append(introCheckboxLabel, introSelect);
+
+        // Fade In / Fade Out row
+        const fadesRow = document.createElement('div');
+        fadesRow.className = 'jukebox-loop-export-row';
+
+        const fadeInField = document.createElement('div');
+        fadeInField.className = 'jukebox-loop-export-field';
+        const fadeInLabel = document.createElement('label');
+        fadeInLabel.htmlFor = 'loop-export-fadein';
+        fadeInLabel.textContent = 'Fade in (s)';
+        const fadeInInput = document.createElement('input');
+        fadeInInput.id = 'loop-export-fadein';
+        fadeInInput.type = 'number';
+        fadeInInput.min = '0';
+        fadeInInput.max = '15';
+        fadeInInput.step = '0.5';
+        fadeInInput.value = String(state.fadeIn);
+        fadeInInput.className = 'jukebox-loop-export-input';
+        fadeInInput.addEventListener('input', () => {
+            state.fadeIn = Math.max(0, Number(fadeInInput.value) || 0);
+            syncUI();
+        });
+        fadeInField.append(fadeInLabel, fadeInInput);
+
+        const fadeOutField = document.createElement('div');
+        fadeOutField.className = 'jukebox-loop-export-field';
+        const fadeOutLabel = document.createElement('label');
+        fadeOutLabel.htmlFor = 'loop-export-fadeout';
+        fadeOutLabel.textContent = 'Fade out (s)';
+        const fadeOutInput = document.createElement('input');
+        fadeOutInput.id = 'loop-export-fadeout';
+        fadeOutInput.type = 'number';
+        fadeOutInput.min = '0';
+        fadeOutInput.max = '20';
+        fadeOutInput.step = '0.5';
+        fadeOutInput.value = String(state.fadeOut);
+        fadeOutInput.className = 'jukebox-loop-export-input';
+        fadeOutInput.addEventListener('input', () => {
+            state.fadeOut = Math.max(0, Number(fadeOutInput.value) || 0);
+            syncUI();
+        });
+        fadeOutField.append(fadeOutLabel, fadeOutInput);
+
+        fadesRow.append(fadeInField, fadeOutField);
+
+        // Format toggle
+        const formatField = document.createElement('div');
+        formatField.className = 'jukebox-loop-export-field';
+        const formatLabel = document.createElement('div');
+        formatLabel.className = 'jukebox-loop-export-label';
+        formatLabel.textContent = 'Format';
+        const formatChips = document.createElement('div');
+        formatChips.className = 'jukebox-loop-export-chips';
+
+        const formatButtons = [
+            { value: 'mp3', label: 'MP3 (Audio · Discord / Jukebox)' },
+            { value: 'mp4', label: 'MP4 (Video + Cover · YouTube)' }
+        ].map(fmt => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'jukebox-loop-export-chip';
+            btn.textContent = fmt.label;
+            btn.addEventListener('click', () => {
+                state.format = fmt.value;
+                syncUI();
+            });
+            formatChips.appendChild(btn);
+            return { fmt, btn };
+        });
+        formatField.append(formatLabel, formatChips);
+
+        // Live summary bar
+        const summary = document.createElement('div');
+        summary.className = 'jukebox-loop-export-summary';
+        const summaryLeft = document.createElement('span');
+        const summaryRight = document.createElement('strong');
+        summary.append(summaryLeft, summaryRight);
+
+        // Footer actions
+        const actions = document.createElement('div');
+        actions.className = 'jukebox-confirm-actions jukebox-loop-export-actions';
+
+        const previewBtn = document.createElement('button');
+        previewBtn.type = 'button';
+        previewBtn.textContent = 'Preview Seam';
+        if (typeof onPreviewSeam === 'function') {
+            previewBtn.addEventListener('click', () => {
+                onPreviewSeam(state.crossfade > 0.05);
+            });
+        } else {
+            previewBtn.hidden = true;
+        }
+
+        const rightActions = document.createElement('div');
+        rightActions.className = 'jukebox-loop-export-actions-right';
+
+        const cancelButton = document.createElement('button');
+        cancelButton.type = 'button';
+        cancelButton.className = 'jukebox-confirm-cancel';
+        cancelButton.textContent = 'Cancel';
+
+        const exportButton = document.createElement('button');
+        exportButton.type = 'button';
+        exportButton.className = 'jukebox-confirm-primary';
+        exportButton.textContent = 'Export';
+
+        rightActions.append(cancelButton, exportButton);
+        actions.append(previewBtn, rightActions);
+
+        const buildOptions = () => ({
+            audioDuration,
+            regionStart,
+            regionEnd,
+            includeIntro: state.includeIntro,
+            introStart: state.introStart,
+            crossfade: state.crossfade,
+            fadeIn: state.fadeIn,
+            fadeOut: state.fadeOut,
+            format: state.format,
+            ...(state.mode === 'reps'
+                ? { repetitions: state.repetitions }
+                : { targetDuration: state.targetDuration })
+        });
+
+        const syncUI = () => {
+            durationPresetButtons.forEach(({ preset, btn }) => {
+                const isActive = preset.mode === state.mode && (
+                    preset.mode === 'reps'
+                        ? preset.value === state.repetitions
+                        : preset.value === state.targetDuration
+                );
+                btn.classList.toggle('active', isActive);
+            });
+
+            crossfadeReadout.textContent = state.crossfade <= 0.01
+                ? '0s (Hard cut)'
+                : `${state.crossfade.toFixed(1)}s`;
+            crossfadePresetButtons.forEach(({ preset, btn }) => {
+                btn.classList.toggle('active', Math.abs(preset.value - state.crossfade) < 0.05);
+            });
+
+            formatButtons.forEach(({ fmt, btn }) => {
+                btn.classList.toggle('active', fmt.value === state.format);
+            });
+
+            try {
+                const plan = planExtendedLoop(buildOptions());
+                const parts = [];
+                if (plan.includeIntro) parts.push(`Intro ${formatTime(plan.introDuration)}`);
+                parts.push(`${plan.repetitions} ${plan.repetitions === 1 ? 'pass' : 'loops'}`);
+                if (plan.crossfade > 0 && plan.repetitions > 1) {
+                    parts.push(`${plan.crossfade.toFixed(1)}s crossfade`);
+                }
+                summaryLeft.textContent = parts.join(' · ');
+                summaryRight.textContent = `Total ${formatTime(plan.totalDuration)} (.${plan.format})`;
+                exportButton.disabled = false;
+            } catch (error) {
+                summaryLeft.textContent = error.message || 'Invalid settings';
+                summaryRight.textContent = '';
+                exportButton.disabled = true;
+            }
+        };
+
+        let settled = false;
+        const finish = result => {
+            if (settled) return;
+            settled = true;
+            document.removeEventListener('keydown', handleKeydown);
+            overlay.classList.remove('visible');
+            overlay.addEventListener('transitionend', () => overlay.remove(), { once: true });
+            setTimeout(() => overlay.remove(), 250);
+            resolve(result);
+        };
+        const handleKeydown = event => {
+            if (event.key === 'Escape') finish(null);
+        };
+
+        cancelButton.addEventListener('click', () => finish(null));
+        exportButton.addEventListener('click', () => {
+            finish({
+                title: (state.title || `${songTitle} (Extended - Loop)`).trim(),
+                options: buildOptions()
+            });
+        });
+        overlay.addEventListener('mousedown', event => {
+            if (event.target === overlay) finish(null);
+        });
+        dialog.addEventListener('mousedown', event => event.stopPropagation());
+        document.addEventListener('keydown', handleKeydown);
+
+        dialog.append(
+            heading,
+            subtitle,
+            titleField,
+            durationField,
+            crossfadeField,
+            introField,
+            fadesRow,
+            formatField,
+            summary,
+            actions
+        );
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+        syncUI();
+
+        requestAnimationFrame(() => {
+            overlay.classList.add('visible');
+            titleInput.focus();
+            titleInput.select();
+        });
+    });
+}
+
+async function resolveCoverBlob(state) {
+    if (state?.thumbnailFile instanceof Blob) return state.thumbnailFile;
+    const url = state?.thumbnailStaticUrl || state?.element?.querySelector('img')?.src;
+    if (!url) return null;
+    try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        return await res.blob();
+    } catch {
+        return null;
+    }
+}
+
+export async function exportExtendedLoopViaServer({
+    apiUrl,
+    audioUrl,
+    sourceFile,
+    songState,
+    title,
+    options,
+    onStatus
+}) {
+    onStatus?.('Checking local FFmpeg server…');
+    try {
+        const statusResponse = await fetch(`${apiUrl}/edit/audio/status`);
+        if (!statusResponse.ok) throw new Error('Audio edit endpoint is unavailable');
+        const status = await statusResponse.json();
+        if (!status.loopExportVersion || status.loopExportVersion < 1) {
+            throw new Error('Server needs restart');
+        }
+    } catch {
+        throw new Error(
+            'Extended loop export needs the updated local Jukebox server. Restart it with "node server.js" and try again.'
+        );
+    }
+
+    const serverResultPrefix = `${apiUrl}/edit/audio/result/`;
+    const isExistingServerResult = typeof audioUrl === 'string' && audioUrl.startsWith(serverResultPrefix);
+    let sourceBlob = null;
+    let sourceResult = '';
+
+    if (isExistingServerResult) {
+        sourceResult = decodeURIComponent(new URL(audioUrl).pathname.split('/').pop());
+    } else if (sourceFile instanceof Blob) {
+        sourceBlob = sourceFile;
+    } else if (audioUrl) {
+        onStatus?.('Loading source audio…');
+        const audioRes = await fetch(audioUrl);
+        if (!audioRes.ok) throw new Error('Could not read the source audio for export.');
+        sourceBlob = await audioRes.blob();
+    } else {
+        throw new Error('The source audio file is unavailable.');
+    }
+
+    let coverToken = '';
+    if (options.format === 'mp4') {
+        onStatus?.('Uploading cover art for MP4…');
+        const coverBlob = await resolveCoverBlob(songState);
+        if (coverBlob) {
+            const coverRes = await fetch(`${apiUrl}/edit/audio/upload-cover`, {
+                method: 'POST',
+                headers: { 'Content-Type': coverBlob.type || 'image/jpeg' },
+                body: coverBlob
+            });
+            if (coverRes.ok) {
+                const coverData = await coverRes.json();
+                coverToken = coverData.coverToken || '';
+            }
+        }
+    }
+
+    onStatus?.(
+        options.format === 'mp4'
+            ? 'Rendering extended MP4 video with FFmpeg…'
+            : 'Rendering extended MP3 loop with FFmpeg…'
+    );
+
+    let response;
+    try {
+        response = await fetch(`${apiUrl}/edit/audio/export-loop`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': sourceBlob?.type || 'application/octet-stream',
+                'X-Loop-Options': encodeURIComponent(JSON.stringify(options)),
+                'X-Export-Title': encodeURIComponent(title || 'extended-loop'),
+                ...(sourceResult ? { 'X-Source-Result': sourceResult } : {}),
+                ...(coverToken ? { 'X-Cover-Token': coverToken } : {})
+            },
+            body: sourceBlob || new Blob([])
+        });
+    } catch {
+        throw new Error(
+            'The local FFmpeg export was interrupted. Make sure the Jukebox server is still running and try again.'
+        );
+    }
+
+    if (!response.ok) {
+        const message = await response.text();
+        throw new Error(message || `FFmpeg loop export failed (${response.status})`);
+    }
+
+    const result = await response.json();
+    if (!result.url) throw new Error('FFmpeg did not return an exported file URL.');
+
+    onStatus?.('Starting download…');
+    const link = document.createElement('a');
+    link.href = result.url;
+    link.download = result.filename || `${title || 'extended-loop'}.${options.format || 'mp3'}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    return result;
+}

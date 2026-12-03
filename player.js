@@ -1,4 +1,5 @@
 import { setupAudioEffects } from './mixing/index.js';
+import { promptExtendedLoopExport, exportExtendedLoopViaServer } from './mixing/loop-export-ui.js';
 import {
     setMasterVolume,
     getMasterVolume,
@@ -2721,6 +2722,79 @@ function createTrackUI(songId, audio, playerContainer) {
         }
     };
 
+    const previewLoopSeam = (preferSmooth = null) => {
+        const region = getActiveSelectedRegion(progressBar);
+        if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
+            return;
+        }
+        const regionEffects = getRegionEffectKeys(progressBar, region);
+        const hasLoop = regionEffects.includes('loop');
+        const hasSmoothLoop = regionEffects.includes('smoothLoop');
+
+        if (preferSmooth === true && !hasSmoothLoop) {
+            toggleActiveRegionEffect('smoothLoop');
+        } else if (preferSmooth === false && !hasLoop) {
+            toggleActiveRegionEffect('loop');
+        } else if (!hasLoop && !hasSmoothLoop) {
+            toggleActiveRegionEffect('loop');
+        }
+
+        const regionLength = region.end - region.start;
+        const leadIn = Math.min(4, Math.max(0.5, regionLength * 0.5));
+        const seekTarget = Math.max(region.start, region.end - leadIn);
+        applyAudioSeek(audio, seekTarget);
+        syncRegionAudioEffects(true);
+
+        const state = getSongState(songId);
+        if (audio.paused) {
+            if (state) state.status = 'playing';
+            songElement?.classList.add('playing');
+            playAudioSafely(audio).catch(() => {});
+            updatePlayerUI();
+        }
+    };
+
+    const exportExtendedLoop = async () => {
+        if (isEditingAudio) return;
+        const region = getActiveSelectedRegion(progressBar);
+        if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
+            return;
+        }
+        const songTitle = songElement?.querySelector('.title-input')?.value?.trim() || 'Track';
+        const regionEffects = getRegionEffectKeys(progressBar, region);
+        const defaultCrossfade = regionEffects.includes('smoothLoop') ? 2 : 0;
+
+        const choice = await promptExtendedLoopExport({
+            songTitle,
+            audioDuration: audio.duration,
+            region,
+            markers: getMarkers(songId),
+            defaultCrossfade,
+            onPreviewSeam: useSmooth => previewLoopSeam(useSmooth)
+        });
+        if (!choice) return;
+
+        isEditingAudio = true;
+        const indicator = createAudioEditIndicator('Preparing extended loop export…');
+        try {
+            await exportExtendedLoopViaServer({
+                apiUrl: AUDIO_EDIT_API_URL,
+                audioUrl: audio.src,
+                sourceFile: getSongState(songId)?.audioSource,
+                songState: getSongState(songId),
+                title: choice.title,
+                options: choice.options,
+                onStatus: message => { indicator.textContent = message; }
+            });
+        } catch (error) {
+            console.error('Error exporting extended loop:', error);
+            alert(error.message || 'Could not export the extended loop.');
+        } finally {
+            indicator.remove();
+            isEditingAudio = false;
+        }
+    };
+
     const removeCurrentSelectedRegion = () => {
         const removed = removeSelectedRegion(progressBar);
         if (!removed) return false;
@@ -2863,6 +2937,8 @@ function createTrackUI(songId, audio, playerContainer) {
             return updatedColor;
         },
         defaultRegionColor: DEFAULT_REGION_COLOR,
+        previewLoopSeam,
+        exportExtendedLoop,
         deleteSelectedRegion,
         removeSelectedRegion: removeCurrentSelectedRegion
     });
@@ -3402,6 +3478,7 @@ function createTrackUI(songId, audio, playerContainer) {
         },
         cancelEffectTail,
         zoomByWheel,
+        exportExtendedLoop,
         // called once, when the track actually stops playing
         cleanup() {
             if (zoomRedrawRaf !== null) {
@@ -4534,6 +4611,70 @@ export function resetSong(songId) {
     state.selectionFadeEnabled = false;
     state.selectionStopEnabled = false;
     state.hotkey.pendingEffects = null;
+}
+
+function findActiveLoopRegionForSong(songId) {
+    const regions = normalizeSelectedRegions(songRegions[songId]);
+    if (regions.length === 0) return null;
+    const isLooped = region => Array.isArray(region.effects) &&
+        (region.effects.includes('loop') || region.effects.includes('smoothLoop'));
+    return regions.find(region => region.active && isLooped(region)) ||
+        regions.find(isLooped) ||
+        null;
+}
+
+export function hasActiveLoopRegion(songId) {
+    return Boolean(findActiveLoopRegionForSong(songId));
+}
+
+export async function exportSongLoopRegion(songId) {
+    const rendered = renderedTracks.get(songId);
+    if (rendered?.exportExtendedLoop) {
+        await rendered.exportExtendedLoop();
+        return;
+    }
+
+    const region = findActiveLoopRegionForSong(songId);
+    if (!region) {
+        throw new Error('No looped region is selected on this track.');
+    }
+
+    const state = getSongState(songId);
+    const audio = ensureSongAudio(songId);
+    if (!state || !audio) {
+        throw new Error(`No audio found for song ${songId}`);
+    }
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
+        await waitForAudioMetadata(audio);
+    }
+
+    const songItem = getSongElement(songId);
+    const songTitle = songItem?.querySelector('.title-input')?.value?.trim() || 'Track';
+    const defaultCrossfade = region.effects.includes('smoothLoop') ? 2 : 0;
+
+    const choice = await promptExtendedLoopExport({
+        songTitle,
+        audioDuration: audio.duration,
+        region,
+        markers: getMarkers(songId),
+        defaultCrossfade
+    });
+    if (!choice) return;
+
+    const indicator = createAudioEditIndicator('Preparing extended loop export…');
+    try {
+        await exportExtendedLoopViaServer({
+            apiUrl: AUDIO_EDIT_API_URL,
+            audioUrl: audio.src,
+            sourceFile: state.audioSource,
+            songState: state,
+            title: choice.title,
+            options: choice.options,
+            onStatus: message => { indicator.textContent = message; }
+        });
+    } finally {
+        indicator.remove();
+    }
 }
 
 // records the song playing through with whatever effects are currently set

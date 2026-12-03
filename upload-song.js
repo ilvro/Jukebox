@@ -1,4 +1,4 @@
-import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong } from "./player.js";
+import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong, hasActiveLoopRegion, exportSongLoopRegion } from "./player.js";
 import { buildSampleAssetUrls } from "./playback-guards.mjs";
 import {
     DEFAULT_PRESETS,
@@ -2134,6 +2134,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     contextMenu.appendChild(createOption('Download', async (item) => {
         const songId = item.dataset.songId;
+        if (hasActiveLoopRegion(songId)) {
+            try {
+                await exportSongLoopRegion(songId);
+            } catch (error) {
+                console.error('Error exporting looped region:', error);
+                alert(error.message || 'Could not export the extended loop.');
+            }
+            return;
+        }
         const indicator = createRecordingIndicator();
         try {
             await downloadSong(songId, (current, duration, phase) => {
