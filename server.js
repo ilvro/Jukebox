@@ -49,6 +49,9 @@ const corsOptions = {
         'X-Edit-End',
         'X-Audio-Duration',
         'X-Source-Result',
+        'X-Loop-Options',
+        'X-Cover-Token',
+        'X-Export-Title',
         'X-Preset-Token',
         'X-Preset-Filename'
     ],
@@ -266,7 +269,7 @@ app.post('/download/youtube/thumbnail', async (req, res) => {
 let audioEditInProgress = false;
 
 app.get('/edit/audio/status', (req, res) => {
-    res.json({ available: true, busy: audioEditInProgress, editVersion: 3 });
+    res.json({ available: true, busy: audioEditInProgress, editVersion: 3, loopExportVersion: 1 });
 });
 
 async function removeTemporaryFiles(files) {
@@ -280,12 +283,21 @@ async function runFFmpeg(args) {
 }
 
 app.get('/edit/audio/result/:filename', (req, res) => {
-    if (!/^[0-9a-f-]+\.(mp3|m4a|webm)$/i.test(req.params.filename)) {
+    if (!/^[0-9a-f-]+\.(mp3|m4a|webm|mp4)$/i.test(req.params.filename)) {
         return res.status(400).send('Invalid edited audio filename.');
     }
     const resultPath = path.join(audioEditDirectory, req.params.filename);
     if (!fs.existsSync(resultPath)) return res.status(404).send('Edited audio has expired.');
     res.setHeader('Cache-Control', 'no-store');
+    if (typeof req.query.download === 'string' && req.query.download.trim()) {
+        const ext = path.extname(req.params.filename);
+        const safeBase = sanitizeFilename(req.query.download.replace(/\.[a-z0-9]{2,4}$/i, ''));
+        const downloadName = `${safeBase}${ext}`;
+        res.setHeader(
+            'Content-Disposition',
+            `attachment; filename="${downloadName.replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`
+        );
+    }
     res.sendFile(resultPath);
 });
 
@@ -384,6 +396,158 @@ app.post('/edit/audio/delete-region', async (req, res) => {
         console.error('FFmpeg audio edit failed:', error.stderr || error);
         if (outputPath) temporaryFiles.push(outputPath);
         if (!res.headersSent) res.status(500).send(error.stderr || 'FFmpeg audio edit failed.');
+    } finally {
+        await removeTemporaryFiles(temporaryFiles);
+        audioEditInProgress = false;
+    }
+});
+
+const loopExportModulePromise = import('./loop-export.mjs');
+
+app.post('/edit/audio/upload-cover', async (req, res) => {
+    const coverToken = `${randomUUID()}.img`;
+    const coverPath = path.join(audioEditDirectory, coverToken);
+    try {
+        await pipeline(req, fs.createWriteStream(coverPath));
+        const stat = await fs.promises.stat(coverPath);
+        if (!stat.size) {
+            await removeTemporaryFiles([coverPath]);
+            return res.status(400).send('Empty cover image.');
+        }
+        // Auto-expire unused cover uploads after 10 minutes
+        setTimeout(() => {
+            fs.promises.unlink(coverPath).catch(() => {});
+        }, 10 * 60 * 1000).unref();
+        res.json({ coverToken });
+    } catch (error) {
+        await removeTemporaryFiles([coverPath]);
+        console.error('Cover upload failed:', error);
+        if (!res.headersSent) res.status(500).send('Failed to upload cover image.');
+    }
+});
+
+app.post('/edit/audio/export-loop', async (req, res) => {
+    if (audioEditInProgress) {
+        return res.status(429).send('Another audio edit or export is already running.');
+    }
+
+    let rawOptions;
+    try {
+        const header = req.get('X-Loop-Options');
+        if (!header) throw new Error('Missing loop options.');
+        rawOptions = JSON.parse(decodeURIComponent(header));
+    } catch (error) {
+        return res.status(400).send('Invalid X-Loop-Options header.');
+    }
+
+    const { planExtendedLoop, buildLoopFilterComplex } = await loopExportModulePromise;
+    let plan;
+    try {
+        plan = planExtendedLoop(rawOptions);
+    } catch (error) {
+        return res.status(400).send(error.message || 'Invalid loop export configuration.');
+    }
+
+    audioEditInProgress = true;
+    const jobId = randomUUID();
+    let inputPath = path.join(audioEditDirectory, `${jobId}.input`);
+    const temporaryFiles = [inputPath];
+    let outputPath = null;
+
+    try {
+        const sourceResult = req.get('X-Source-Result');
+        if (sourceResult) {
+            if (!/^[0-9a-f-]+\.(mp3|m4a|webm)$/i.test(sourceResult)) {
+                throw new Error('Invalid server audio source.');
+            }
+            inputPath = path.join(audioEditDirectory, sourceResult);
+            await fs.promises.access(inputPath, fs.constants.R_OK);
+        } else {
+            await pipeline(req, fs.createWriteStream(inputPath));
+        }
+
+        let coverPath = null;
+        const coverToken = req.get('X-Cover-Token');
+        if (plan.format === 'mp4' && coverToken) {
+            if (/^[0-9a-f-]+\.img$/i.test(coverToken)) {
+                const candidate = path.join(audioEditDirectory, coverToken);
+                if (fs.existsSync(candidate)) {
+                    coverPath = candidate;
+                    temporaryFiles.push(coverPath);
+                }
+            }
+        }
+
+        const probe = await execFileAsync('ffprobe', [
+            '-v', 'error', '-select_streams', 'a:0',
+            '-show_entries', 'stream=sample_rate',
+            '-of', 'default=nw=1:nk=1', inputPath
+        ]);
+        const sampleRate = Number(probe.stdout.trim()) || 48000;
+
+        const { filterComplex, audioOutLabel } = buildLoopFilterComplex(plan, sampleRate);
+        const ext = plan.format === 'mp4' ? 'mp4' : 'mp3';
+        outputPath = path.join(audioEditDirectory, `${jobId}.${ext}`);
+
+        if (plan.format === 'mp4') {
+            const videoArgs = coverPath
+                ? [
+                    '-loop', '1', '-framerate', '1', '-i', coverPath,
+                    '-filter_complex',
+                    `${filterComplex};[1:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p[outv]`,
+                    '-map', '[outv]',
+                    '-map', audioOutLabel
+                ]
+                : [
+                    '-f', 'lavfi', '-i', `color=c=#121212:s=1280x720:r=1:d=${plan.totalDuration}`,
+                    '-filter_complex', filterComplex,
+                    '-map', '1:v',
+                    '-map', audioOutLabel
+                ];
+
+            await runFFmpeg([
+                '-i', inputPath,
+                ...videoArgs,
+                '-c:v', 'libx264', '-tune', 'stillimage', '-preset', 'veryfast',
+                '-pix_fmt', 'yuv420p',
+                '-c:a', 'aac', '-b:a', '192k',
+                '-movflags', '+faststart',
+                '-t', String(plan.totalDuration),
+                '-shortest',
+                outputPath
+            ]);
+        } else {
+            await runFFmpeg([
+                '-i', inputPath,
+                '-filter_complex', filterComplex,
+                '-map', audioOutLabel,
+                '-c:a', 'libmp3lame', '-b:a', '192k',
+                outputPath
+            ]);
+        }
+
+        const filename = path.basename(outputPath);
+        const rawTitle = req.get('X-Export-Title')
+            ? decodeURIComponent(req.get('X-Export-Title'))
+            : 'extended-loop';
+        const downloadParam = encodeURIComponent(`${sanitizeFilename(rawTitle)}.${ext}`);
+
+        // Clean up exported files after 15 minutes so temp storage stays tidy
+        setTimeout(() => {
+            fs.promises.unlink(outputPath).catch(() => {});
+        }, 15 * 60 * 1000).unref();
+
+        res.json({
+            url: `${req.protocol}://${req.get('host')}/edit/audio/result/${filename}?download=${downloadParam}`,
+            filename: `${sanitizeFilename(rawTitle)}.${ext}`,
+            duration: plan.totalDuration,
+            repetitions: plan.repetitions,
+            format: plan.format
+        });
+    } catch (error) {
+        console.error('FFmpeg loop export failed:', error.stderr || error);
+        if (outputPath) temporaryFiles.push(outputPath);
+        if (!res.headersSent) res.status(500).send(error.stderr || error.message || 'FFmpeg loop export failed.');
     } finally {
         await removeTemporaryFiles(temporaryFiles);
         audioEditInProgress = false;
