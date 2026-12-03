@@ -7,6 +7,7 @@ import {
     getTrackVolume,
     decodeAudioDataSafe,
     createRecordingTap,
+    initializeAudioContext,
     releaseAudioContext,
     getAudioContext,
     resumeAudioContextIfSuspended
@@ -940,6 +941,7 @@ async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, 
     let mainAudioGainNode = null;
     let crossfadeGainNode = null;
     let mainGainBeforeSkip = 1;
+    let capturedMainGain = false;
     const mainMutedBeforeSkip = audio.muted;
     let mutedForHandoff = false;
 
@@ -992,6 +994,11 @@ async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, 
             destinationState.keys.filter(key => tempEffects.hasEffect(key))
         );
 
+        const trackVolume = getTrackVolume(audio);
+        initializeAudioContext(audio, trackVolume);
+        initializeAudioContext(crossfadeAudio, trackVolume);
+        await resumeAudioContextIfSuspended();
+
         const mainContext = getAudioContext(audio);
         const secondaryContext = getAudioContext(crossfadeAudio);
         audioContext = mainContext.audioContext;
@@ -1003,6 +1010,7 @@ async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, 
 
         const preparationNow = audioContext.currentTime;
         mainGainBeforeSkip = mainAudioGainNode.gain.value;
+        capturedMainGain = true;
         crossfadeGainNode.gain.cancelScheduledValues(preparationNow);
         crossfadeGainNode.gain.setValueAtTime(0, preparationNow);
 
@@ -1082,7 +1090,7 @@ async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, 
         // part of the file or leaving either audio path partially faded.
         if (Number.isFinite(targetTime)) audio.currentTime = targetTime;
     } finally {
-        if (audioContext && mainAudioGainNode) {
+        if (capturedMainGain && audioContext && mainAudioGainNode) {
             const now = audioContext.currentTime;
             mainAudioGainNode.gain.cancelScheduledValues(now);
             mainAudioGainNode.gain.setValueAtTime(mainGainBeforeSkip, now);
