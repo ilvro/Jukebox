@@ -264,14 +264,26 @@ button {
 /* ---------- default presets picker modal ---------- */
 dialog.default-presets-dialog {
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 10px;
-    background: rgba(20, 20, 22, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    background: rgba(18, 18, 20, 0.92);
+    backdrop-filter: blur(12px);
     color: #fff;
     width: min(720px, calc(100vw - 32px));
     max-height: min(82dvh, 680px);
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
     overflow: hidden;
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.28s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    dialog.default-presets-dialog {
+        transform: translateY(10px) scale(0.97);
+    }
 }
 
 dialog.default-presets-dialog[open] {
@@ -279,15 +291,52 @@ dialog.default-presets-dialog[open] {
     flex-direction: column;
 }
 
+dialog.default-presets-dialog[open]:where(:not([data-closing])) {
+    opacity: 1;
+
+    @starting-style {
+        opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        transform: translateY(0) scale(1);
+
+        @starting-style {
+            transform: translateY(10px) scale(0.97);
+        }
+    }
+
+    &::backdrop {
+        background-color: rgba(0, 0, 0, 0.62);
+        backdrop-filter: blur(4px);
+
+        @starting-style {
+            background-color: rgba(0, 0, 0, 0);
+            backdrop-filter: blur(0px);
+        }
+    }
+}
+
 dialog.default-presets-dialog:modal {
     overscroll-behavior: contain;
 }
 
 dialog.default-presets-dialog::backdrop {
-    background-color: rgba(0, 0, 0, 0.65);
-    backdrop-filter: blur(3px);
+    background-color: rgba(0, 0, 0, 0);
+    backdrop-filter: blur(0px);
     overflow: hidden;
     overscroll-behavior: contain;
+    transition-property: background-color, backdrop-filter, display, overlay;
+    transition-duration: 0.28s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    dialog.default-presets-dialog,
+    dialog.default-presets-dialog::backdrop {
+        transition-duration: 0.1s;
+    }
 }
 
 .default-presets-header {
@@ -295,23 +344,25 @@ dialog.default-presets-dialog::backdrop {
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    padding: 18px 20px 14px;
-    background: rgba(0, 0, 0, 0.35);
+    padding: 18px 22px 15px;
+    background: rgba(0, 0, 0, 0.36);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .default-presets-heading h1 {
     margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
     font-size: 22px;
     font-weight: 700;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
     color: #fff;
 }
 
 .default-presets-subtitle {
-    margin: 4px 0 0;
+    margin: 5px 0 0;
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.68);
+    color: rgba(255, 255, 255, 0.64);
 }
 
 .default-presets-close {
@@ -324,7 +375,7 @@ dialog.default-presets-dialog::backdrop {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: 16px;
-    padding: 20px;
+    padding: 20px 22px 22px;
     overflow-y: auto;
 }
 
@@ -332,35 +383,39 @@ dialog.default-presets-dialog::backdrop {
     display: flex;
     flex-direction: column;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.035);
     color: inherit;
     text-align: left;
     cursor: pointer;
     overflow: hidden;
-    transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, background-color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .default-preset-card:hover,
 .default-preset-card:focus-visible {
-    transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, 0.42);
-    background: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+    transform: translateY(-3px);
+    border-color: rgba(43, 219, 160, 0.55);
+    background: rgba(255, 255, 255, 0.07);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
     outline: none;
 }
 
+.default-preset-card:active {
+    transform: translateY(-1px) scale(0.99);
+}
+
 .default-preset-card.is-loaded {
-    border-color: rgba(110, 210, 150, 0.65);
-    box-shadow: 0 0 0 1px rgba(110, 210, 150, 0.25);
+    border-color: rgba(43, 219, 160, 0.68);
+    box-shadow: 0 0 0 1px rgba(43, 219, 160, 0.22);
 }
 
 .default-preset-cover {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(0, 0, 0, 0.5);
     overflow: hidden;
 }
 
@@ -369,11 +424,11 @@ dialog.default-presets-dialog::backdrop {
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: transform 0.25s ease;
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .default-preset-card:hover .default-preset-cover img {
-    transform: scale(1.04);
+    transform: scale(1.05);
 }
 
 .default-preset-count {
@@ -381,28 +436,29 @@ dialog.default-presets-dialog::backdrop {
     right: 8px;
     bottom: 8px;
     padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    font-size: 11px;
+    border-radius: 4px;
+    background: rgba(10, 14, 13, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    font: 11px/1.2 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
     font-weight: 600;
-    color: rgba(255, 255, 255, 0.92);
+    color: rgba(255, 255, 255, 0.9);
 }
 
 .default-preset-card.is-loaded .default-preset-count {
-    border-color: rgba(110, 210, 150, 0.65);
-    color: #b7f5ce;
+    border-color: rgba(43, 219, 160, 0.65);
+    color: #9bf3d4;
 }
 
 .default-preset-body {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 14px 14px 16px;
+    padding: 14px 15px 16px;
 }
 
 .default-preset-name {
     margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
     font-size: 17px;
     font-weight: 700;
     color: #fff;
@@ -411,8 +467,8 @@ dialog.default-presets-dialog::backdrop {
 .default-preset-description {
     margin: 0;
     font-size: 13px;
-    line-height: 1.4;
-    color: rgba(255, 255, 255, 0.72);
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.68);
 }
 
 .default-preset-tags {
@@ -424,10 +480,11 @@ dialog.default-presets-dialog::backdrop {
 
 .default-preset-tag {
     padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.85);
+    color: rgba(255, 255, 255, 0.8);
 }
 
 .popup label {

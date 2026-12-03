@@ -20,12 +20,12 @@ export const DEFAULT_PRESETS = Object.freeze([
     Object.freeze({
         id: 'vigilia',
         name: 'A Vigília (OST)',
-        description: 'Original soundtrack for A Vigília (Vaesen), with moods and scene markers.',
+        description: 'Original soundtrack for A Vigília.',
         folder: 'presets/vigilia',
         folderName: 'A Vigília',
         trackCount: 29,
         coverTitle: 'A%20Torre%20da%20Vig%C3%ADlia',
-        tags: Object.freeze(['Vaesen', 'OST', 'Suspense'])
+        tags: Object.freeze(['OST', 'Suspense'])
     })
 ]);
 

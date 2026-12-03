@@ -1690,7 +1690,7 @@ function renderDefaultPresetsList() {
         card.appendChild(body);
         card.addEventListener('click', () => {
             if (defaultPresetsDialog?.open) {
-                defaultPresetsDialog.close(preset.id);
+                closeDefaultPresetsDialog(preset.id);
             } else {
                 loadDefaultPreset(preset);
             }
@@ -1700,12 +1700,51 @@ function renderDefaultPresetsList() {
     });
 }
 
+let supportsDisplayTransition;
+function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+        return false;
+    }
+    const probe = document.createElement('div');
+    probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = 'none';
+    supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+    probe.remove();
+    return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit() {
+    return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+}
+
+async function closeDefaultPresetsDialog(returnValue = 'cancel') {
+    if (!defaultPresetsDialog?.open) return;
+    if (!supportsTopLayerExit()) {
+        if (defaultPresetsDialog.hasAttribute('data-closing')) return;
+        defaultPresetsDialog.setAttribute('data-closing', '');
+        const animations = defaultPresetsDialog.getAnimations({ subtree: true });
+        if (animations.length > 0) {
+            await Promise.race([
+                Promise.allSettled(animations.map((a) => a.finished)),
+                new Promise((resolve) => setTimeout(resolve, 600))
+            ]);
+        }
+        if (!defaultPresetsDialog.hasAttribute('data-closing')) return;
+        defaultPresetsDialog.removeAttribute('data-closing');
+    }
+    defaultPresetsDialog.close(returnValue);
+}
+
 function openDefaultPresetsDialog() {
     if (loadSampleBtn.classList.contains('is-loading')) return;
     if (!defaultPresetsDialog || typeof defaultPresetsDialog.showModal !== 'function') {
         loadDefaultPreset(DEFAULT_PRESETS[0]);
         return;
     }
+    defaultPresetsDialog.removeAttribute('data-closing');
     renderDefaultPresetsList();
     if (!defaultPresetsDialog.open) {
         defaultPresetsDialog.showModal();
@@ -1713,7 +1752,22 @@ function openDefaultPresetsDialog() {
 }
 
 if (defaultPresetsDialog) {
+    defaultPresetsDialog.addEventListener('cancel', (event) => {
+        if (!supportsTopLayerExit()) {
+            event.preventDefault();
+            closeDefaultPresetsDialog('cancel');
+        }
+    });
+
+    defaultPresetsDialog.querySelector('form[method="dialog"]')?.addEventListener('submit', (event) => {
+        if (!supportsTopLayerExit()) {
+            event.preventDefault();
+            closeDefaultPresetsDialog('cancel');
+        }
+    });
+
     defaultPresetsDialog.addEventListener('close', () => {
+        defaultPresetsDialog.removeAttribute('data-closing');
         const chosenId = defaultPresetsDialog.returnValue;
         defaultPresetsDialog.returnValue = '';
         if (!chosenId || chosenId === 'cancel') return;
@@ -1739,7 +1793,7 @@ if (defaultPresetsDialog) {
         });
         defaultPresetsDialog.addEventListener('pointerup', (event) => {
             if (pressedOutside && isOutsideDialog(event, defaultPresetsDialog)) {
-                defaultPresetsDialog.close('cancel');
+                closeDefaultPresetsDialog('cancel');
             }
             pressedOutside = false;
         });
