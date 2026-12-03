@@ -11,7 +11,7 @@ import {
     getAudioContext,
     resumeAudioContextIfSuspended
 } from './mixing/audio-context.js';
-import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
+import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
 import { getFadeDuration } from './settings.js';
 import { setAccurateTimeout, setAccurateInterval, clearAccurateTimeout, clearAccurateInterval } from './background-timer.js';
 import {
@@ -1662,14 +1662,55 @@ playerContainer.addEventListener('contextmenu', (event) => {
 
 const renderedTracks = new Map(); // songId -> { trackDiv, refresh, cleanup, zoomByWheel }
 
+const zoomModifier = createZoomModifierTracker();
+{
+    const keyTargets = new Set([window]);
+    let blurTarget = window;
+    try {
+        if (window.parent && window.parent !== window) keyTargets.add(window.parent);
+        if (window.top && window.top !== window) {
+            keyTargets.add(window.top);
+            blurTarget = window.top;
+        }
+    } catch {
+        // Cross-origin host frame: stay scoped to our own window.
+    }
+
+    keyTargets.forEach(target => {
+        target.addEventListener('keydown', zoomModifier.onKeyDown, { capture: true });
+        target.addEventListener('keyup', zoomModifier.onKeyUp, { capture: true });
+    });
+    window.addEventListener('pointermove', zoomModifier.onPointer, { capture: true, passive: true });
+    window.addEventListener('mousemove', zoomModifier.onPointer, { capture: true, passive: true });
+    window.addEventListener('pointerdown', zoomModifier.onPointer, { capture: true, passive: true });
+    blurTarget.addEventListener('blur', zoomModifier.reset);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) zoomModifier.reset();
+    });
+}
+
 const playerPanel = document.getElementById('player-container');
 if (playerPanel) {
-    // Capture Ctrl/Cmd+wheel anywhere over the player panel so neither the
-    // browser nor WebKitGTK hijacks it for page zoom, even when the pointer is
-    // slightly outside the 30px waveform bar (e.g. gap/padding around a track).
-    playerPanel.addEventListener('wheel', event => {
-        if (!event.ctrlKey && !event.metaKey) return;
+    const isPointerOverPlayerPanel = (event) => {
+        if (playerPanel.contains(event.target)) return true;
+        const rect = playerPanel.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        return (
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom
+        );
+    };
+
+    // Capture Ctrl/Cmd+wheel at window level whenever the pointer is over the
+    // player panel so neither the browser nor WebKitGTK hijacks it for page
+    // zoom, even when WebKitGTK omits ctrlKey on WheelEvent or when the pointer
+    // is over a floating tooltip/padding around a track.
+    window.addEventListener('wheel', event => {
+        if (!zoomModifier.isActive(event)) return;
         if (renderedTracks.size === 0) return;
+        if (!isPointerOverPlayerPanel(event)) return;
 
         event.preventDefault();
         event.stopPropagation();
@@ -1869,8 +1910,10 @@ function createTrackUI(songId, audio, playerContainer) {
     progressBar.audio = audio;
     progressContainer.appendChild(progressBar);
 
-    const zoomIndicator = document.createElement('span');
+    const zoomIndicator = document.createElement('button');
+    zoomIndicator.type = 'button';
     zoomIndicator.className = 'timeline-zoom-indicator';
+    zoomIndicator.title = 'Click to reset zoom (1×)';
     zoomIndicator.hidden = true;
     progressContainer.appendChild(zoomIndicator);
 
@@ -1901,14 +1944,16 @@ function createTrackUI(songId, audio, playerContainer) {
     };
 
     const setTimelineZoom = (newZoom, focusTime = audio.currentTime, anchorOffsetPx = null) => {
-        timelineZoom = Math.min(32, Math.max(1, newZoom));
+        timelineZoom = newZoom <= 1.02 ? 1 : Math.min(32, newZoom);
         const zoomedWidth = `calc(${timelineZoom * 100}% - 6px)`;
         waveformCanvas.style.width = zoomedWidth;
         progressBar.style.width = zoomedWidth;
 
         // Update scrollLeft synchronously right after resizing so rapid
         // consecutive wheel ticks keep the exact cursor timestamp anchored.
-        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        if (timelineZoom === 1) {
+            progressContainer.scrollLeft = 0;
+        } else if (Number.isFinite(audio.duration) && audio.duration > 0) {
             const focusRatio = Math.min(1, Math.max(0, focusTime / audio.duration));
             const canvasWidth = waveformCanvas.offsetWidth || waveformCanvas.getBoundingClientRect().width;
             const focusX = focusRatio * canvasWidth;
@@ -1928,6 +1973,15 @@ function createTrackUI(songId, audio, playerContainer) {
         });
     };
 
+    zoomIndicator.addEventListener('mousedown', event => {
+        event.stopPropagation();
+    });
+    zoomIndicator.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        setTimelineZoom(1);
+    });
+
     progressContainer.addEventListener('scroll', positionZoomIndicator, { passive: true });
 
     const zoomByWheel = event => {
@@ -1942,7 +1996,7 @@ function createTrackUI(songId, audio, playerContainer) {
     };
 
     const handleTimelineWheel = event => {
-        if (event.ctrlKey || event.metaKey) {
+        if (zoomModifier.isActive(event)) {
             event.preventDefault();
             event.stopPropagation();
             zoomByWheel(event);

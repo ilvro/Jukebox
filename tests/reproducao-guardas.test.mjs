@@ -6,6 +6,7 @@ import {
     computeProgressRatio,
     computeTimeFromRatio,
     computeWheelZoomFactor,
+    createZoomModifierTracker,
     formatTime,
     hasValidDuration
 } from '../playback-guards.mjs';
@@ -69,4 +70,27 @@ test('computeWheelZoomFactor handles discrete ticks, smooth deltas, and deltaX f
     const smoothOut = computeWheelZoomFactor(10, 0, 0);
     assert.ok(smoothIn > 1 && smoothIn < 1.3);
     assert.ok(smoothOut < 1 && smoothOut > 0.75);
+});
+
+test('createZoomModifierTracker detects Ctrl/Meta even when WheelEvent omits ctrlKey', () => {
+    const tracker = createZoomModifierTracker();
+    assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), false);
+    assert.equal(tracker.isActive({ ctrlKey: true, metaKey: false }), true);
+    assert.equal(tracker.isActive({ ctrlKey: false, getModifierState: (k) => k === 'Control' }), true);
+
+    tracker.onKeyDown({ key: 'Control', ctrlKey: true });
+    assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), true);
+
+    tracker.onKeyUp({ key: 'Control', ctrlKey: false });
+    assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), false);
+
+    tracker.onPointer({ ctrlKey: true, metaKey: false });
+    assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), true);
+
+    tracker.onPointer({ ctrlKey: false, metaKey: false });
+    assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), false);
+
+    tracker.onKeyDown({ key: 'Meta', metaKey: true });
+    tracker.reset();
+    assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), false);
 });

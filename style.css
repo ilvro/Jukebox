@@ -1542,7 +1542,12 @@ dialog.default-presets-dialog::backdrop {
     color: rgba(255, 255, 255, 0.82);
     font: 10px/1.2 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
     text-align: center;
-    pointer-events: none;
+    cursor: pointer;
+}
+
+.timeline-zoom-indicator:hover {
+    border-color: rgba(43, 219, 160, 0.75);
+    color: #fff;
 }
 
 .timeline-zoom-indicator[hidden] {

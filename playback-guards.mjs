@@ -75,3 +75,46 @@ export function computeWheelZoomFactor(deltaY, deltaX = 0, deltaMode = 0) {
     }
     return Math.min(2, Math.max(0.5, Math.exp(-rawDelta * 0.012)));
 }
+
+export function createZoomModifierTracker() {
+    let keyboardDown = false;
+    let pointerDown = false;
+
+    const isModifierKey = (key) => key === 'Control' || key === 'Meta';
+
+    return {
+        onKeyDown(event) {
+            if (isModifierKey(event?.key) || event?.ctrlKey || event?.metaKey) {
+                keyboardDown = true;
+            }
+        },
+        onKeyUp(event) {
+            if (isModifierKey(event?.key) || (!event?.ctrlKey && !event?.metaKey)) {
+                keyboardDown = false;
+                pointerDown = false;
+            }
+        },
+        onPointer(event) {
+            pointerDown = Boolean(
+                event?.ctrlKey ||
+                event?.metaKey ||
+                event?.getModifierState?.('Control') ||
+                event?.getModifierState?.('Meta')
+            );
+        },
+        reset() {
+            keyboardDown = false;
+            pointerDown = false;
+        },
+        isActive(event) {
+            return Boolean(
+                event?.ctrlKey ||
+                event?.metaKey ||
+                event?.getModifierState?.('Control') ||
+                event?.getModifierState?.('Meta') ||
+                keyboardDown ||
+                pointerDown
+            );
+        }
+    };
+}
