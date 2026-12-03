@@ -84,8 +84,17 @@ export function setTrackVolume(audio, volume) {
     const safeVolume = Math.max(0, Math.min(1, Number.isFinite(Number(volume)) ? Number(volume) : 1));
     const entry = audioNodes.get(audio);
     if (entry?.sourceGainNode) {
+        const changed = entry.sourceGainNode.gain.value !== safeVolume;
         entry.sourceGainNode.gain.value = safeVolume;
-        audio.volume = safeVolume;
+        // Keep the HTMLMediaElement at unity once routed through Web Audio:
+        // MediaElementAudioSourceNode taps the stream AFTER audio.volume, so
+        // setting both would square the volume (v * v) on effect activation.
+        if (audio.volume !== 1) {
+            audio.volume = 1;
+        }
+        if (changed && typeof Event === 'function' && typeof audio.dispatchEvent === 'function') {
+            audio.dispatchEvent(new Event('volumechange'));
+        }
     } else {
         directTrackVolumes.set(audio, safeVolume);
         audio.volume = safeVolume * masterVolume;
@@ -154,7 +163,9 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
             const safeVolume = Math.max(0, Math.min(1, Number.isFinite(Number(initialVolume)) ? Number(initialVolume) : fallbackVolume));
             directTrackVolumes.delete(audio);
             sourceGainNode.gain.value = safeVolume;
-            audio.volume = safeVolume;
+            // Unity element volume avoids double-attenuating through both
+            // HTMLMediaElement.volume and sourceGainNode.gain.
+            audio.volume = 1;
 
             sourceNode.connect(sourceGainNode);
             sourceGainNode.connect(dryGainNode);

@@ -6,7 +6,15 @@ globalThis.requestAnimationFrame = () => 0;
 console.log = () => {};
 
 const { criarMotor, estadoDaFaixa } = await import('../mixing/motor.js');
-const { setTrackVolume } = await import('../mixing/audio-context.js');
+const {
+    setTrackVolume,
+    getTrackVolume,
+    initializeAudioContext,
+    getAudioContext,
+    releaseAudioContext
+} = await import('../mixing/audio-context.js');
+const { EffectsRegistry } = await import('../mixing/effects-registry.js');
+const { initializeSelectedRegions } = await import('../mixing/selection-regions.js');
 
 const PARAMETROS = new Set(['gain', 'frequency', 'Q', 'delayTime', 'detune', 'pan', 'threshold', 'ratio', 'knee', 'attack', 'release']);
 
@@ -92,13 +100,15 @@ test('aplicar liga efeitos, ajustes e regioes e estado volta igual', () => {
         regioes: [REGIAO]
     });
     const estado = faixa.estado();
-    assert.equal(audio.volume, 0.4);
+    assert.equal(audio.volume, 1);
+    assert.equal(getTrackVolume(audio), 0.4);
     assert.equal(estado.volume, 0.4);
     assert.deepEqual(estado.efeitos.sort(), ['lowpass', 'tremolo']);
     assert.equal(estado.ajustes.lowpass.frequency, 900);
     assert.equal(estado.ajustes.lowpass.Q, 2);
     assert.deepEqual(estado.regioes, [REGIAO]);
     faixa.soltar();
+    assert.equal(audio.volume, 0.4);
 });
 
 test('estadoDaFaixa le uma faixa do Jukebox e outra faixa reproduz o mesmo estado', () => {
@@ -116,9 +126,11 @@ test('estadoDaFaixa le uma faixa do Jukebox e outra faixa reproduz o mesmo estad
     const jogador = motor.prepararFaixa(jogadorAudio);
     jogador.aplicar(lido);
     assert.deepEqual(jogador.estado(), lido);
-    assert.equal(jogadorAudio.volume, 0.7);
+    assert.equal(jogadorAudio.volume, 1);
+    assert.equal(getTrackVolume(jogadorAudio), 0.7);
     mestre.soltar();
     jogador.soltar();
+    assert.equal(jogadorAudio.volume, 0.7);
 });
 
 test('aplicar o mesmo estado nao chama nada', () => {
@@ -166,4 +178,30 @@ test('efeito desconhecido e ignorado e soltar desliga tudo', () => {
 test('volumeMestre muda o ganho do destino compartilhado', () => {
     motor.volumeMestre(0.3);
     assert.ok(ctx.chamadas.some(c => c[0] === 'gain.gain=' && c[1] === 0.3));
+});
+
+test('ativar e desativar smoothLoop em faixa lazy preserva o volume sem dupla atenuacao', () => {
+    const audio = audioFalso();
+    audio.duration = 60;
+    const barra = { audio };
+    initializeSelectedRegions(barra, [{ ...REGIAO, effects: ['smoothLoop'] }]);
+
+    setTrackVolume(audio, 0.35);
+    assert.equal(getTrackVolume(audio), 0.35);
+    assert.equal(audio.volume, 0.35);
+
+    const registro = new EffectsRegistry(audio, barra, { lazyAudioContext: true });
+    registro.activateEffect('smoothLoop');
+
+    const webAudio = getAudioContext(audio);
+    assert.equal(audio.volume, 1);
+    assert.equal(webAudio.sourceGainNode.gain.value, 0.35);
+    assert.equal(getTrackVolume(audio), 0.35);
+
+    // Deactivating before any crossfade runs must not reset sourceGainNode to 1.
+    registro.deactivateEffect('smoothLoop');
+    assert.equal(webAudio.sourceGainNode.gain.value, 0.35);
+    assert.equal(getTrackVolume(audio), 0.35);
+
+    releaseAudioContext(audio);
 });

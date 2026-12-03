@@ -1,4 +1,4 @@
-import { initializeAudioContext, disconnectAudioContext, getAudioContext } from '../audio-context.js';
+import { initializeAudioContext, disconnectAudioContext, getAudioContext, getTrackVolume } from '../audio-context.js';
 import { AudioEffect } from './base-effect.js';
 import { getRuntimeEffectRegion, getSelectedRegions, isTimeInSelectedRegions } from '../selection-regions.js';
 import { createEchoChain, createReverbChain } from './time-effects.js';
@@ -163,7 +163,8 @@ export class SmoothLoopEffect extends AudioEffect {
         }
         secondaryAudio.playbackRate = audio.playbackRate;
         secondaryAudio.preservesPitch = audio.preservesPitch;
-        secondaryAudio.volume = audio.volume;
+        // Unity element volume: crossfadeGain ramps to mainGainBeforeCrossfade.
+        secondaryAudio.volume = 1;
         
         this.crossfadeSource = audioContext.createMediaElementSource(secondaryAudio);
         this.crossfadeGain = audioContext.createGain();
@@ -299,12 +300,13 @@ export class SmoothLoopEffect extends AudioEffect {
             this.transitionTimeoutId = null;
         }
         
-        if (this.audioContextData?.dryGainNode) {
+        if (this.crossfading && this.mainGainBeforeCrossfade !== undefined && this.audioContextData?.dryGainNode) {
             const { sourceGainNode, dryGainNode, audioContext } = this.audioContextData;
             const mainAudioGainNode = sourceGainNode || dryGainNode;
             mainAudioGainNode.gain.cancelScheduledValues(audioContext.currentTime);
-            mainAudioGainNode.gain.setValueAtTime(this.mainGainBeforeCrossfade ?? 1, audioContext.currentTime);
+            mainAudioGainNode.gain.setValueAtTime(this.mainGainBeforeCrossfade, audioContext.currentTime);
         }
+        this.mainGainBeforeCrossfade = undefined;
 
         this.stopCrossfadeLogic();
     }
@@ -460,7 +462,7 @@ export class ReverseEffect extends AudioEffect {
         // update volume when user changes it
         const handleVolumeChange = () => {
             if (this.reverseGainNode && this.isReversePlaying) {
-                this.reverseGainNode.gain.value = audio.volume;
+                this.reverseGainNode.gain.value = getTrackVolume(audio);
             }
         };
 
@@ -537,7 +539,7 @@ export class ReverseEffect extends AudioEffect {
         // connect through a dedicated gain node, then through equivalent
         // nodes for whichever OTHER effects are currently active, so this
         // doesn't go completely unprocessed compared to normal playback
-        this.reverseGainNode.gain.value = this.audio.volume;
+        this.reverseGainNode.gain.value = getTrackVolume(this.audio);
         this.bufferSourceNode.connect(this.reverseGainNode);
 
         this.mirrorNodes = [];
