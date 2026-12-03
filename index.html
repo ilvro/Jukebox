@@ -102,7 +102,7 @@
                         </div>
 
                         <div class="upload-container" id="load-sample-btn">
-                            <label>Load Sample Preset</label>
+                            <label>Load Default Preset</label>
                         </div>
                         </div>
                     </div>
@@ -314,6 +314,19 @@
                 </div>
             </div>
         </div>
+
+        <dialog id="default-presets-dialog" class="default-presets-dialog" closedby="any" aria-labelledby="default-presets-title">
+            <header class="default-presets-header">
+                <div class="default-presets-heading">
+                    <h1 id="default-presets-title">Default Presets</h1>
+                    <p class="default-presets-subtitle">Choose a built-in preset to load into Jukebox.</p>
+                </div>
+                <form method="dialog">
+                    <button type="submit" value="cancel" class="red-button default-presets-close" aria-label="Close default presets">X</button>
+                </form>
+            </header>
+            <div class="default-presets-list" id="default-presets-list"></div>
+        </dialog>
 
         <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
         <script type="module" src="filters.js"></script>

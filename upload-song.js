@@ -1,5 +1,13 @@
 import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong } from "./player.js";
 import { buildSampleAssetUrls } from "./playback-guards.mjs";
+import {
+    DEFAULT_PRESETS,
+    buildPresetPublicAudioUrl,
+    getDefaultPresetById,
+    getPresetCoverUrl,
+    getPresetFolderPath,
+    getPresetMetadataUrl
+} from "./default-presets.mjs";
 import { deveMesclarComDisco, mesclarMetadados } from "./preset-mescla.js";
 import {
     assignSongHotkey,
@@ -26,6 +34,8 @@ const thumbnailFileInput = document.getElementById('thumbnail-file');
 const savePresetBtn = document.getElementById('save-preset-btn');
 const loadPresetBtn = document.getElementById('load-preset-btn');
 const loadSampleBtn = document.getElementById('load-sample-btn');
+const defaultPresetsDialog = document.getElementById('default-presets-dialog');
+const defaultPresetsList = document.getElementById('default-presets-list');
 const supportsFileSystemAccess = 'showDirectoryPicker' in window;
 
 const dimmer = document.getElementById('dimmer');
@@ -1614,13 +1624,135 @@ async function loadPreset() {
     }
 }
 
-async function loadSamplePreset() {
+function renderDefaultPresetsList() {
+    if (!defaultPresetsList) return;
+    defaultPresetsList.innerHTML = '';
+
+    const hasLoadedSongs = document.querySelectorAll('.song-item').length > 0;
+
+    DEFAULT_PRESETS.forEach((preset, index) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'default-preset-card';
+        card.dataset.presetId = preset.id;
+        if (index === 0) card.autofocus = true;
+
+        const isCurrent = hasLoadedSongs && loadedPresetFolderName === (preset.folderName || preset.id);
+        if (isCurrent) card.classList.add('is-loaded');
+
+        const coverUrl = getPresetCoverUrl(preset);
+        const trackLabel = preset.trackCount === 1 ? '1 track' : `${preset.trackCount} tracks`;
+
+        const coverWrapper = document.createElement('div');
+        coverWrapper.className = 'default-preset-cover';
+        if (coverUrl) {
+            const img = document.createElement('img');
+            img.src = coverUrl;
+            img.alt = preset.name;
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            coverWrapper.appendChild(img);
+        }
+
+        const badge = document.createElement('span');
+        badge.className = 'default-preset-count';
+        badge.textContent = isCurrent ? `${trackLabel} • Loaded` : trackLabel;
+        coverWrapper.appendChild(badge);
+
+        const body = document.createElement('div');
+        body.className = 'default-preset-body';
+
+        const title = document.createElement('h2');
+        title.className = 'default-preset-name';
+        title.textContent = preset.name;
+        body.appendChild(title);
+
+        if (preset.description) {
+            const desc = document.createElement('p');
+            desc.className = 'default-preset-description';
+            desc.textContent = preset.description;
+            body.appendChild(desc);
+        }
+
+        if (Array.isArray(preset.tags) && preset.tags.length > 0) {
+            const tagsRow = document.createElement('div');
+            tagsRow.className = 'default-preset-tags';
+            preset.tags.forEach((tag) => {
+                const tagEl = document.createElement('span');
+                tagEl.className = 'default-preset-tag';
+                tagEl.textContent = tag;
+                tagsRow.appendChild(tagEl);
+            });
+            body.appendChild(tagsRow);
+        }
+
+        card.appendChild(coverWrapper);
+        card.appendChild(body);
+        card.addEventListener('click', () => {
+            if (defaultPresetsDialog?.open) {
+                defaultPresetsDialog.close(preset.id);
+            } else {
+                loadDefaultPreset(preset);
+            }
+        });
+
+        defaultPresetsList.appendChild(card);
+    });
+}
+
+function openDefaultPresetsDialog() {
     if (loadSampleBtn.classList.contains('is-loading')) return;
+    if (!defaultPresetsDialog || typeof defaultPresetsDialog.showModal !== 'function') {
+        loadDefaultPreset(DEFAULT_PRESETS[0]);
+        return;
+    }
+    renderDefaultPresetsList();
+    if (!defaultPresetsDialog.open) {
+        defaultPresetsDialog.showModal();
+    }
+}
+
+if (defaultPresetsDialog) {
+    defaultPresetsDialog.addEventListener('close', () => {
+        const chosenId = defaultPresetsDialog.returnValue;
+        defaultPresetsDialog.returnValue = '';
+        if (!chosenId || chosenId === 'cancel') return;
+        const preset = getDefaultPresetById(chosenId);
+        if (preset) {
+            loadDefaultPreset(preset);
+        }
+    });
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+        const isOutsideDialog = (event, dialog) => {
+            const rect = dialog.getBoundingClientRect();
+            return (
+                event.clientX < rect.left ||
+                event.clientX > rect.right ||
+                event.clientY < rect.top ||
+                event.clientY > rect.bottom
+            );
+        };
+        let pressedOutside = false;
+        defaultPresetsDialog.addEventListener('pointerdown', (event) => {
+            pressedOutside = isOutsideDialog(event, defaultPresetsDialog);
+        });
+        defaultPresetsDialog.addEventListener('pointerup', (event) => {
+            if (pressedOutside && isOutsideDialog(event, defaultPresetsDialog)) {
+                defaultPresetsDialog.close('cancel');
+            }
+            pressedOutside = false;
+        });
+    }
+}
+
+async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
+    if (!preset || loadSampleBtn.classList.contains('is-loading')) return;
 
     window.__isLoadingPreset = true;
     const buttonLabel = loadSampleBtn.querySelector('label');
-    const originalButtonLabel = buttonLabel?.textContent || 'Load Sample Preset';
-    const loadIndicator = createPresetLoadIndicator(null, 'Loading default preset…');
+    const originalButtonLabel = buttonLabel?.textContent || 'Load Default Preset';
+    const loadIndicator = createPresetLoadIndicator(null, `Loading ${preset.name}…`);
     let keepErrorVisible = false;
 
     loadSampleBtn.classList.add('is-loading');
@@ -1629,12 +1761,12 @@ async function loadSamplePreset() {
     if (buttonLabel) buttonLabel.textContent = 'Loading…';
 
     try {
-        console.log('Loading sample preset...');
+        console.log(`Loading default preset: ${preset.id}...`);
 
-        const sampleFolderPath = './sample/';
-        const metadataResponse = await fetch(`${sampleFolderPath}preset_metadata.json`);
+        const presetFolderPath = getPresetFolderPath(preset);
+        const metadataResponse = await fetch(getPresetMetadataUrl(preset));
         if (!metadataResponse.ok) {
-            throw new Error(`Failed to fetch sample preset metadata: ${metadataResponse.status}`);
+            throw new Error(`Failed to fetch preset metadata (${preset.id}): ${metadataResponse.status}`);
         }
         
         const presetMetadata = await metadataResponse.json();
@@ -1646,14 +1778,14 @@ async function loadSamplePreset() {
         expandedHotkeyEffectsSongId = null;
         renderHotkeyPanel();
         loadedPresetFileNames = new Set(['preset_metadata.json']);
-        loadedPresetFolderName = 'sample';
+        loadedPresetFolderName = preset.folderName || preset.id;
         tituloNaAbertura = new Set(presetMetadata.map(m => m.currentTitle).filter(Boolean));
         document.dispatchEvent(new Event('songsUpdated'));
         
         const totalSongs = presetMetadata.length;
         presetMetadata.forEach((songMetadata) => {
             const { currentTitle, genres = [], tags = [], folder, markers, hotkey, hotkeyEffects } = songMetadata;
-            const { decodedTitle, audioStaticUrl, thumbnailStaticUrl } = buildSampleAssetUrls(currentTitle, sampleFolderPath);
+            const { decodedTitle, audioStaticUrl, thumbnailStaticUrl } = buildSampleAssetUrls(currentTitle, presetFolderPath);
             const updatedGenres = genres.map(genre => genre === 'modern' ? 'mystery' : genre).filter(g => g);
 
             const songItem = document.createElement('div');
@@ -1681,7 +1813,7 @@ async function loadSamplePreset() {
             loadedPresetFileNames.add(`${currentTitle}.mp3`);
             loadedPresetFileNames.add(`${currentTitle}.jpg`);
             // arquivo servido pelo próprio site: o mix publicado (mesa.js) cita o caminho em vez de subir os bytes
-            songItem.dataset.publicAudioUrl = `sample/${encodeURIComponent(`${currentTitle}.mp3`)}`;
+            songItem.dataset.publicAudioUrl = buildPresetPublicAudioUrl(preset, currentTitle);
             if (folder) songItem.dataset.folder = folder;
             addSongToPlayer(songItem, null, null, {
                 audioStaticUrl,
@@ -1696,17 +1828,17 @@ async function loadSamplePreset() {
 
         updatePresetLoadIndicator(loadIndicator, totalSongs, totalSongs);
         
-        console.log('Loaded sample preset');
+        console.log(`Loaded default preset: ${preset.id}`);
         document.dispatchEvent(new Event('songsUpdated'));
     } catch (error) {
         keepErrorVisible = true;
-        console.error('Error loading sample preset:', error);
+        console.error(`Error loading default preset (${preset.id}):`, error);
         loadIndicator.classList.add('error');
         loadIndicator.setAttribute('aria-busy', 'false');
         const label = loadIndicator.querySelector('.preset-load-label');
         const progress = loadIndicator.querySelector('.preset-load-progress');
         const progressFill = loadIndicator.querySelector('.preset-load-progress-fill');
-        if (label) label.textContent = 'Could not load the default preset.';
+        if (label) label.textContent = `Could not load ${preset.name}.`;
         progress?.classList.remove('indeterminate');
         if (progressFill) progressFill.style.width = '100%';
         setTimeout(() => loadIndicator.remove(), 4000);
@@ -1782,7 +1914,7 @@ function revertUnderscoreEncoding(title) { // because google drive turns presets
 
 savePresetBtn.addEventListener('click', savePreset);
 loadPresetBtn.addEventListener('click', loadPreset);
-loadSampleBtn.addEventListener('click', loadSamplePreset);
+loadSampleBtn.addEventListener('click', openDefaultPresetsDialog);
 
 youtubeLinkInput.addEventListener('paste', async (event) => {
     event.preventDefault();

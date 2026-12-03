@@ -261,6 +261,175 @@ button {
     justify-content: right;
 }
 
+/* ---------- default presets picker modal ---------- */
+dialog.default-presets-dialog {
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    background: rgba(20, 20, 22, 0.96);
+    color: #fff;
+    width: min(720px, calc(100vw - 32px));
+    max-height: min(82dvh, 680px);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+}
+
+dialog.default-presets-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.default-presets-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+dialog.default-presets-dialog::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(3px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.default-presets-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px 14px;
+    background: rgba(0, 0, 0, 0.35);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.default-presets-heading h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #fff;
+}
+
+.default-presets-subtitle {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.68);
+}
+
+.default-presets-close {
+    flex-shrink: 0;
+    min-width: 34px;
+    min-height: 34px;
+}
+
+.default-presets-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+    padding: 20px;
+    overflow-y: auto;
+}
+
+.default-preset-card {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.default-preset-card:hover,
+.default-preset-card:focus-visible {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.42);
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+    outline: none;
+}
+
+.default-preset-card.is-loaded {
+    border-color: rgba(110, 210, 150, 0.65);
+    box-shadow: 0 0 0 1px rgba(110, 210, 150, 0.25);
+}
+
+.default-preset-cover {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+}
+
+.default-preset-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.25s ease;
+}
+
+.default-preset-card:hover .default-preset-cover img {
+    transform: scale(1.04);
+}
+
+.default-preset-count {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.default-preset-card.is-loaded .default-preset-count {
+    border-color: rgba(110, 210, 150, 0.65);
+    color: #b7f5ce;
+}
+
+.default-preset-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 14px 16px;
+}
+
+.default-preset-name {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: #fff;
+}
+
+.default-preset-description {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.default-preset-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.default-preset-tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
 .popup label {
     font-size: 24px;
 }

@@ -1,0 +1,590 @@
+[
+  {
+    "currentTitle": "N%C3%A9voa",
+    "genres": [],
+    "tags": [
+      "ambient"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Ela%20Est%C3%A1%20Chegando",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 76.48885835512871,
+        "text": "quase morrendo",
+        "color": "#a200ff"
+      },
+      {
+        "time": 94.1401333601584,
+        "text": "quase morrendo, coro, vozes",
+        "color": "#ff94e6"
+      },
+      {
+        "time": 132.3845625377228,
+        "text": "salvo pelo Fergus!",
+        "color": "#523600"
+      },
+      {
+        "time": 150.03583754275246,
+        "text": "volta a ser perigoso",
+        "color": "#140800"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Gwayne",
+    "genres": [],
+    "tags": [],
+    "folder": null,
+    "markers": [
+      0.409370527009415,
+      {
+        "time": 4.0937052700941505,
+        "text": "fade out cômico / se n, sério"
+      },
+      {
+        "time": 87.16582743950991,
+        "text": "Emocional (aquela cena de morte)",
+        "color": "#d08aff"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Treb%20Ciach",
+    "genres": [
+      "fun"
+    ],
+    "tags": [
+      "ambient"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Zuri",
+    "genres": [],
+    "tags": [
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Voc%C3%AA%20Viu%20Um%20Bode-",
+    "genres": [
+      "fun"
+    ],
+    "tags": [],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Eileen",
+    "genres": [],
+    "tags": [],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Skath",
+    "genres": [
+      "suspense",
+      "horror"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "O%20Druida",
+    "genres": [],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 82.2034673670297,
+        "text": "para vozes, calmo",
+        "color": "#c7f1ff"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Mael",
+    "genres": [
+      "fun"
+    ],
+    "tags": [
+      "ambient",
+      "event",
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 55.825742574207915,
+        "text": "levemente heróico"
+      },
+      {
+        "time": 90.11869872693565,
+        "text": "emocional",
+        "color": "#d98ccb"
+      },
+      {
+        "time": 110.0564639320099,
+        "text": "full heróico/evento",
+        "color": "#ff5900"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "A%20Igreja",
+    "genres": [
+      "horror"
+    ],
+    "tags": [
+      "ambient"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Trevas",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Bran",
+    "genres": [],
+    "tags": [
+      "event",
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 38.25021998395887,
+        "color": "#94f1ff"
+      },
+      {
+        "time": 161.78395635423269,
+        "text": "provavelmente morrendo"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "A%20Vaca%20Foi%20Pro%20Brejo",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Treb%20Ciach%20(Noite)",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "ambient"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "A%20Chama%20da%20Prote%C3%A7%C3%A3o%20(Ritual)",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 162.7079409977921,
+        "text": "mais vozes",
+        "color": "#ffe0a3"
+      },
+      {
+        "time": 220.54008913857618,
+        "text": "buildup"
+      },
+      {
+        "time": 227.08816248508117,
+        "text": "COMPLETO.",
+        "color": "#ffd88a"
+      },
+      {
+        "time": 260.2090594858983,
+        "text": "MAS AS VOZES NÃO PARAM DE SUSSURRAR."
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Mortos%20Que%20Caminham",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Imin%C3%AAncia",
+    "genres": [],
+    "tags": [],
+    "folder": null,
+    "markers": [
+      45.15562739945545,
+      {
+        "time": 225.77813699727722,
+        "text": "Gwayne",
+        "color": "#0058cc"
+      },
+      {
+        "time": 261.90263891684157,
+        "text": "Zuri",
+        "color": "#218500"
+      },
+      {
+        "time": 285.8226645072772,
+        "text": "Eileen",
+        "color": "#ff8400"
+      },
+      {
+        "time": 310.54758501712774,
+        "text": "Mael",
+        "color": "#ffbb33"
+      },
+      {
+        "time": 339.56236735962773,
+        "text": "Bran",
+        "color": "#ff6600"
+      },
+      {
+        "time": 406.1063691540897,
+        "text": "Contos da Vigília",
+        "color": "#e5fcff"
+      },
+      {
+        "time": 724.3445755513734,
+        "text": "tambor, suspense",
+        "color": "#274e13"
+      },
+      {
+        "time": 823.0568856275585,
+        "text": "vai começar. suspense.",
+        "color": "#ff6600"
+      },
+      {
+        "time": 843.3879236307348,
+        "text": "buildup",
+        "color": "#ff6600"
+      },
+      {
+        "time": 875.3700106245125,
+        "text": "TEMPESTADE",
+        "color": "#00a8c2"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Afogados",
+    "genres": [
+      "horror"
+    ],
+    "tags": [
+      "event",
+      "battle"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Br%C3%B3n",
+    "genres": [],
+    "tags": [
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Ru%C3%ADnas",
+    "genres": [
+      "suspense"
+    ],
+    "tags": [
+      "ambient",
+      "battle"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 105.23105273774257,
+        "text": "buildup pra estranheza"
+      },
+      {
+        "time": 130.9085818122367,
+        "text": "drop, batalha, horror, cuidado",
+        "color": "#0f9f73"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Cath",
+    "genres": [
+      "fun",
+      "horror"
+    ],
+    "tags": [
+      "battle"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "A%20Torre%20da%20Vig%C3%ADlia",
+    "genres": [
+      "fun",
+      "hopeful",
+      "mystery",
+      "horror"
+    ],
+    "tags": [
+      "ambient",
+      "investigation",
+      "event"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 95.94744288141655,
+        "text": "motif veríssimo",
+        "color": "#cabea5"
+      },
+      {
+        "time": 180.21181244009188,
+        "text": "fun"
+      },
+      {
+        "time": 329.9376169981128,
+        "text": "fun (crânio de porco, tem pré-suspense)"
+      },
+      {
+        "time": 354.4450339461523,
+        "text": "CORO WTF?",
+        "color": "#f4d18a"
+      },
+      {
+        "time": 508.1802293926762,
+        "text": "buildup terror",
+        "color": "#382500"
+      },
+      {
+        "time": 524.7409544764106,
+        "text": "TERROR. SALA DOS SKATH",
+        "color": "#ff1500"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Imbas%20Forosnai%20(cutscene%20Vig%C3%ADlia)",
+    "genres": [
+      "mystery"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Samhain",
+    "genres": [
+      "suspense",
+      "horror"
+    ],
+    "tags": [
+      "event",
+      "battle",
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 212.0087613658614,
+        "text": "ENCONTRADO.",
+        "color": "#ff3c00"
+      },
+      {
+        "time": 248.4477672256188,
+        "text": "BATALHA",
+        "color": "#ff0000"
+      },
+      {
+        "time": 311.38786825610896,
+        "text": "Perseguição ou Batalha",
+        "color": "#01bff4"
+      },
+      {
+        "time": 377.6406061829406,
+        "text": "música heróica árvore",
+        "color": "#00fbff"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "D%C3%ADth%20(Morte%20Assombra%C3%A7%C3%A3o)",
+    "genres": [
+      "horror"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "A%20Promessa%20Que%20Eu%20Quebrei",
+    "genres": [],
+    "tags": [
+      "event",
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 47.590705192920794,
+        "text": "gwyneth."
+      },
+      {
+        "time": 158.97320670826733,
+        "text": "mais um drop"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "Uma%20Vida%20de%20Mentiras%20(Morte%20Mael)",
+    "genres": [
+      "horror"
+    ],
+    "tags": [
+      "event"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 67.75283895722774,
+        "text": "horror, violino ruindo. só mais uma das mentiras"
+      },
+      {
+        "time": 106.71072135763367,
+        "text": "volta violão",
+        "color": "#ff5100"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  },
+  {
+    "currentTitle": "A%20Lenda%20do%20Vilarejo%20Assombrado",
+    "genres": [],
+    "tags": [
+      "emotional"
+    ],
+    "folder": null,
+    "markers": [
+      {
+        "time": 181.24996564942575,
+        "text": "Zuri",
+        "color": "#2a8d45"
+      },
+      {
+        "time": 365.4233178415842,
+        "text": "Eileen",
+        "color": "#ff8400"
+      }
+    ],
+    "hotkey": null,
+    "hotkeyEffects": []
+  }
+]

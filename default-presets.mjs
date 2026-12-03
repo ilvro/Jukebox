@@ -1,0 +1,60 @@
+import { buildSampleAssetUrls } from './playback-guards.mjs';
+
+/**
+ * Built-in default presets bundled with Jukebox.
+ * To add a new default preset:
+ * 1. Place its folder (preset_metadata.json + .mp3/.jpg files) under ./presets/<id>/
+ * 2. Append an entry to DEFAULT_PRESETS below.
+ */
+export const DEFAULT_PRESETS = Object.freeze([
+    Object.freeze({
+        id: 'sample',
+        name: 'Sample Preset',
+        description: 'General RPG ambience, suspense, exploration, and combat tracks.',
+        folder: 'sample',
+        folderName: 'sample',
+        trackCount: 30,
+        coverTitle: 'DARK%20FOREST%20Ambience%20and%20Music%20-%20sounds%20of%20dark%20misty%20forest%20with%20ambient%20music',
+        tags: Object.freeze(['RPG', 'General', 'Ambience'])
+    }),
+    Object.freeze({
+        id: 'vigilia',
+        name: 'A Vigília (OST)',
+        description: 'Original soundtrack for A Vigília (Vaesen), with moods and scene markers.',
+        folder: 'presets/vigilia',
+        folderName: 'A Vigília',
+        trackCount: 29,
+        coverTitle: 'A%20Torre%20da%20Vig%C3%ADlia',
+        tags: Object.freeze(['Vaesen', 'OST', 'Suspense'])
+    })
+]);
+
+function normalizePresetFolder(folder) {
+    return String(folder || '')
+        .replace(/^\.?\//, '')
+        .replace(/\/+$/, '');
+}
+
+export function getDefaultPresetById(id) {
+    return DEFAULT_PRESETS.find((preset) => preset.id === id) || null;
+}
+
+export function getPresetFolderPath(preset) {
+    const cleanFolder = normalizePresetFolder(preset?.folder);
+    return cleanFolder ? `./${cleanFolder}/` : './';
+}
+
+export function getPresetMetadataUrl(preset) {
+    return `${getPresetFolderPath(preset)}preset_metadata.json`;
+}
+
+export function getPresetCoverUrl(preset) {
+    if (!preset?.coverTitle) return '';
+    return buildSampleAssetUrls(preset.coverTitle, getPresetFolderPath(preset)).thumbnailStaticUrl;
+}
+
+export function buildPresetPublicAudioUrl(preset, currentTitle) {
+    const cleanFolder = normalizePresetFolder(preset?.folder);
+    const encodedFile = encodeURIComponent(`${String(currentTitle || '')}.mp3`);
+    return cleanFolder ? `${cleanFolder}/${encodedFile}` : encodedFile;
+}
