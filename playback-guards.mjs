@@ -60,3 +60,18 @@ export function buildSampleAssetUrls(currentTitle, sampleFolderPath = './sample/
         thumbnailStaticUrl: `${sampleFolderPath}${fixedTitle}.jpg`
     };
 }
+
+export function computeWheelZoomFactor(deltaY, deltaX = 0, deltaMode = 0) {
+    const rawDelta = Number.isFinite(deltaY) && deltaY !== 0
+        ? deltaY
+        : (Number.isFinite(deltaX) && deltaX !== 0 ? deltaX : 0);
+    if (rawDelta === 0) return 1;
+
+    // Discrete mouse wheel notches (line mode or large pixel steps) use a crisp
+    // fixed multiplier; small smooth/trackpad deltas scale exponentially so
+    // high-frequency pinch/smooth-scroll events stay controllable.
+    if (deltaMode === 1 || Math.abs(rawDelta) >= 40) {
+        return rawDelta < 0 ? 1.4 : (1 / 1.4);
+    }
+    return Math.min(2, Math.max(0.5, Math.exp(-rawDelta * 0.012)));
+}

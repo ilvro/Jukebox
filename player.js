@@ -6,12 +6,11 @@ import {
     getTrackVolume,
     decodeAudioDataSafe,
     createRecordingTap,
-    initializeAudioContext,
     releaseAudioContext,
     getAudioContext,
     resumeAudioContextIfSuspended
 } from './mixing/audio-context.js';
-import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
+import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
 import { getFadeDuration } from './settings.js';
 import { setAccurateTimeout, setAccurateInterval, clearAccurateTimeout, clearAccurateInterval } from './background-timer.js';
 import {
@@ -155,11 +154,8 @@ function applyAudioSeek(audio, targetTime) {
     audio.currentTime = safeTarget;
 }
 
-function playAudioSafely(audio) {
-    // Resume AudioContext without awaiting so audio.play() stays synchronous
-    // inside the user gesture and never stalls in WebKitGTK.
-    void resumeAudioContextIfSuspended();
-    audio.muted = false;
+async function playAudioSafely(audio) {
+    await resumeAudioContextIfSuspended();
     return audio.play();
 }
 
@@ -170,11 +166,9 @@ function createAudioElement(audioUrl, songId, songItem) {
     audio.preload = 'metadata';
     audio.volume = 1;
 
-    const notifyTrackMetadata = () => {
+    audio.addEventListener('loadedmetadata', () => {
         renderedTracks.get(songId)?.refresh();
-    };
-    audio.addEventListener('loadedmetadata', notifyTrackMetadata);
-    audio.addEventListener('durationchange', notifyTrackMetadata);
+    });
 
     audio.addEventListener('error', () => {
         const mediaError = audio.error;
@@ -293,13 +287,7 @@ export function ensureSongAudio(songId) {
     if (!state) return null;
 
     state.lastUsedAt = Date.now();
-    if (state.audio) {
-        if (!state.audio.error) return state.audio;
-        // Recover cleanly if a previous media load errored out, instead of
-        // keeping the song permanently stuck on a dead HTMLAudioElement.
-        state.status = 'stopped';
-        evictSongAudio(songId);
-    }
+    if (state.audio) return state.audio;
 
     let audioUrl = state.audioStaticUrl || null;
     if (!audioUrl) {
@@ -1003,8 +991,6 @@ async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, 
             destinationState.keys.filter(key => tempEffects.hasEffect(key))
         );
 
-        initializeAudioContext(audio);
-        initializeAudioContext(crossfadeAudio);
         const mainContext = getAudioContext(audio);
         const secondaryContext = getAudioContext(crossfadeAudio);
         audioContext = mainContext.audioContext;
@@ -1673,7 +1659,41 @@ playerContainer.addEventListener('contextmenu', (event) => {
     event.preventDefault();
 })
 
-const renderedTracks = new Map(); // songId -> { trackDiv, refresh, cleanup }
+const renderedTracks = new Map(); // songId -> { trackDiv, refresh, cleanup, zoomByWheel }
+
+const playerPanel = document.getElementById('player-container');
+if (playerPanel) {
+    // Capture Ctrl/Cmd+wheel anywhere over the player panel so neither the
+    // browser nor WebKitGTK hijacks it for page zoom, even when the pointer is
+    // slightly outside the 30px waveform bar (e.g. gap/padding around a track).
+    playerPanel.addEventListener('wheel', event => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        if (renderedTracks.size === 0) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        let targetTrack = null;
+        const hitTrackEl = event.target?.closest?.('.track-item');
+        if (hitTrackEl?.dataset?.songId) {
+            targetTrack = renderedTracks.get(hitTrackEl.dataset.songId) || null;
+        }
+        if (!targetTrack) {
+            let closestDistance = Infinity;
+            renderedTracks.forEach(track => {
+                const rect = track.trackDiv?.getBoundingClientRect?.();
+                if (!rect || rect.height <= 0) return;
+                const centerY = rect.top + rect.height / 2;
+                const dist = Math.abs(event.clientY - centerY);
+                if (dist < closestDistance) {
+                    closestDistance = dist;
+                    targetTrack = track;
+                }
+            });
+        }
+        targetTrack?.zoomByWheel?.(event);
+    }, { capture: true, passive: false });
+}
 
 function updatePlayerUI() {
     const playerContainer = document.getElementById('track-list');
@@ -1854,6 +1874,8 @@ function createTrackUI(songId, audio, playerContainer) {
     progressContainer.appendChild(zoomIndicator);
 
     let timelineZoom = 1;
+    let zoomRedrawRaf = null;
+    const MAX_CANVAS_PIXEL_WIDTH = 8192;
 
     const positionZoomIndicator = () => {
         zoomIndicator.style.left = `${progressContainer.scrollLeft + progressContainer.clientWidth - zoomIndicator.offsetWidth - 5}px`;
@@ -1868,7 +1890,10 @@ function createTrackUI(songId, audio, playerContainer) {
 
     const syncWaveformResolution = () => {
         if (!waveformCanvas.waveformData) return;
-        const displayWidth = Math.max(1, Math.round(waveformCanvas.getBoundingClientRect().width));
+        const displayWidth = Math.min(
+            MAX_CANVAS_PIXEL_WIDTH,
+            Math.max(1, Math.round(waveformCanvas.getBoundingClientRect().width))
+        );
         if (waveformCanvas.width !== displayWidth) waveformCanvas.width = displayWidth;
         if (waveformCanvas.height !== 30) waveformCanvas.height = 30;
         updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
@@ -1880,36 +1905,46 @@ function createTrackUI(songId, audio, playerContainer) {
         waveformCanvas.style.width = zoomedWidth;
         progressBar.style.width = zoomedWidth;
 
-        updateZoomIndicator();
-
-        requestAnimationFrame(() => {
-            syncWaveformResolution();
-            if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        // Update scrollLeft synchronously right after resizing so rapid
+        // consecutive wheel ticks keep the exact cursor timestamp anchored.
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
             const focusRatio = Math.min(1, Math.max(0, focusTime / audio.duration));
-            const canvasWidth = waveformCanvas.getBoundingClientRect().width || waveformCanvas.offsetWidth;
+            const canvasWidth = waveformCanvas.offsetWidth || waveformCanvas.getBoundingClientRect().width;
             const focusX = focusRatio * canvasWidth;
             const anchor = Number.isFinite(anchorOffsetPx)
                 ? anchorOffsetPx
                 : progressContainer.clientWidth / 2;
             progressContainer.scrollLeft = Math.max(0, focusX - anchor);
+        }
+
+        updateZoomIndicator();
+
+        if (zoomRedrawRaf !== null) cancelAnimationFrame(zoomRedrawRaf);
+        zoomRedrawRaf = requestAnimationFrame(() => {
+            zoomRedrawRaf = null;
+            syncWaveformResolution();
             positionZoomIndicator();
         });
     };
 
     progressContainer.addEventListener('scroll', positionZoomIndicator, { passive: true });
 
+    const zoomByWheel = event => {
+        const zoomFactor = computeWheelZoomFactor(event.deltaY, event.deltaX, event.deltaMode);
+        if (zoomFactor === 1) return;
+        const containerRect = progressContainer.getBoundingClientRect();
+        const anchorOffsetPx = Math.max(0, Math.min(containerRect.width, event.clientX - containerRect.left));
+        const focusTime = hasValidDuration(audio.duration)
+            ? getExactTime(event, waveformCanvas)
+            : audio.currentTime;
+        setTimelineZoom(timelineZoom * zoomFactor, focusTime, anchorOffsetPx);
+    };
+
     const handleTimelineWheel = event => {
         if (event.ctrlKey || event.metaKey) {
             event.preventDefault();
             event.stopPropagation();
-            if (!event.deltaY) return;
-            const containerRect = progressContainer.getBoundingClientRect();
-            const anchorOffsetPx = Math.max(0, Math.min(containerRect.width, event.clientX - containerRect.left));
-            const focusTime = hasValidDuration(audio.duration)
-                ? getExactTime(event, waveformCanvas)
-                : audio.currentTime;
-            const zoomFactor = event.deltaY < 0 ? 1.5 : (1 / 1.5);
-            setTimelineZoom(timelineZoom * zoomFactor, focusTime, anchorOffsetPx);
+            zoomByWheel(event);
             return;
         }
         // When zoomed in, allow vertical mouse wheel over the timeline to pan horizontally.
@@ -1920,10 +1955,6 @@ function createTrackUI(songId, audio, playerContainer) {
         }
     };
     progressContainer.addEventListener('wheel', handleTimelineWheel, { passive: false });
-    trackDiv.addEventListener('wheel', event => {
-        if (!event.ctrlKey && !event.metaKey) return;
-        handleTimelineWheel(event);
-    }, { passive: false });
 
     // Older presets stored one { start, end } object. Initialization accepts
     // that shape and transparently migrates it to the multi-region list.
@@ -2179,9 +2210,6 @@ function createTrackUI(songId, audio, playerContainer) {
     const setupTrackWaveform = () => {
         if (waveformSetupStarted || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
         waveformSetupStarted = true;
-        audio.removeEventListener('loadedmetadata', handleWaveformMetadata);
-        audio.removeEventListener('durationchange', handleWaveformMetadata);
-        audio.removeEventListener('canplay', handleWaveformMetadata);
         progressBar.max = audio.duration;
         updateTimeDisplay();
 
@@ -2203,12 +2231,7 @@ function createTrackUI(songId, audio, playerContainer) {
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setupTrackWaveform();
     } else {
-        // Draw an immediate placeholder bar so the timeline is always visible
-        // while WebKitGTK/GStreamer resolves duration (often on durationchange).
-        createLightweightWaveform(waveformCanvas);
-        audio.addEventListener('loadedmetadata', handleWaveformMetadata);
-        audio.addEventListener('durationchange', handleWaveformMetadata);
-        audio.addEventListener('canplay', handleWaveformMetadata);
+        audio.addEventListener('loadedmetadata', handleWaveformMetadata, { once: true });
     }
     
     // Marker events are detected by crossing a marker during normal playback.
@@ -2370,9 +2393,6 @@ function createTrackUI(songId, audio, playerContainer) {
 
     // stored so we can remove it in cleanup() instead of stacking a new one every render
     const handleTimeUpdate = () => {
-        if (!waveformSetupStarted && hasValidDuration(audio.duration)) {
-            setupTrackWaveform();
-        }
         progressBar.value = audio.currentTime;
         updateTimeDisplay();
         scanMarkerEvents();
@@ -3381,8 +3401,13 @@ function createTrackUI(songId, audio, playerContainer) {
             return effectTailActive;
         },
         cancelEffectTail,
+        zoomByWheel,
         // called once, when the track actually stops playing
         cleanup() {
+            if (zoomRedrawRaf !== null) {
+                cancelAnimationFrame(zoomRedrawRaf);
+                zoomRedrawRaf = null;
+            }
             cancelEffectTail();
             cancelRegionHandleDrag?.();
             const state = getSongState(songId);
@@ -3413,8 +3438,6 @@ function createTrackUI(songId, audio, playerContainer) {
             audio.removeEventListener('play', handleSelectionFadePlay);
             audio.removeEventListener('pause', stopSelectionFadeMonitor);
             audio.removeEventListener('loadedmetadata', handleWaveformMetadata);
-            audio.removeEventListener('durationchange', handleWaveformMetadata);
-            audio.removeEventListener('canplay', handleWaveformMetadata);
             audio.removeEventListener('loadedmetadata', handleHotkeyEffectsMetadata);
             cancelWaveformGeneration(songId, waveformCanvas);
             stopSelectionFadeMonitor();
@@ -3728,7 +3751,7 @@ async function generateWaveformActual(audio, canvas, songId, signal, onWaveformC
 }
 
 function drawWaveform(canvas, waveformData) {
-    const displayWidth = Math.round(canvas.getBoundingClientRect().width);
+    const displayWidth = Math.min(8192, Math.round(canvas.getBoundingClientRect().width));
     if (displayWidth > 0 && canvas.width !== displayWidth) canvas.width = displayWidth;
     if (canvas.height !== 30) canvas.height = 30;
 
