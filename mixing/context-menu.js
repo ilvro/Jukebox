@@ -370,6 +370,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
     });
 
     const categories = effectsRegistry.getEffectsByCategory();
+    let repositionMenu = () => {};
 
     if (typeof actions.togglePlayAndFadeOut === 'function') {
         const categoryHeader = document.createElement('div');
@@ -448,7 +449,10 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             menu.appendChild(playAndStopItem);
         }
 
-        if (typeof actions.previewLoopSeam === 'function') {
+        const hasLoopOnRegion = Boolean(
+            actions.isRegionEffectActive?.('loop') || actions.isRegionEffectActive?.('smoothLoop')
+        );
+        if (typeof actions.previewLoopSeam === 'function' && hasLoopOnRegion) {
             const previewSeamItem = document.createElement('div');
             previewSeamItem.className = 'context-menu-item';
             previewSeamItem.textContent = 'Preview Loop Seam';
@@ -472,32 +476,6 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                 destroyMenu();
             });
             menu.appendChild(previewSeamItem);
-        }
-
-        if (typeof actions.exportExtendedLoop === 'function') {
-            const exportLoopItem = document.createElement('div');
-            exportLoopItem.className = 'context-menu-item';
-            exportLoopItem.textContent = 'Export Extended Loop…';
-            Object.assign(exportLoopItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
-                borderLeft: '2px solid transparent',
-                color: '#2bdba0'
-            });
-            exportLoopItem.addEventListener('mouseover', () => {
-                exportLoopItem.style.borderLeft = '2px solid #2bdba0';
-                exportLoopItem.style.backgroundColor = 'rgba(43, 219, 160, 0.14)';
-            });
-            exportLoopItem.addEventListener('mouseout', () => {
-                exportLoopItem.style.borderLeft = '2px solid transparent';
-                exportLoopItem.style.backgroundColor = 'transparent';
-            });
-            exportLoopItem.addEventListener('click', () => {
-                actions.exportExtendedLoop();
-                destroyMenu();
-            });
-            menu.appendChild(exportLoopItem);
         }
 
         if (typeof actions.removeSelectedRegion === 'function') {
@@ -526,34 +504,125 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             menu.appendChild(removeSelectionItem);
         }
 
-        if (typeof actions.deleteSelectedRegion === 'function') {
-            const deleteRegionItem = document.createElement('div');
-            deleteRegionItem.className = 'context-menu-item';
-            deleteRegionItem.textContent = 'Delete Selected Region…';
-            Object.assign(deleteRegionItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
+        const hasPermanentActions =
+            typeof actions.exportExtendedLoop === 'function' ||
+            typeof actions.deleteSelectedRegion === 'function';
+        if (hasPermanentActions) {
+            const editDropdownToggle = document.createElement('button');
+            editDropdownToggle.type = 'button';
+            editDropdownToggle.className = 'context-menu-item';
+            editDropdownToggle.setAttribute('aria-expanded', 'false');
+            Object.assign(editDropdownToggle.style, {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                width: '100%',
+                textAlign: 'left',
+                background: 'transparent',
+                border: 'none',
                 borderLeft: '2px solid transparent',
-                color: '#ff8a72'
+                font: 'inherit',
+                fontSize: '0.9em',
+                cursor: 'pointer',
+                padding: '5px 8px 5px 15px',
+                marginTop: '2px',
+                transition: 'all 0.2s ease',
+                color: 'rgba(255, 255, 255, 0.68)'
             });
-            deleteRegionItem.addEventListener('mouseover', () => {
-                deleteRegionItem.style.borderLeft = '2px solid #ee420e';
-                deleteRegionItem.style.backgroundColor = 'rgba(238, 66, 14, 0.12)';
+
+            const arrow = document.createElement('span');
+            arrow.textContent = '▸';
+            arrow.style.display = 'inline-block';
+            arrow.style.width = '10px';
+            arrow.style.fontSize = '0.85em';
+
+            const label = document.createElement('span');
+            label.textContent = 'Audio Edit & Export';
+            editDropdownToggle.append(arrow, label);
+
+            const editDropdownContent = document.createElement('div');
+            editDropdownContent.hidden = true;
+            Object.assign(editDropdownContent.style, {
+                marginLeft: '10px',
+                borderLeft: '1px solid rgba(255, 255, 255, 0.14)',
+                paddingLeft: '4px'
             });
-            deleteRegionItem.addEventListener('mouseout', () => {
-                deleteRegionItem.style.borderLeft = '2px solid transparent';
-                deleteRegionItem.style.backgroundColor = 'transparent';
+
+            editDropdownToggle.addEventListener('mouseover', () => {
+                editDropdownToggle.style.color = '#fff';
+                editDropdownToggle.style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
             });
-            deleteRegionItem.addEventListener('click', () => {
-                actions.deleteSelectedRegion();
-                destroyMenu();
+            editDropdownToggle.addEventListener('mouseout', () => {
+                const open = !editDropdownContent.hidden;
+                editDropdownToggle.style.color = open ? '#fff' : 'rgba(255, 255, 255, 0.68)';
+                editDropdownToggle.style.backgroundColor = 'transparent';
             });
-            menu.appendChild(deleteRegionItem);
+            editDropdownToggle.addEventListener('click', event => {
+                event.stopPropagation();
+                const willOpen = editDropdownContent.hidden;
+                editDropdownContent.hidden = !willOpen;
+                arrow.textContent = willOpen ? '▾' : '▸';
+                editDropdownToggle.setAttribute('aria-expanded', String(willOpen));
+                editDropdownToggle.style.color = willOpen ? '#fff' : 'rgba(255, 255, 255, 0.68)';
+                requestAnimationFrame(() => repositionMenu());
+            });
+
+            if (typeof actions.exportExtendedLoop === 'function') {
+                const exportLoopItem = document.createElement('div');
+                exportLoopItem.className = 'context-menu-item';
+                exportLoopItem.textContent = 'Export Extended Loop…';
+                Object.assign(exportLoopItem.style, {
+                    cursor: 'default',
+                    padding: '5px 5px 5px 12px',
+                    transition: 'all 0.3s ease',
+                    borderLeft: '2px solid transparent',
+                    color: '#2bdba0'
+                });
+                exportLoopItem.addEventListener('mouseover', () => {
+                    exportLoopItem.style.borderLeft = '2px solid #2bdba0';
+                    exportLoopItem.style.backgroundColor = 'rgba(43, 219, 160, 0.14)';
+                });
+                exportLoopItem.addEventListener('mouseout', () => {
+                    exportLoopItem.style.borderLeft = '2px solid transparent';
+                    exportLoopItem.style.backgroundColor = 'transparent';
+                });
+                exportLoopItem.addEventListener('click', () => {
+                    actions.exportExtendedLoop();
+                    destroyMenu();
+                });
+                editDropdownContent.appendChild(exportLoopItem);
+            }
+
+            if (typeof actions.deleteSelectedRegion === 'function') {
+                const deleteRegionItem = document.createElement('div');
+                deleteRegionItem.className = 'context-menu-item';
+                deleteRegionItem.textContent = 'Delete Selected Region…';
+                Object.assign(deleteRegionItem.style, {
+                    cursor: 'default',
+                    padding: '5px 5px 5px 12px',
+                    transition: 'all 0.3s ease',
+                    borderLeft: '2px solid transparent',
+                    color: '#ff8a72'
+                });
+                deleteRegionItem.addEventListener('mouseover', () => {
+                    deleteRegionItem.style.borderLeft = '2px solid #ee420e';
+                    deleteRegionItem.style.backgroundColor = 'rgba(238, 66, 14, 0.12)';
+                });
+                deleteRegionItem.addEventListener('mouseout', () => {
+                    deleteRegionItem.style.borderLeft = '2px solid transparent';
+                    deleteRegionItem.style.backgroundColor = 'transparent';
+                });
+                deleteRegionItem.addEventListener('click', () => {
+                    actions.deleteSelectedRegion();
+                    destroyMenu();
+                });
+                editDropdownContent.appendChild(deleteRegionItem);
+            }
+
+            menu.append(editDropdownToggle, editDropdownContent);
         }
     }
 
-    let repositionMenu = () => {};
     if (typeof actions.setRegionColor === 'function') {
         const colorHeader = document.createElement('div');
         colorHeader.textContent = 'Region color';
