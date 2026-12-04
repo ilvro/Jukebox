@@ -337,6 +337,114 @@ function createSpeedControls(effect, repositionMenu, onChange) {
     return controls;
 }
 
+function createSmoothLoopControls(effect, repositionMenu, onChange, actions = {}) {
+    const controls = document.createElement('div');
+    controls.className = 'filter-effect-controls smooth-loop-controls';
+
+    const fadeRow = document.createElement('label');
+    fadeRow.className = 'filter-control-row';
+    const fadeHeader = document.createElement('span');
+    fadeHeader.className = 'filter-control-header';
+    const fadeName = document.createElement('span');
+    fadeName.textContent = 'Crossfade';
+    const fadeValue = document.createElement('output');
+    const fadeSlider = document.createElement('input');
+    fadeSlider.type = 'range';
+    fadeSlider.min = '0.05';
+    fadeSlider.max = '6';
+    fadeSlider.step = '0.05';
+    fadeHeader.append(fadeName, fadeValue);
+    fadeRow.append(fadeHeader, fadeSlider);
+
+    const presetRow = document.createElement('div');
+    presetRow.className = 'filter-preset-row';
+
+    const formatSeconds = value => {
+        const num = Number(value) || 0;
+        return num < 1 ? `${num.toFixed(2)}s` : `${num.toFixed(1)}s`;
+    };
+
+    const refresh = (notify = true) => {
+        const duration = effect.crossfadeDuration ?? 2;
+        fadeSlider.value = String(duration);
+        fadeValue.textContent = formatSeconds(duration);
+        if (notify) {
+            onChange?.({ crossfadeDuration: duration });
+        }
+    };
+
+    fadeSlider.addEventListener('input', event => {
+        effect.setCrossfadeDuration(event.target.value);
+        refresh(true);
+    });
+
+    [0.2, 0.5, 1, 2, 4].forEach(seconds => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = seconds < 1 ? `${seconds}s` : `${seconds}s`;
+        button.addEventListener('click', event => {
+            event.stopPropagation();
+            effect.setCrossfadeDuration(seconds);
+            refresh(true);
+        });
+        presetRow.appendChild(button);
+    });
+
+    controls.append(fadeRow, presetRow);
+
+    if (typeof actions.previewLoopSeam === 'function' || typeof actions.refineLoopSeam === 'function') {
+        const actionRow = document.createElement('div');
+        actionRow.className = 'filter-preset-row';
+        actionRow.style.marginTop = '4px';
+
+        if (typeof actions.previewLoopSeam === 'function') {
+            const previewBtn = document.createElement('button');
+            previewBtn.type = 'button';
+            previewBtn.textContent = '▶ Preview Seam';
+            previewBtn.title = 'Jump near the end of the region to audition the crossfade live';
+            previewBtn.addEventListener('click', event => {
+                event.stopPropagation();
+                actions.previewLoopSeam(true);
+            });
+            actionRow.appendChild(previewBtn);
+        }
+
+        if (typeof actions.refineLoopSeam === 'function') {
+            const refineBtn = document.createElement('button');
+            refineBtn.type = 'button';
+            refineBtn.textContent = '✦ Refine Seam';
+            refineBtn.title = 'Find the closest matching end point near the current boundary';
+            refineBtn.addEventListener('click', async event => {
+                event.stopPropagation();
+                const originalText = refineBtn.textContent;
+                refineBtn.disabled = true;
+                refineBtn.textContent = 'Refining…';
+                try {
+                    const result = await actions.refineLoopSeam({ preview: true });
+                    if (result && Number.isFinite(result.delta)) {
+                        const sign = result.delta >= 0 ? '+' : '';
+                        refineBtn.textContent = `${sign}${result.delta.toFixed(2)}s`;
+                        setTimeout(() => { refineBtn.textContent = originalText; }, 1600);
+                    } else {
+                        refineBtn.textContent = originalText;
+                    }
+                } finally {
+                    refineBtn.disabled = false;
+                }
+            });
+            actionRow.appendChild(refineBtn);
+        }
+
+        controls.appendChild(actionRow);
+    }
+
+    controls.addEventListener('click', event => event.stopPropagation());
+    controls.addEventListener('pointerdown', event => event.stopPropagation());
+    refresh(false);
+    requestAnimationFrame(repositionMenu);
+    return controls;
+}
+
 export function createContextMenu(x, y, effectsRegistry, progressBar, updateProgressBarGradient, updateWaveformProgress, actions = {}) {
     const existingMenu = document.querySelector('.waveform-context-menu');
     if (existingMenu) {
@@ -476,6 +584,32 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                 destroyMenu();
             });
             menu.appendChild(previewSeamItem);
+        }
+
+        if (typeof actions.refineLoopSeam === 'function' && hasLoopOnRegion) {
+            const refineSeamItem = document.createElement('div');
+            refineSeamItem.className = 'context-menu-item';
+            refineSeamItem.textContent = 'Refine Loop Seam';
+            Object.assign(refineSeamItem.style, {
+                cursor: 'default',
+                padding: '5px 5px 5px 15px',
+                transition: 'all 0.3s ease',
+                borderLeft: '2px solid transparent',
+                color: '#7ed8ff'
+            });
+            refineSeamItem.addEventListener('mouseover', () => {
+                refineSeamItem.style.borderLeft = '2px solid #4a9eff';
+                refineSeamItem.style.backgroundColor = 'rgba(74, 158, 255, 0.14)';
+            });
+            refineSeamItem.addEventListener('mouseout', () => {
+                refineSeamItem.style.borderLeft = '2px solid transparent';
+                refineSeamItem.style.backgroundColor = 'transparent';
+            });
+            refineSeamItem.addEventListener('click', () => {
+                actions.refineLoopSeam({ preview: true });
+                destroyMenu();
+            });
+            menu.appendChild(refineSeamItem);
         }
 
         if (typeof actions.removeSelectedRegion === 'function') {
@@ -720,12 +854,42 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                 
                 // special handling for loop effects
                 if (key === 'loop' || key === 'smoothLoop') {
+                    // Sync mutually exclusive loop / smoothLoop labels
+                    ['loop', 'smoothLoop'].forEach(loopKey => {
+                        const loopItem = menu.querySelector(`.context-menu-item[data-effect-key="${loopKey}"]`);
+                        const loopEffect = effectsRegistry.effects[loopKey];
+                        if (!loopItem || !loopEffect) return;
+                        const active = actions.isRegionEffectActive?.(loopKey) ?? Boolean(loopEffect.active);
+                        loopItem.textContent = `${active ? '✓ ' : ''}${loopEffect.name}`;
+                        loopItem.style.color = active ? '#2bdba0' : '#fff';
+                        if (loopKey === 'smoothLoop' && !active && loopItem.nextElementSibling?.classList.contains('smooth-loop-controls')) {
+                            loopItem.nextElementSibling.remove();
+                        }
+                    });
+
                     if (!isNowActive) {
                         progressBar.style.background = '#333';
                     } else {
                         updateProgressBarGradient(progressBar, audio);
                     }
                     updateWaveformProgress();
+
+                    if (key === 'smoothLoop') {
+                        if (isNowActive && !menuItem.nextElementSibling?.classList.contains('smooth-loop-controls')) {
+                            const savedSettings = actions.getRegionEffectSettings?.('smoothLoop');
+                            if (savedSettings) effect.applySettings?.(savedSettings);
+                            menuItem.after(createSmoothLoopControls(
+                                effect,
+                                repositionMenu,
+                                settings => {
+                                    actions.saveRegionEffectSettings?.('smoothLoop', settings);
+                                },
+                                actions
+                            ));
+                        }
+                        requestAnimationFrame(repositionMenu);
+                        return;
+                    }
                 }
 
                 menu.style.opacity = '0';
@@ -744,6 +908,17 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                     menuItem.textContent = `✓ ${effect.name}`;
                     actions.saveRegionEffectSettings?.(key, effect.getSettings?.() || {});
                 }));
+            } else if (isRegionEffectActive() && key === 'smoothLoop') {
+                const savedSettings = actions.getRegionEffectSettings?.('smoothLoop');
+                if (savedSettings) effect.applySettings?.(savedSettings);
+                menu.appendChild(createSmoothLoopControls(
+                    effect,
+                    repositionMenu,
+                    settings => {
+                        actions.saveRegionEffectSettings?.('smoothLoop', settings);
+                    },
+                    actions
+                ));
             }
         });
     });

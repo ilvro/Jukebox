@@ -1,5 +1,6 @@
 import { setupAudioEffects } from './mixing/index.js';
 import { promptExtendedLoopExport, exportExtendedLoopViaServer } from './mixing/loop-export-ui.js';
+import { findBestLoopSeam } from './mixing/loop-seam.mjs';
 import {
     setMasterVolume,
     getMasterVolume,
@@ -2838,7 +2839,10 @@ function createTrackUI(songId, audio, playerContainer) {
         }
 
         const regionLength = region.end - region.start;
-        const leadIn = Math.min(4, Math.max(0.5, regionLength * 0.5));
+        const configuredCrossfade = Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2;
+        const isSmooth = preferSmooth === true || (preferSmooth === null && (hasSmoothLoop || getRegionEffectKeys(progressBar, region).includes('smoothLoop')));
+        const desiredLeadIn = isSmooth ? Math.max(2.2, configuredCrossfade + 1.2) : 2.5;
+        const leadIn = Math.min(Math.max(0.5, regionLength * 0.85), Math.max(0.5, desiredLeadIn));
         const seekTarget = Math.max(region.start, region.end - leadIn);
         applyAudioSeek(audio, seekTarget);
         syncRegionAudioEffects(true);
@@ -2852,6 +2856,47 @@ function createTrackUI(songId, audio, playerContainer) {
         }
     };
 
+    const refineLoopSeam = async ({ preview = true } = {}) => {
+        const region = getActiveSelectedRegion(progressBar);
+        if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
+            return null;
+        }
+        try {
+            const state = getSongState(songId);
+            let arrayBuffer = null;
+            if (state?.audioSource instanceof Blob) {
+                arrayBuffer = await state.audioSource.arrayBuffer();
+            } else if (audio.src) {
+                const response = await fetch(audio.src);
+                if (!response.ok) throw new Error('Could not read audio for seam refinement.');
+                arrayBuffer = await response.arrayBuffer();
+            }
+            if (!arrayBuffer) return null;
+
+            const audioBuffer = await decodeAudioDataSafe(arrayBuffer);
+            const samples = audioBuffer.getChannelData(0);
+            const result = findBestLoopSeam(samples, audioBuffer.sampleRate, region.start, region.end, {
+                searchWindow: 1.5
+            });
+            if (!result || !Number.isFinite(result.end) || result.end <= result.start) return null;
+
+            updateSelectedRegion(progressBar, region, result.start, result.end);
+            persistRegionConfiguration();
+            syncRegionAudioEffects(true);
+            updateProgressBarGradient(progressBar, audio);
+            requestAnimationFrame(() => {
+                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+            });
+            if (preview) {
+                previewLoopSeam();
+            }
+            return result;
+        } catch (error) {
+            console.warn('Could not refine loop seam:', error);
+            return null;
+        }
+    };
+
     const exportExtendedLoop = async () => {
         if (isEditingAudio) return;
         const region = getActiveSelectedRegion(progressBar);
@@ -2860,7 +2905,9 @@ function createTrackUI(songId, audio, playerContainer) {
         }
         const songTitle = songElement?.querySelector('.title-input')?.value?.trim() || 'Track';
         const regionEffects = getRegionEffectKeys(progressBar, region);
-        const defaultCrossfade = regionEffects.includes('smoothLoop') ? 2 : 0;
+        const defaultCrossfade = regionEffects.includes('smoothLoop')
+            ? (Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2)
+            : 0;
 
         const choice = await promptExtendedLoopExport({
             songTitle,
@@ -3015,6 +3062,7 @@ function createTrackUI(songId, audio, playerContainer) {
             const settings = getRegionEffectSettings(progressBar)[key] ?? defaultEffectSettings[key];
             if (settings !== undefined) effect.applySettings?.(settings);
         },
+        getRegionEffectSettings: key => getRegionEffectSettings(progressBar)[key] ?? defaultEffectSettings[key],
         saveRegionEffectSettings: (key, settings) => {
             const region = getActiveSelectedRegion(progressBar);
             if (!region) return;
@@ -3036,6 +3084,7 @@ function createTrackUI(songId, audio, playerContainer) {
         },
         defaultRegionColor: DEFAULT_REGION_COLOR,
         previewLoopSeam,
+        refineLoopSeam,
         exportExtendedLoop,
         deleteSelectedRegion,
         removeSelectedRegion: removeCurrentSelectedRegion
@@ -4748,7 +4797,9 @@ export async function exportSongLoopRegion(songId) {
 
     const songItem = getSongElement(songId);
     const songTitle = songItem?.querySelector('.title-input')?.value?.trim() || 'Track';
-    const defaultCrossfade = region.effects.includes('smoothLoop') ? 2 : 0;
+    const defaultCrossfade = region.effects.includes('smoothLoop')
+        ? (Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2)
+        : 0;
 
     const choice = await promptExtendedLoopExport({
         songTitle,
