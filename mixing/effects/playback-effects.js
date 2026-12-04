@@ -94,7 +94,16 @@ export class SmoothLoopEffect extends AudioEffect {
         monitorLoop();
         this.monitorIntervalId = setAccurateInterval(monitorLoop, MONITOR_INTERVAL_MS);
 
+        const handlePause = () => {
+            if (this.crossfading) {
+                this.stopCrossfade();
+                this.prepareCrossfadeAudio();
+            }
+        };
+        audio.addEventListener('pause', handlePause);
+
         this.cleanup = () => {
+            audio.removeEventListener('pause', handlePause);
             if (this.monitorIntervalId !== null) {
                 clearAccurateInterval(this.monitorIntervalId);
                 this.monitorIntervalId = null;
@@ -277,7 +286,19 @@ export class SmoothLoopEffect extends AudioEffect {
     }
 
     stopCrossfadeLogic() {
+        if (this.crossfadeGain) {
+            const ctx = this.audioContextData?.audioContext;
+            if (ctx && typeof this.crossfadeGain.gain?.setValueAtTime === 'function') {
+                this.crossfadeGain.gain.cancelScheduledValues?.(ctx.currentTime);
+                this.crossfadeGain.gain.setValueAtTime(0, ctx.currentTime);
+            } else if (this.crossfadeGain.gain) {
+                this.crossfadeGain.gain.value = 0;
+            }
+            this.crossfadeGain.disconnect();
+            this.crossfadeGain = null;
+        }
         if (this.crossfadeAudio) {
+            this.crossfadeAudio.muted = true;
             this.crossfadeAudio.pause();
             this.crossfadeAudio.removeAttribute('src');
             this.crossfadeAudio.load();
@@ -286,10 +307,6 @@ export class SmoothLoopEffect extends AudioEffect {
         if (this.crossfadeSource) {
             this.crossfadeSource.disconnect();
             this.crossfadeSource = null;
-        }
-        if (this.crossfadeGain) {
-            this.crossfadeGain.disconnect();
-            this.crossfadeGain = null;
         }
         this.crossfading = false;
     }

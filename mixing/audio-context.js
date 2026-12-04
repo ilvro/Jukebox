@@ -11,6 +11,9 @@ const audioNodes = new Map(); // audio element -> { sourceNode, dryGainNode, wet
 // an effect or recording tap is needed avoids WebKitGTK/GStreamer's ~1s WebAudio
 // buffering tail, start-of-track drop, and underruns during normal playback.
 const directTrackVolumes = new Map();
+// Tracks <audio> elements that we explicitly muted during pause so we only
+// unmute our own pause mute on resume (never clobbering ReverseEffect's mute).
+const pausedMutedAudios = new WeakSet();
 
 // lets a host page (such as the online table shell) hand over its own
 // AudioContext before any song is initialized. The Jukebox page never calls it.
@@ -23,9 +26,11 @@ export function useAudioContext(context) {
 
 function ensureAudioContext() {
     if (!audioContext) {
+        // Use interactive latency and the host's native sample rate so
+        // WebKitGTK/PipeWire does not queue ~1s playback buffers (which delay
+        // pause/stop) or continuously resample tracks.
         const contextOptions = {
-            latencyHint: 'playback',
-            sampleRate: 48000,
+            latencyHint: 'interactive',
         };
 
         audioContext = new (window.AudioContext || window.webkitAudioContext)(contextOptions);
@@ -113,6 +118,50 @@ export function getTrackVolume(audio) {
     return Number.isFinite(audio.volume) ? audio.volume : 1;
 }
 
+function rampPauseGate(pauseGateNode, targetGain) {
+    if (!pauseGateNode?.gain) return;
+    const param = pauseGateNode.gain;
+    if (
+        audioContext &&
+        typeof param.cancelScheduledValues === 'function' &&
+        typeof param.setValueAtTime === 'function' &&
+        typeof param.linearRampToValueAtTime === 'function'
+    ) {
+        const now = audioContext.currentTime;
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+        param.linearRampToValueAtTime(targetGain, now + 0.005);
+    } else {
+        param.value = targetGain;
+    }
+}
+
+// Silences a track immediately on pause/stop so WebKitGTK/GStreamer's buffered
+// MediaElementAudioSource tail does not keep playing for ~1s after pause().
+export function muteTrackForPause(audio) {
+    if (!audio) return;
+    const entry = audioNodes.get(audio);
+    if (entry?.pauseGateNode) {
+        rampPauseGate(entry.pauseGateNode, 0);
+    }
+    if (!audio.muted) {
+        audio.muted = true;
+        pausedMutedAudios.add(audio);
+    }
+}
+
+export function unmuteTrackForPlay(audio) {
+    if (!audio) return;
+    if (pausedMutedAudios.has(audio)) {
+        audio.muted = false;
+        pausedMutedAudios.delete(audio);
+    }
+    const entry = audioNodes.get(audio);
+    if (entry?.pauseGateNode) {
+        rampPauseGate(entry.pauseGateNode, 1);
+    }
+}
+
 // taps the shared output bus into a MediaStream, so whatever is currently
 // playing (with its effects applied) can be captured with a MediaRecorder.
 // call release() once done to disconnect the tap.
@@ -153,6 +202,7 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
             // element, so each song's source node is created a single time
             // and reused for the lifetime of that audio element
             const sourceNode = audioContext.createMediaElementSource(audio);
+            const pauseGateNode = audioContext.createGain();
             const sourceGainNode = audioContext.createGain();
             const dryGainNode = audioContext.createGain();
             const wetGainNode = audioContext.createGain();
@@ -162,17 +212,34 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
                 : (Number.isFinite(audio.volume) ? audio.volume : 1);
             const safeVolume = Math.max(0, Math.min(1, Number.isFinite(Number(initialVolume)) ? Number(initialVolume) : fallbackVolume));
             directTrackVolumes.delete(audio);
+            pauseGateNode.gain.value = audio.paused ? 0 : 1;
             sourceGainNode.gain.value = safeVolume;
             // Unity element volume avoids double-attenuating through both
             // HTMLMediaElement.volume and sourceGainNode.gain.
             audio.volume = 1;
 
-            sourceNode.connect(sourceGainNode);
+            sourceNode.connect(pauseGateNode);
+            pauseGateNode.connect(sourceGainNode);
             sourceGainNode.connect(dryGainNode);
             sourceGainNode.connect(wetGainNode);
             dryGainNode.connect(options?.destino || mainGainNode);
 
-            entry = { sourceNode, sourceGainNode, dryGainNode, wetGainNode, destino: options?.destino || null, isInitialized: true };
+            const handlePause = () => muteTrackForPause(audio);
+            const handlePlay = () => unmuteTrackForPlay(audio);
+            audio.addEventListener?.('pause', handlePause);
+            audio.addEventListener?.('play', handlePlay);
+
+            entry = {
+                sourceNode,
+                pauseGateNode,
+                sourceGainNode,
+                dryGainNode,
+                wetGainNode,
+                destino: options?.destino || null,
+                handlePause,
+                handlePlay,
+                isInitialized: true
+            };
             audioNodes.set(audio, entry);
 
             console.log("Audio context initialized for song");
@@ -217,11 +284,15 @@ export function disconnectAudioContext(audio) {
 // audio elements after a new preset is loaded.
 export function releaseAudioContext(audio) {
     directTrackVolumes.delete(audio);
+    pausedMutedAudios.delete(audio);
     const entry = audioNodes.get(audio);
     if (!entry) return;
 
     try {
+        if (entry.handlePause) audio.removeEventListener?.('pause', entry.handlePause);
+        if (entry.handlePlay) audio.removeEventListener?.('play', entry.handlePlay);
         entry.sourceNode.disconnect();
+        entry.pauseGateNode?.disconnect();
         entry.sourceGainNode.disconnect();
         entry.dryGainNode.disconnect();
         entry.wetGainNode.disconnect();
@@ -237,6 +308,7 @@ export function getAudioContext(audio) {
     return {
         audioContext,
         sourceNode: entry.sourceNode,
+        pauseGateNode: entry.pauseGateNode,
         mainGainNode: entry.destino || mainGainNode,
         sourceGainNode: entry.sourceGainNode,
         dryGainNode: entry.dryGainNode,

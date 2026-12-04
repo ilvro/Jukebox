@@ -10,7 +10,9 @@ import {
     initializeAudioContext,
     releaseAudioContext,
     getAudioContext,
-    resumeAudioContextIfSuspended
+    resumeAudioContextIfSuspended,
+    muteTrackForPause,
+    unmuteTrackForPlay
 } from './mixing/audio-context.js';
 import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
 import { getFadeDuration } from './settings.js';
@@ -108,7 +110,7 @@ if (stopAllBtn) {
         getPlayingSongStates().forEach(state => {
             const { id, audio } = state;
             if (audio) {
-                audio.pause();
+                pauseAudioImmediately(audio);
                 setTrackVolume(audio, state.volume ?? getTrackVolume(audio));
             }
             const item = getSongElement(id);
@@ -156,9 +158,18 @@ function applyAudioSeek(audio, targetTime) {
     audio.currentTime = safeTarget;
 }
 
-async function playAudioSafely(audio) {
-    await resumeAudioContextIfSuspended();
+function playAudioSafely(audio) {
+    // Resume AudioContext without awaiting so audio.play() stays synchronous
+    // inside the user gesture and never stalls in WebKitGTK.
+    void resumeAudioContextIfSuspended();
+    unmuteTrackForPlay(audio);
     return audio.play();
+}
+
+function pauseAudioImmediately(audio) {
+    if (!audio) return;
+    muteTrackForPause(audio);
+    audio.pause();
 }
 
 function createAudioElement(audioUrl, songId, songItem) {
@@ -255,7 +266,7 @@ function toggleAudio(audioElement, songItem) {
         renderedTracks.get(songId)?.restoreTransientVolume();
         state.volume = getTrackVolume(audioElement);
         state.status = 'stopped';
-        audioElement.pause();
+        pauseAudioImmediately(audioElement);
         songItem.classList.remove('playing');
     }
 }
@@ -269,7 +280,7 @@ function evictSongAudio(songId) {
     const audio = state.audio;
     activeFadeTargets.delete(audio);
     releaseAudioContext(audio);
-    audio.pause();
+    pauseAudioImmediately(audio);
     audio.removeAttribute('src');
     audio.load();
 
@@ -1104,6 +1115,7 @@ async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, 
             const destinationUsesReverse = audioEffects?.getActiveEffectKeys().includes('reverse');
             audio.muted = mainMutedBeforeSkip || destinationUsesReverse;
         }
+        crossfadeAudio.muted = true;
         crossfadeAudio.pause();
         tempEffects?.cleanup();
         releaseAudioContext(crossfadeAudio);
@@ -1880,7 +1892,7 @@ function createTrackUI(songId, audio, playerContainer) {
             state.currentTime = audio.currentTime;
             state.status = 'player-paused';
             songElement?.classList.remove('playing');
-            audio.pause();
+            pauseAudioImmediately(audio);
             updatePlayerUI();
         }
     });
@@ -2546,7 +2558,7 @@ function createTrackUI(songId, audio, playerContainer) {
             const state = getSongState(songId);
             if (state) state.status = 'stopped';
             songElement?.classList.remove('playing');
-            audio.pause();
+            pauseAudioImmediately(audio);
 
             const duration = audio.duration;
             const resumeTime = Number.isFinite(duration) && end >= duration - 0.1
@@ -2678,7 +2690,7 @@ function createTrackUI(songId, audio, playerContainer) {
             const state = getSongState(songId);
             if (state) state.status = 'stopped';
             songElement?.classList.remove('playing');
-            audio.pause();
+            pauseAudioImmediately(audio);
             updatePlayerUI();
 
             indicator.textContent = 'Loading edited audio…';
@@ -4158,7 +4170,7 @@ export function fadeOut(targetSongId) {
         // remember where playback stopped, so fadeTo/cutTo resume here later
         state.currentTime = audio.currentTime;
 
-        audio.pause();
+        pauseAudioImmediately(audio);
         setTrackVolume(audio, state.volume ?? startVolume);
 
         // mark the central state as stopped
@@ -4190,7 +4202,7 @@ export function stopSong(targetSongId) {
     // remember where playback stopped, so fadeTo/cutTo resume here later
     state.currentTime = audio.currentTime;
 
-    audio.pause();
+    pauseAudioImmediately(audio);
     setTrackVolume(audio, state.volume ?? getTrackVolume(audio));
     state.status = 'stopped';
 
@@ -4213,7 +4225,7 @@ export function stopAllWithFade(ms = 1000) {
         playing.forEach(state => {
             const { id, audio } = state;
             if (audio) {
-                audio.pause();
+                pauseAudioImmediately(audio);
                 setTrackVolume(audio, state.volume ?? getTrackVolume(audio));
             }
             const item = getSongElement(id);
@@ -4244,7 +4256,7 @@ export function stopAllWithFade(ms = 1000) {
             const startVolume = getTrackVolume(audio);
             animateVolume(audio, startVolume, 0, ms, () => {
                 state.currentTime = audio.currentTime;
-                audio.pause();
+                pauseAudioImmediately(audio);
                 setTrackVolume(audio, state.volume ?? startVolume);
                 state.status = 'stopped';
                 const item = getSongElement(id);
@@ -4282,7 +4294,7 @@ export function fadeTo(targetSongId) {
             state.volume = startVol;
             state.currentTime = audio.currentTime;
             animateVolume(audio, startVol, 0, fadeDuration, () => {
-                audio.pause();
+                pauseAudioImmediately(audio);
                 setTrackVolume(audio, state.volume ?? 1);
                 item?.classList.remove('playing');
                 state.status = 'stopped';
@@ -4398,7 +4410,7 @@ export function cutTo(targetSongId) {
             state.volume = getTrackVolume(audio);
             state.currentTime = audio.currentTime;
             
-            audio.pause();
+            pauseAudioImmediately(audio);
             setTrackVolume(audio, state.volume ?? 1);
             item?.classList.remove('playing');
             state.status = 'stopped';
@@ -4572,7 +4584,7 @@ export function removeSongAudio(songId) {
     const audio = state.audio;
     if (audio) {
         activeFadeTargets.delete(audio);
-        audio.pause();
+        pauseAudioImmediately(audio);
         applyAudioSeek(audio, 0);
         // release the blob URL created on upload, otherwise it stays in
         // memory for the rest of the page's life even after the song is gone
@@ -4620,7 +4632,7 @@ export function clearAllSongs() {
     states.forEach(state => {
         activeFadeTargets.delete(state.audio);
         if (state.audio) {
-            state.audio.pause();
+            pauseAudioImmediately(state.audio);
             releaseAudioContext(state.audio);
             document.dispatchEvent(new CustomEvent('jukeboxFaixaSaiu', { detail: { src: state.audio.src } }));
             state.audio.removeAttribute('src');
@@ -4655,7 +4667,7 @@ export function resetSong(songId) {
 
     if (audio) {
         if (!audio.paused) {
-            audio.pause();
+            pauseAudioImmediately(audio);
             item?.classList.remove('playing');
         }
         applyAudioSeek(audio, 0);
@@ -4774,9 +4786,10 @@ export async function downloadSong(songId, onProgress) {
     const wasPaused = audio.paused;
     const volume = state.volume ?? 1;
 
-    audio.pause();
+    pauseAudioImmediately(audio);
     audio.currentTime = 0;
     setTrackVolume(audio, volume);
+    unmuteTrackForPlay(audio);
     audio.muted = false;
 
     const { stream, release } = createRecordingTap();
@@ -4857,7 +4870,7 @@ export async function downloadSong(songId, onProgress) {
 
         applyAudioSeek(audio, 0);
         if (wasPaused) {
-            audio.pause();
+            pauseAudioImmediately(audio);
         }
     }
 

@@ -11,7 +11,9 @@ const {
     getTrackVolume,
     initializeAudioContext,
     getAudioContext,
-    releaseAudioContext
+    releaseAudioContext,
+    muteTrackForPause,
+    unmuteTrackForPlay
 } = await import('../mixing/audio-context.js');
 const { EffectsRegistry } = await import('../mixing/effects-registry.js');
 const { initializeSelectedRegions } = await import('../mixing/selection-regions.js');
@@ -202,6 +204,41 @@ test('ativar e desativar smoothLoop em faixa lazy preserva o volume sem dupla at
     registro.deactivateEffect('smoothLoop');
     assert.equal(webAudio.sourceGainNode.gain.value, 0.35);
     assert.equal(getTrackVolume(audio), 0.35);
+
+    releaseAudioContext(audio);
+});
+
+test('muteTrackForPause silencia imediatamente sem perder o volume nem reabrir ao chamar setTrackVolume', () => {
+    const audio = audioFalso();
+    audio.muted = false;
+    initializeAudioContext(audio, 0.6);
+    const webAudio = getAudioContext(audio);
+    assert.equal(webAudio.pauseGateNode.gain.value, 1);
+
+    const antes = ctx.chamadas.length;
+    muteTrackForPause(audio);
+    const chamadasMute = ctx.chamadas.slice(antes);
+    assert.equal(audio.muted, true);
+    assert.equal(getTrackVolume(audio), 0.6);
+    assert.ok(chamadasMute.some(c => c[0] === 'gain.gain.linearRampToValueAtTime' && c[1] === 0));
+
+    // Restoring track volume right after pause (as stopSong/fadeOut do) must not unmute.
+    const antesVol = ctx.chamadas.length;
+    setTrackVolume(audio, 0.6);
+    const chamadasVol = ctx.chamadas.slice(antesVol);
+    assert.equal(audio.muted, true);
+    assert.ok(!chamadasVol.some(c => c[0] === 'gain.gain.linearRampToValueAtTime' && c[1] === 1));
+
+    const antesPlay = ctx.chamadas.length;
+    unmuteTrackForPlay(audio);
+    const chamadasPlay = ctx.chamadas.slice(antesPlay);
+    assert.equal(audio.muted, false);
+    assert.ok(chamadasPlay.some(c => c[0] === 'gain.gain.linearRampToValueAtTime' && c[1] === 1));
+
+    // External mute (e.g. ReverseEffect) is preserved across unmuteTrackForPlay.
+    audio.muted = true;
+    unmuteTrackForPlay(audio);
+    assert.equal(audio.muted, true);
 
     releaseAudioContext(audio);
 });

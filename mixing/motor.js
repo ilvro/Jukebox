@@ -114,7 +114,7 @@ export function criarMotor({ audioContext, destino, tempoDeRemocao } = {}) {
     let mestre = null;
     const garantirMestre = () => {
         if (mestre) return mestre;
-        contexto = contexto || new (globalThis.AudioContext || globalThis.webkitAudioContext)({ latencyHint: 'playback' });
+        contexto = contexto || new (globalThis.AudioContext || globalThis.webkitAudioContext)({ latencyHint: 'interactive' });
         useAudioContext(contexto);
         mestre = contexto.createGain();
         mestre.gain.value = 1;
