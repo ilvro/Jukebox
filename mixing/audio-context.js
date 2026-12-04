@@ -11,9 +11,6 @@ const audioNodes = new Map(); // audio element -> { sourceNode, dryGainNode, wet
 // an effect or recording tap is needed avoids WebKitGTK/GStreamer's ~1s WebAudio
 // buffering tail, start-of-track drop, and underruns during normal playback.
 const directTrackVolumes = new Map();
-// Tracks <audio> elements that we explicitly muted during pause so we only
-// unmute our own pause mute on resume (never clobbering ReverseEffect's mute).
-const pausedMutedAudios = new WeakSet();
 
 // lets a host page (such as the online table shell) hand over its own
 // AudioContext before any song is initialized. The Jukebox page never calls it.
@@ -136,26 +133,22 @@ function rampPauseGate(pauseGateNode, targetGain) {
     }
 }
 
-// Silences a track immediately on pause/stop so WebKitGTK/GStreamer's buffered
-// MediaElementAudioSource tail does not keep playing for ~1s after pause().
+// Silences a Web Audio track immediately on pause/stop so WebKitGTK/GStreamer's
+// buffered MediaElementAudioSource tail does not keep playing for ~1s after
+// pause(). Do not toggle HTMLMediaElement.muted here: in WebKitGTK 2.54+,
+// setting audio.muted = true before pause() lets GStreamer's async mute
+// notification flip audio.muted back to true on the next play(), leaving plain
+// tracks permanently silent after stopping and replaying them.
 export function muteTrackForPause(audio) {
     if (!audio) return;
     const entry = audioNodes.get(audio);
     if (entry?.pauseGateNode) {
         rampPauseGate(entry.pauseGateNode, 0);
     }
-    if (!audio.muted) {
-        audio.muted = true;
-        pausedMutedAudios.add(audio);
-    }
 }
 
 export function unmuteTrackForPlay(audio) {
     if (!audio) return;
-    if (pausedMutedAudios.has(audio)) {
-        audio.muted = false;
-        pausedMutedAudios.delete(audio);
-    }
     const entry = audioNodes.get(audio);
     if (entry?.pauseGateNode) {
         rampPauseGate(entry.pauseGateNode, 1);
@@ -284,7 +277,6 @@ export function disconnectAudioContext(audio) {
 // audio elements after a new preset is loaded.
 export function releaseAudioContext(audio) {
     directTrackVolumes.delete(audio);
-    pausedMutedAudios.delete(audio);
     const entry = audioNodes.get(audio);
     if (!entry) return;
 

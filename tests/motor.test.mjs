@@ -208,7 +208,19 @@ test('ativar e desativar smoothLoop em faixa lazy preserva o volume sem dupla at
     releaseAudioContext(audio);
 });
 
-test('muteTrackForPause silencia imediatamente sem perder o volume nem reabrir ao chamar setTrackVolume', () => {
+test('muteTrackForPause silencia via pauseGate sem mutar HTMLMediaElement nem perder volume', () => {
+    // Plain <audio> (without Web Audio attached) must never have audio.muted toggled
+    // during pause/play, because WebKitGTK 2.54+/GStreamer can leave it stuck muted on resume.
+    const plainAudio = audioFalso();
+    plainAudio.muted = false;
+    setTrackVolume(plainAudio, 0.7);
+    muteTrackForPause(plainAudio);
+    assert.equal(plainAudio.muted, false);
+    assert.equal(getTrackVolume(plainAudio), 0.7);
+    unmuteTrackForPlay(plainAudio);
+    assert.equal(plainAudio.muted, false);
+    releaseAudioContext(plainAudio);
+
     const audio = audioFalso();
     audio.muted = false;
     initializeAudioContext(audio, 0.6);
@@ -218,15 +230,15 @@ test('muteTrackForPause silencia imediatamente sem perder o volume nem reabrir a
     const antes = ctx.chamadas.length;
     muteTrackForPause(audio);
     const chamadasMute = ctx.chamadas.slice(antes);
-    assert.equal(audio.muted, true);
+    assert.equal(audio.muted, false);
     assert.equal(getTrackVolume(audio), 0.6);
     assert.ok(chamadasMute.some(c => c[0] === 'gain.gain.linearRampToValueAtTime' && c[1] === 0));
 
-    // Restoring track volume right after pause (as stopSong/fadeOut do) must not unmute.
+    // Restoring track volume right after pause (as stopSong/fadeOut do) must not reopen the gate.
     const antesVol = ctx.chamadas.length;
     setTrackVolume(audio, 0.6);
     const chamadasVol = ctx.chamadas.slice(antesVol);
-    assert.equal(audio.muted, true);
+    assert.equal(audio.muted, false);
     assert.ok(!chamadasVol.some(c => c[0] === 'gain.gain.linearRampToValueAtTime' && c[1] === 1));
 
     const antesPlay = ctx.chamadas.length;
@@ -235,8 +247,9 @@ test('muteTrackForPause silencia imediatamente sem perder o volume nem reabrir a
     assert.equal(audio.muted, false);
     assert.ok(chamadasPlay.some(c => c[0] === 'gain.gain.linearRampToValueAtTime' && c[1] === 1));
 
-    // External mute (e.g. ReverseEffect) is preserved across unmuteTrackForPlay.
+    // External mute (e.g. ReverseEffect) is preserved across pause/play gate transitions.
     audio.muted = true;
+    muteTrackForPause(audio);
     unmuteTrackForPlay(audio);
     assert.equal(audio.muted, true);
 
