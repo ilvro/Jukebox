@@ -9,6 +9,7 @@ const { randomUUID } = require('crypto');
 const { pipeline } = require('stream/promises');
 const { promisify } = require('util');
 const { execSync, execFile, spawn } = require('child_process');
+const { resolveLinuxGuiEnv, isDisplayInitError } = require('./linux-gui-env');
 const app = express();
 const port = Number(process.env.JUKEBOX_PORT) || 3000;
 const ytdlpPath = execSync('which yt-dlp').toString().trim(); // force latest ytdlp version
@@ -604,6 +605,18 @@ async function pickNativeDirectory() {
         }
     }
 
+    let systemdEnvText = '';
+    try {
+        const { stdout } = await execFileAsync('systemctl', ['--user', 'show-environment'], { timeout: 1500 });
+        systemdEnvText = stdout;
+    } catch {
+        // Ignore when systemd user session is unavailable.
+    }
+    const guiEnv = resolveLinuxGuiEnv(process.env, { systemdEnvText });
+    if (!guiEnv.WAYLAND_DISPLAY && !guiEnv.DISPLAY) {
+        throw new Error('No active Linux display session available for native folder picker.');
+    }
+
     const candidates = [
         ['zenity', ['--file-selection', '--directory', '--title=Select Preset Folder']],
         ['kdialog', ['--getexistingdirectory', os.homedir(), '--title', 'Select Preset Folder']],
@@ -613,10 +626,10 @@ async function pickNativeDirectory() {
     let lastError = null;
     for (const [cmd, args] of candidates) {
         try {
-            const { stdout } = await execFileAsync(cmd, args);
+            const { stdout } = await execFileAsync(cmd, args, { env: guiEnv });
             return stdout.trim() || null;
         } catch (err) {
-            if (err.code === 1 && !err.stderr) {
+            if (err.code === 1 && !err.signal && !isDisplayInitError(err.stderr || '')) {
                 return null; // User cancelled the dialog
             }
             lastError = err;
