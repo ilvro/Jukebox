@@ -572,7 +572,7 @@ function resolvePresetFilePath(token, filename) {
         filename.includes('\\') ||
         filename === '.' ||
         filename === '..' ||
-        !/\.(json|mp3|jpg)$/i.test(filename)) {
+        !/\.(json|mp3|jpg|jpeg|png|webp|gif|avif)$/i.test(filename)) {
         const err = new Error(`Invalid preset filename: ${filename}`);
         err.statusCode = 400;
         throw err;

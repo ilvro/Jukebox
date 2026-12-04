@@ -4,10 +4,21 @@ import {
     DEFAULT_PRESETS,
     buildPresetPublicAudioUrl,
     getDefaultPresetById,
+    getPresetBackgroundUrl,
     getPresetCoverUrl,
     getPresetFolderPath,
     getPresetMetadataUrl
 } from "./default-presets.mjs";
+import {
+    findPresetBackgroundFilename,
+    getAllPresetBackgroundFilenames,
+    isPresetBackgroundFilename
+} from "./preset-background.mjs";
+import {
+    getPresetBackgroundForSave,
+    markPresetBackgroundSaved,
+    setActivePresetBackground
+} from "./settings.js";
 import { deveMesclarComDisco, mesclarMetadados } from "./preset-mescla.js";
 import {
     assignSongHotkey,
@@ -940,6 +951,13 @@ async function savePresetBrowserFallback(songItems) {
             if (progressFill) progressFill.style.width = `${songItems.length > 0 ? (processed / songItems.length) * 100 : 100}%`;
         }
 
+        const bgSave = await getPresetBackgroundForSave();
+        if (bgSave.action === 'write' && bgSave.blob) {
+            if (bgSave.dirty || !loadedPresetFileNames.has(bgSave.fileName)) {
+                filesToExport.push({ name: bgSave.fileName, blob: bgSave.blob });
+            }
+        }
+
         const metadataBlob = new Blob([JSON.stringify(updatedData, null, 2)], { type: 'application/json' });
 
         if (filesToExport.length === 0) {
@@ -965,6 +983,18 @@ async function savePresetBrowserFallback(songItems) {
             loadedPresetFileNames.add(`${resultingFileTitle}.jpg`);
         });
         loadedPresetFileNames.add('preset_metadata.json');
+        if (bgSave.action === 'write' && bgSave.blob) {
+            for (const name of [...loadedPresetFileNames]) {
+                if (isPresetBackgroundFilename(name)) loadedPresetFileNames.delete(name);
+            }
+            loadedPresetFileNames.add(bgSave.fileName);
+            markPresetBackgroundSaved({ fileName: bgSave.fileName, blob: bgSave.blob });
+        } else if (bgSave.action === 'remove') {
+            for (const name of [...loadedPresetFileNames]) {
+                if (isPresetBackgroundFilename(name)) loadedPresetFileNames.delete(name);
+            }
+            markPresetBackgroundSaved({ removed: true });
+        }
         console.log('saved preset via browser fallback');
     } finally {
         indicator.remove();
@@ -1173,6 +1203,41 @@ async function savePreset() {
             await presetMetadataWritable.write(JSON.stringify(dadosFinais, null, 2));
             await presetMetadataWritable.close();
         });
+
+        const bgSave = await getPresetBackgroundForSave();
+        if (bgSave.action === 'write' && bgSave.blob) {
+            const bgExists = await presetFileExists(directoryHandle, bgSave.fileName);
+            if (bgSave.dirty || !bgExists) {
+                await runPresetSaveStep(bgSave.fileName, 'save the preset background', async () => {
+                    const bgHandle = await directoryHandle.getFileHandle(bgSave.fileName, { create: true });
+                    const bgWritable = await bgHandle.createWritable();
+                    await bgWritable.write(bgSave.blob);
+                    await bgWritable.close();
+                });
+            }
+            for (const candidate of getAllPresetBackgroundFilenames()) {
+                if (candidate.toLowerCase() === bgSave.fileName.toLowerCase()) continue;
+                try {
+                    await directoryHandle.removeEntry(candidate);
+                } catch (error) {
+                    if (error.name !== 'NotFoundError') {
+                        console.warn(`could not remove old preset background ${candidate}:`, error);
+                    }
+                }
+            }
+            markPresetBackgroundSaved({ fileName: bgSave.fileName, blob: bgSave.blob });
+        } else if (bgSave.action === 'remove') {
+            for (const candidate of getAllPresetBackgroundFilenames()) {
+                try {
+                    await directoryHandle.removeEntry(candidate);
+                } catch (error) {
+                    if (error.name !== 'NotFoundError') {
+                        console.warn(`could not remove preset background ${candidate}:`, error);
+                    }
+                }
+            }
+            markPresetBackgroundSaved({ removed: true });
+        }
 
         tituloNaAbertura = new Set(dadosFinais.map(m => m.currentTitle).filter(Boolean));
 
@@ -1471,6 +1536,14 @@ export function receberAberturaDePreset(dados) {
         deletedSongs.length = 0;
         loadedPresetFileNames = new Set(['preset_metadata.json']);
         loadedPresetFolderName = nomeDaPasta;
+        setActivePresetBackground({
+            presetKey: `folder:${nomeDaPasta}`,
+            presetName: nomeDaPasta,
+            defaultUrl: null,
+            defaultFileName: null,
+            defaultBlob: null,
+            isDefaultPreset: false
+        });
         // Só entram as músicas que de fato chegarem: as puladas não podem ser lidas como "apagadas" ao salvar.
         tituloNaAbertura = new Set();
         aberturaEmCurso = { pasta: nomeDaPasta, recebidas: 0 };
@@ -1510,6 +1583,27 @@ async function populatePresetFromFileHandles(fileHandles, presetMetadata, loadIn
     loadedPresetFileNames = new Set(fileHandles.keys());
     loadedPresetFolderName = folderName || 'preset';
     tituloNaAbertura = new Set(presetMetadata.map(m => m.currentTitle).filter(Boolean));
+
+    const bgFileName = findPresetBackgroundFilename(fileHandles.keys());
+    let bgFile = null;
+    let bgUrl = null;
+    if (bgFileName) {
+        try {
+            bgFile = await fileHandles.get(bgFileName).getFile();
+            bgUrl = URL.createObjectURL(bgFile);
+        } catch (error) {
+            console.warn(`Could not load preset background (${bgFileName}):`, error);
+        }
+    }
+    setActivePresetBackground({
+        presetKey: `folder:${loadedPresetFolderName}`,
+        presetName: loadedPresetFolderName,
+        defaultUrl: bgUrl,
+        defaultFileName: bgUrl ? bgFileName : null,
+        defaultBlob: bgUrl ? bgFile : null,
+        isDefaultPreset: false
+    });
+
     document.dispatchEvent(new Event('songsUpdated'));
 
     const indicator = loadIndicator || createPresetLoadIndicator(presetMetadata.length);
@@ -1570,7 +1664,7 @@ async function loadPreset() {
             fileInput.setAttribute('webkitdirectory', '');
             fileInput.setAttribute('directory', '');
         } else {
-            fileInput.accept = '.zip,application/json,audio/mpeg,image/jpeg';
+            fileInput.accept = '.zip,application/json,audio/mpeg,image/jpeg,image/png,image/webp,image/gif,image/avif';
         }
         fileInput.style.display = 'none';
         document.body.appendChild(fileInput);
@@ -1834,6 +1928,18 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
         loadedPresetFileNames = new Set(['preset_metadata.json']);
         loadedPresetFolderName = preset.folderName || preset.id;
         tituloNaAbertura = new Set(presetMetadata.map(m => m.currentTitle).filter(Boolean));
+        const presetBackgroundUrl = getPresetBackgroundUrl(preset);
+        if (preset.backgroundFile) {
+            loadedPresetFileNames.add(preset.backgroundFile);
+        }
+        setActivePresetBackground({
+            presetKey: `default:${preset.id}`,
+            presetName: preset.name,
+            defaultUrl: presetBackgroundUrl,
+            defaultFileName: preset.backgroundFile || null,
+            defaultBlob: null,
+            isDefaultPreset: true
+        });
         document.dispatchEvent(new Event('songsUpdated'));
         
         const totalSongs = presetMetadata.length;

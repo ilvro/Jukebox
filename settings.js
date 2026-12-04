@@ -1,26 +1,52 @@
 import { setEffectRemovalDuration } from './mixing/removal-duration.js';
+import {
+    buildPresetBackgroundFilename,
+    resolveActiveBackground
+} from './preset-background.mjs';
 
 const STORAGE_KEY = 'jukeboxSettings';
 
 const DEFAULTS = {
     fadeDuration: 3.5, // seconds, used by both Fade To and Fade Out
     effectRemovalDuration: 0.5, // seconds; 0 keeps effect removal instantaneous
-    backgroundImage: null // data URL, or null = use the default CSS background
+    backgroundImage: null, // data URL, or null = use the default CSS background
+    usePresetBackground: true, // when true, a loaded preset's background takes precedence
+    presetBackgroundOverrides: {} // { [presetKey]: { mode: 'custom', dataUrl, fileName } | { mode: 'none' } }
 };
 
 function loadSettings() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { ...DEFAULTS };
-        return { ...DEFAULTS, ...JSON.parse(raw) };
+        if (!raw) return { ...DEFAULTS, presetBackgroundOverrides: {} };
+        const parsed = JSON.parse(raw);
+        return {
+            ...DEFAULTS,
+            ...parsed,
+            presetBackgroundOverrides: parsed?.presetBackgroundOverrides && typeof parsed.presetBackgroundOverrides === 'object'
+                ? { ...parsed.presetBackgroundOverrides }
+                : {}
+        };
     } catch (error) {
         console.error('Error loading settings, using defaults:', error);
-        return { ...DEFAULTS };
+        return { ...DEFAULTS, presetBackgroundOverrides: {} };
     }
 }
 
 const settings = loadSettings();
 setEffectRemovalDuration(settings.effectRemovalDuration);
+
+// Active preset background state (lives for the currently loaded preset)
+let activePresetBg = null;
+
+function revokeIfBlobUrl(url) {
+    if (typeof url === 'string' && url.startsWith('blob:')) {
+        try {
+            URL.revokeObjectURL(url);
+        } catch {
+            // ignore
+        }
+    }
+}
 
 function saveSettings() {
     try {
@@ -41,10 +67,158 @@ export function getEffectRemovalDuration() {
     return Number.isFinite(duration) ? Math.max(0, duration) : DEFAULTS.effectRemovalDuration;
 }
 
+function getEffectivePresetBackgroundUrl() {
+    if (!activePresetBg) return null;
+    if (activePresetBg.mode === 'custom') {
+        return activePresetBg.customUrl || null;
+    }
+    if (activePresetBg.mode === 'none') {
+        return null;
+    }
+    return activePresetBg.defaultUrl || null;
+}
+
+function formatCssUrl(url) {
+    return `url(${JSON.stringify(url)})`;
+}
+
 function applyBackgroundImage() {
-    document.body.style.backgroundImage = settings.backgroundImage
-        ? `url('${settings.backgroundImage}')`
-        : '';
+    const activeUrl = resolveActiveBackground({
+        usePresetBackground: settings.usePresetBackground !== false,
+        presetBackgroundUrl: getEffectivePresetBackgroundUrl(),
+        globalBackgroundUrl: settings.backgroundImage
+    });
+    document.body.style.backgroundImage = activeUrl ? formatCssUrl(activeUrl) : '';
+}
+
+export function setActivePresetBackground({
+    presetKey = null,
+    presetName = '',
+    defaultUrl = null,
+    defaultFileName = null,
+    defaultBlob = null,
+    isDefaultPreset = false
+} = {}) {
+    if (activePresetBg) {
+        revokeIfBlobUrl(activePresetBg.defaultUrl);
+        revokeIfBlobUrl(activePresetBg.customUrl);
+    }
+
+    const override = presetKey ? settings.presetBackgroundOverrides?.[presetKey] : null;
+    let mode = 'default';
+    let customUrl = null;
+    let customFileName = null;
+
+    if (override?.mode === 'custom' && typeof override.dataUrl === 'string' && override.dataUrl) {
+        mode = 'custom';
+        customUrl = override.dataUrl;
+        customFileName = override.fileName || buildPresetBackgroundFilename(override.dataUrl);
+    } else if (override?.mode === 'none') {
+        mode = 'none';
+    }
+
+    activePresetBg = {
+        presetKey,
+        presetName: presetName || 'Current preset',
+        defaultUrl: defaultUrl || null,
+        defaultFileName: defaultFileName || null,
+        defaultBlob: defaultBlob || null,
+        isDefaultPreset: Boolean(isDefaultPreset),
+        mode,
+        customUrl,
+        customFileName,
+        customBlob: null,
+        dirty: false
+    };
+
+    applyBackgroundImage();
+    updatePresetBackgroundUI();
+}
+
+export function clearActivePresetBackground() {
+    if (activePresetBg) {
+        revokeIfBlobUrl(activePresetBg.defaultUrl);
+        revokeIfBlobUrl(activePresetBg.customUrl);
+    }
+    activePresetBg = null;
+    applyBackgroundImage();
+    updatePresetBackgroundUI();
+}
+
+async function dataUrlOrUrlToBlob(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Could not read preset background (${response.status})`);
+    }
+    return response.blob();
+}
+
+export async function getPresetBackgroundForSave() {
+    if (!activePresetBg) {
+        return { action: 'keep', dirty: false };
+    }
+
+    if (activePresetBg.mode === 'none') {
+        return { action: 'remove', dirty: activePresetBg.dirty };
+    }
+
+    if (activePresetBg.mode === 'custom') {
+        const blob = activePresetBg.customBlob || (activePresetBg.customUrl ? await dataUrlOrUrlToBlob(activePresetBg.customUrl) : null);
+        if (!blob) return { action: 'keep', dirty: false };
+        const fileName = activePresetBg.customFileName || buildPresetBackgroundFilename(blob.type);
+        return { action: 'write', fileName, blob, dirty: true };
+    }
+
+    // mode === 'default'
+    if (activePresetBg.defaultUrl || activePresetBg.defaultBlob) {
+        const blob = activePresetBg.defaultBlob || await dataUrlOrUrlToBlob(activePresetBg.defaultUrl);
+        const fileName = activePresetBg.defaultFileName || buildPresetBackgroundFilename(blob.type);
+        return { action: 'write', fileName, blob, dirty: activePresetBg.dirty };
+    }
+
+    return { action: 'keep', dirty: false };
+}
+
+export function markPresetBackgroundSaved({ fileName = null, blob = null, removed = false } = {}) {
+    if (!activePresetBg) return;
+
+    if (removed) {
+        revokeIfBlobUrl(activePresetBg.defaultUrl);
+        revokeIfBlobUrl(activePresetBg.customUrl);
+        activePresetBg.defaultUrl = null;
+        activePresetBg.defaultFileName = null;
+        activePresetBg.defaultBlob = null;
+        activePresetBg.customUrl = null;
+        activePresetBg.customFileName = null;
+        activePresetBg.customBlob = null;
+        activePresetBg.mode = 'default';
+        activePresetBg.dirty = false;
+        if (!activePresetBg.isDefaultPreset && activePresetBg.presetKey) {
+            delete settings.presetBackgroundOverrides[activePresetBg.presetKey];
+            saveSettings();
+        }
+        updatePresetBackgroundUI();
+        return;
+    }
+
+    if (fileName && blob) {
+        revokeIfBlobUrl(activePresetBg.defaultUrl);
+        revokeIfBlobUrl(activePresetBg.customUrl);
+        activePresetBg.defaultUrl = URL.createObjectURL(blob);
+        activePresetBg.defaultFileName = fileName;
+        activePresetBg.defaultBlob = blob;
+        activePresetBg.customUrl = null;
+        activePresetBg.customFileName = null;
+        activePresetBg.customBlob = null;
+        activePresetBg.mode = 'default';
+        activePresetBg.dirty = false;
+        if (!activePresetBg.isDefaultPreset && activePresetBg.presetKey) {
+            delete settings.presetBackgroundOverrides[activePresetBg.presetKey];
+            saveSettings();
+        }
+        applyBackgroundImage();
+        updatePresetBackgroundUI();
+    }
 }
 
 applyBackgroundImage();
@@ -57,7 +231,73 @@ const fadeDurationInput = document.getElementById('fade-duration-input');
 const effectRemovalDurationInput = document.getElementById('effect-removal-duration-input');
 const backgroundImageInput = document.getElementById('background-image-input');
 const resetBackgroundBtn = document.getElementById('reset-background-btn');
+const usePresetBackgroundCheckbox = document.getElementById('use-preset-background-checkbox');
+const presetBackgroundControls = document.getElementById('preset-background-controls');
+const presetBackgroundLabel = document.getElementById('preset-background-label');
+const presetBackgroundStatus = document.getElementById('preset-background-status');
+const presetBackgroundActions = document.getElementById('preset-background-actions');
+const presetBackgroundImageInput = document.getElementById('preset-background-image-input');
+const clearPresetBackgroundBtn = document.getElementById('clear-preset-background-btn');
+const restorePresetBackgroundBtn = document.getElementById('restore-preset-background-btn');
 const dimmer = document.getElementById('dimmer');
+
+function updatePresetBackgroundUI() {
+    const enabled = settings.usePresetBackground !== false;
+    if (usePresetBackgroundCheckbox) {
+        usePresetBackgroundCheckbox.checked = enabled;
+    }
+    if (presetBackgroundControls) {
+        presetBackgroundControls.classList.toggle('is-disabled', !enabled && Boolean(activePresetBg));
+    }
+
+    if (!activePresetBg) {
+        if (presetBackgroundLabel) {
+            presetBackgroundLabel.textContent = 'Preset background:';
+        }
+        if (presetBackgroundStatus) {
+            presetBackgroundStatus.textContent = 'Load a preset to customize its background.';
+        }
+        if (presetBackgroundActions) {
+            presetBackgroundActions.hidden = true;
+        }
+        return;
+    }
+
+    if (presetBackgroundLabel) {
+        presetBackgroundLabel.textContent = `Preset background (${activePresetBg.presetName}):`;
+    }
+    if (presetBackgroundActions) {
+        presetBackgroundActions.hidden = false;
+    }
+
+    const effectiveUrl = getEffectivePresetBackgroundUrl();
+    const hasDefaultBg = Boolean(activePresetBg.defaultUrl);
+
+    if (presetBackgroundStatus) {
+        if (!enabled) {
+            presetBackgroundStatus.textContent = 'Disabled — using default background.';
+        } else if (activePresetBg.mode === 'custom') {
+            presetBackgroundStatus.textContent = activePresetBg.isDefaultPreset
+                ? 'Using your custom image for this preset.'
+                : 'Using custom image (will be saved with Save Preset).';
+        } else if (activePresetBg.mode === 'none') {
+            presetBackgroundStatus.textContent = 'Removed — using default background.';
+        } else if (hasDefaultBg) {
+            presetBackgroundStatus.textContent = 'Using preset background.';
+        } else {
+            presetBackgroundStatus.textContent = 'This preset has no background — using default background.';
+        }
+    }
+
+    if (clearPresetBackgroundBtn) {
+        clearPresetBackgroundBtn.disabled = !effectiveUrl;
+    }
+    if (restorePresetBackgroundBtn) {
+        restorePresetBackgroundBtn.hidden = !(hasDefaultBg && activePresetBg.mode !== 'default');
+    }
+}
+
+updatePresetBackgroundUI();
 
 function openSettingsPopup() {
     if (fadeDurationInput) {
@@ -66,6 +306,7 @@ function openSettingsPopup() {
     if (effectRemovalDurationInput) {
         effectRemovalDurationInput.value = getEffectRemovalDuration();
     }
+    updatePresetBackgroundUI();
     settingsPopup.style.visibility = 'visible';
     dimmer.style.visibility = 'visible';
     setTimeout(() => {
@@ -138,5 +379,103 @@ if (resetBackgroundBtn) {
         if (backgroundImageInput) {
             backgroundImageInput.value = '';
         }
+    });
+}
+
+if (usePresetBackgroundCheckbox) {
+    usePresetBackgroundCheckbox.addEventListener('change', () => {
+        settings.usePresetBackground = usePresetBackgroundCheckbox.checked;
+        applyBackgroundImage();
+        saveSettings();
+        updatePresetBackgroundUI();
+    });
+}
+
+if (presetBackgroundImageInput) {
+    presetBackgroundImageInput.addEventListener('change', () => {
+        const file = presetBackgroundImageInput.files[0];
+        if (!file || !activePresetBg) return;
+
+        const fileName = buildPresetBackgroundFilename(file.type || file.name);
+        const reader = new FileReader();
+        reader.onload = () => {
+            const dataUrl = typeof reader.result === 'string' ? reader.result : null;
+            if (!dataUrl || !activePresetBg) return;
+
+            revokeIfBlobUrl(activePresetBg.customUrl);
+            activePresetBg.mode = 'custom';
+            activePresetBg.customUrl = dataUrl;
+            activePresetBg.customFileName = fileName;
+            activePresetBg.customBlob = file;
+            activePresetBg.dirty = true;
+
+            if (activePresetBg.isDefaultPreset && activePresetBg.presetKey) {
+                settings.presetBackgroundOverrides[activePresetBg.presetKey] = {
+                    mode: 'custom',
+                    dataUrl,
+                    fileName
+                };
+                saveSettings();
+            }
+
+            if (settings.usePresetBackground === false) {
+                settings.usePresetBackground = true;
+                saveSettings();
+            }
+
+            applyBackgroundImage();
+            updatePresetBackgroundUI();
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+if (clearPresetBackgroundBtn) {
+    clearPresetBackgroundBtn.addEventListener('click', () => {
+        if (!activePresetBg) return;
+
+        revokeIfBlobUrl(activePresetBg.customUrl);
+        activePresetBg.mode = 'none';
+        activePresetBg.customUrl = null;
+        activePresetBg.customFileName = null;
+        activePresetBg.customBlob = null;
+        activePresetBg.dirty = true;
+
+        if (activePresetBg.isDefaultPreset && activePresetBg.presetKey) {
+            settings.presetBackgroundOverrides[activePresetBg.presetKey] = { mode: 'none' };
+            saveSettings();
+        }
+
+        if (presetBackgroundImageInput) {
+            presetBackgroundImageInput.value = '';
+        }
+
+        applyBackgroundImage();
+        updatePresetBackgroundUI();
+    });
+}
+
+if (restorePresetBackgroundBtn) {
+    restorePresetBackgroundBtn.addEventListener('click', () => {
+        if (!activePresetBg) return;
+
+        revokeIfBlobUrl(activePresetBg.customUrl);
+        activePresetBg.mode = 'default';
+        activePresetBg.customUrl = null;
+        activePresetBg.customFileName = null;
+        activePresetBg.customBlob = null;
+        activePresetBg.dirty = false;
+
+        if (activePresetBg.presetKey && settings.presetBackgroundOverrides[activePresetBg.presetKey]) {
+            delete settings.presetBackgroundOverrides[activePresetBg.presetKey];
+            saveSettings();
+        }
+
+        if (presetBackgroundImageInput) {
+            presetBackgroundImageInput.value = '';
+        }
+
+        applyBackgroundImage();
+        updatePresetBackgroundUI();
     });
 }
