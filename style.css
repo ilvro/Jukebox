@@ -510,6 +510,78 @@ button {
     display: none;
 }
 
+/* ---------- edit genres popup ---------- */
+#edit-genres-popup {
+    width: min(460px, calc(100vw - 32px));
+    height: auto;
+    max-height: 82vh;
+    top: 50%;
+    display: flex;
+    flex-direction: column;
+    background: rgba(9, 9, 10, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 2px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
+    overflow: hidden;
+}
+
+.edit-genres-content {
+    overflow-y: auto;
+    padding: 18px 22px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.edit-genres-song-name {
+    margin: -6px 0 2px;
+    color: rgba(255, 255, 255, 0.56);
+    font: italic 14px/1.35 'Times New Roman', Times, serif;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#edit-genres-popup .genre-checkboxes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+#edit-genres-popup .genre-btn {
+    margin: 0;
+    padding: 5px 11px;
+    min-width: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 2px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.76);
+    font: 15px 'Times New Roman', Times, serif;
+    transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+#edit-genres-popup .genre-btn:hover {
+    border-color: rgba(255, 255, 255, 0.36);
+    color: #fff;
+}
+
+#edit-genres-popup .genre-checkboxes input[type="checkbox"]:checked + .genre-btn {
+    border-color: #2bdba0;
+    background: rgba(43, 219, 160, 0.1);
+    color: #2bdba0;
+}
+
+.edit-genres-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 16px;
+    padding: 10px 22px 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(0, 0, 0, 0.35);
+}
+
 /* ---------- default presets picker modal ---------- */
 dialog.default-presets-dialog {
     padding: 0;
@@ -1295,56 +1367,79 @@ dialog.default-presets-dialog::backdrop {
     position: fixed;
     top: 156px;
     right: 20px;
-    background: rgba(0, 0, 0, 0.15);
+    background: rgba(9, 9, 10, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 2px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
     color: white;
-    padding: 15px;
-    width: 260px;
+    padding: 14px 18px 18px;
+    width: 280px;
+    box-sizing: border-box;
     max-height: calc(100vh - 186px);
     overflow-y: auto;
-    border-radius: 5px;
     z-index: 22;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.3s ease;
+    transform: translateY(-6px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 .hotkey-panel.active {
     opacity: 1;
     pointer-events: auto;
+    transform: translateY(0);
+}
+
+.hotkey-panel h1 {
+    margin: 0 0 10px;
+    padding-bottom: 6px;
+    font-size: 22px;
+    letter-spacing: 0.08em;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hotkey-panel h1::first-letter {
+    font-size: 28px;
 }
 
 .hotkey-panel-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-top: 8px;
+    margin-top: 4px;
 }
 
 .hotkey-panel-entry {
     display: flex;
     flex-direction: column;
     gap: 5px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.hotkey-panel-entry:last-child {
+    border-bottom: none;
 }
 
 .hotkey-panel-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 14px;
+    gap: 10px;
+    font-size: 16px;
 }
 
 .hotkey-panel-key {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
-    min-width: 20px;
-    border-radius: 50%;
-    background: rgba(43, 219, 160, 0.9);
-    color: black;
-    font-weight: bold;
-    font-size: 13px;
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    border: 1px solid rgba(43, 219, 160, 0.55);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.45);
+    color: #2bdba0;
+    font: 14px 'Times New Roman', Times, serif;
 }
 
 .hotkey-panel-title {
@@ -1353,58 +1448,64 @@ dialog.default-presets-dialog::backdrop {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: rgba(255, 255, 255, 0.92);
 }
 
 .hotkey-panel-effects-button {
     flex: 0 0 auto;
-    min-width: 31px;
-    padding: 2px 5px;
-    border: 1px solid rgba(43, 219, 160, 0.42);
-    border-radius: 3px;
-    background: rgba(0, 0, 0, 0.28);
-    color: #2bdba0;
-    font-size: 10px;
+    padding: 2px 3px;
+    border: 0;
+    border-bottom: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.8);
+    font: 11px 'Times New Roman', Times, serif;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     cursor: pointer;
+    transition: border-bottom-color 0.2s ease, color 0.2s ease;
 }
 
 .hotkey-panel-effects-button:hover {
-    background: rgba(43, 219, 160, 0.14);
+    border-bottom-color: #2bdba0;
+    color: #2bdba0;
 }
 
 .hotkey-effects-menu {
-    margin: 0 0 5px 28px;
-    padding: 7px;
-    border: 1px solid rgba(43, 219, 160, 0.28);
-    border-radius: 4px;
-    background: rgba(5, 8, 7, 0.88);
+    margin: 2px 0 4px 10px;
+    padding: 6px 0 6px 12px;
+    border: none;
+    border-left: 1px solid rgba(43, 219, 160, 0.35);
+    border-radius: 0;
+    background: transparent;
 }
 
 .hotkey-effects-help {
     margin-bottom: 6px;
-    color: rgba(255, 255, 255, 0.62);
-    font-size: 11px;
-    line-height: 1.25;
+    color: rgba(255, 255, 255, 0.54);
+    font: italic 12.5px/1.3 'Times New Roman', Times, serif;
 }
 
 .hotkey-effects-category {
-    margin: 7px 0 3px;
-    color: #2bdba0;
-    font-size: 10px;
+    margin: 8px 0 3px;
+    color: rgba(255, 255, 255, 0.46);
+    font: 10px 'Times New Roman', Times, serif;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
 }
 
 .hotkey-effect-option {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     padding: 3px 2px;
-    color: rgba(255, 255, 255, 0.9);
-    font-size: 12px;
+    color: rgba(255, 255, 255, 0.88);
+    font: 14px 'Times New Roman', Times, serif;
     cursor: pointer;
 }
 
 .hotkey-effect-option:hover {
-    background: rgba(43, 219, 160, 0.08);
+    color: #fff;
 }
 
 .hotkey-effect-option input {
@@ -1413,13 +1514,14 @@ dialog.default-presets-dialog::backdrop {
     width: 13px;
     height: 13px;
     margin: 0;
-    border: 1px solid rgba(43, 219, 160, 0.68);
-    border-radius: 2px;
-    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 1px;
+    background: transparent;
 }
 
 .hotkey-effect-option input:checked {
-    background: #2bdba0;
+    border-color: #2bdba0;
+    background: rgba(43, 219, 160, 0.2);
 }
 
 .hotkey-effect-option input:checked::after {
@@ -1427,26 +1529,27 @@ dialog.default-presets-dialog::backdrop {
     position: absolute;
     left: 2px;
     top: -3px;
-    color: #07110e;
+    color: #2bdba0;
     font-size: 11px;
-    font-weight: bold;
 }
 
 .hotkey-panel-clear {
     flex: 0 0 auto;
+    padding: 0 2px;
     cursor: pointer;
-    opacity: 0.6;
-    transition: opacity 0.3s ease;
+    color: rgba(255, 255, 255, 0.52);
+    border-bottom: 1px solid transparent;
+    transition: color 0.2s ease, border-bottom-color 0.2s ease;
 }
 
 .hotkey-panel-clear:hover {
-    opacity: 1;
     color: rgb(238, 66, 14);
+    border-bottom-color: rgb(238, 66, 14);
 }
 
 .hotkey-panel-empty {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
+    font: italic 14px/1.4 'Times New Roman', Times, serif;
+    color: rgba(255, 255, 255, 0.55);
     margin-top: 8px;
 }
 
@@ -1459,12 +1562,13 @@ dialog.default-presets-dialog::backdrop {
     width: 340px;
     max-height: calc(100vh - 186px);
     box-sizing: border-box;
-    padding: 15px;
+    padding: 14px 18px 18px;
     overflow-y: auto;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 7px;
-    background: rgba(7, 7, 7, 0.94);
-    box-shadow: 0 14px 38px rgba(0, 0, 0, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 2px;
+    background: rgba(9, 9, 10, 0.96);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
     opacity: 0;
     pointer-events: none;
     transform: translateY(-6px);
@@ -1482,61 +1586,75 @@ dialog.default-presets-dialog::backdrop {
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .scene-panel-header h1 {
     margin: 0;
-    font-size: 25px;
+    font-size: 22px;
+    letter-spacing: 0.08em;
+}
+
+.scene-panel-header h1::first-letter {
+    font-size: 28px;
 }
 
 .scene-panel-header p {
-    margin: 2px 0 12px;
-    color: rgba(255, 255, 255, 0.58);
-    font: 12px Arial, sans-serif;
+    margin: 2px 0 0;
+    color: rgba(255, 255, 255, 0.54);
+    font: italic 13px/1.35 'Times New Roman', Times, serif;
 }
 
 .scene-panel-close {
     flex: 0 0 auto;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border-radius: 50%;
-    color: rgba(255, 255, 255, 0.68);
-    font: 22px/1 Arial, sans-serif;
+    padding: 2px 4px;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.72);
+    font: 18px/1 'Times New Roman', Times, serif;
+    transition: color 0.2s ease, border-bottom-color 0.2s ease;
 }
 
 .scene-panel-close:hover {
-    color: white;
-    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    border-bottom-color: rgb(238, 66, 14);
+    background: transparent;
 }
 
 .scene-create-button {
     width: 100%;
-    min-height: 38px;
-    padding: 7px 10px;
-    border: 1px solid rgba(43, 219, 160, 0.48);
-    border-radius: 5px;
-    background: rgba(43, 219, 160, 0.09);
+    margin-top: 12px;
+    padding: 8px 4px;
+    border: 0;
+    border-bottom: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 0;
+    background: transparent;
     color: #2bdba0;
+    font: 16px 'Times New Roman', Times, serif;
+    letter-spacing: 0.03em;
+    text-align: left;
+    transition: border-bottom-color 0.2s ease, background-color 0.2s ease;
 }
 
 .scene-create-button:hover {
-    background: rgba(43, 219, 160, 0.17);
+    border-bottom-color: #2bdba0;
+    background: rgba(255, 255, 255, 0.03);
 }
 
 .scene-list {
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    margin-top: 10px;
+    margin-top: 8px;
 }
 
 .scene-empty {
-    padding: 18px 10px;
-    border: 1px dashed rgba(255, 255, 255, 0.13);
-    border-radius: 5px;
-    color: rgba(255, 255, 255, 0.58);
-    font: 13px/1.45 Arial, sans-serif;
+    padding: 20px 8px;
+    border: none;
+    color: rgba(255, 255, 255, 0.52);
+    font: italic 14px/1.45 'Times New Roman', Times, serif;
     text-align: center;
 }
 
@@ -1545,22 +1663,27 @@ dialog.default-presets-dialog::backdrop {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 10px;
-    padding: 9px;
-    border: 1px solid rgba(255, 255, 255, 0.075);
-    border-radius: 5px;
-    background: rgba(255, 255, 255, 0.025);
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    padding: 10px 6px 10px 10px;
+    border: none;
+    border-left: 2px solid transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 0;
+    background: transparent;
+    transition: border-left-color 0.18s ease, background-color 0.18s ease;
+}
+
+.scene-item:last-child {
+    border-bottom: none;
 }
 
 .scene-item:hover {
-    border-color: rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.045);
+    background: rgba(255, 255, 255, 0.03);
 }
 
 .scene-item.active {
-    border-color: rgba(43, 219, 160, 0.5);
-    background: rgba(43, 219, 160, 0.07);
-    box-shadow: inset 3px 0 #2bdba0;
+    border-left-color: #2bdba0;
+    background: rgba(43, 219, 160, 0.05);
+    box-shadow: none;
 }
 
 .scene-details {
@@ -1571,27 +1694,32 @@ dialog.default-presets-dialog::backdrop {
     display: block;
     width: 100%;
     box-sizing: border-box;
-    padding: 2px 3px;
-    border: 1px solid transparent;
-    border-radius: 3px;
+    padding: 1px 0;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
     background: transparent;
-    color: white;
-    font-size: 16px;
+    color: rgba(255, 255, 255, 0.94);
+    font: 17px 'Times New Roman', Times, serif;
     text-overflow: ellipsis;
 }
 
 .scene-name:hover,
 .scene-name:focus {
-    border-color: rgba(255, 255, 255, 0.16);
-    background: rgba(0, 0, 0, 0.22);
+    border-bottom-color: rgba(255, 255, 255, 0.28);
+    background: transparent;
+}
+
+.scene-name:focus {
+    border-bottom-color: #2bdba0;
 }
 
 .scene-summary {
     display: block;
-    margin: 2px 3px 0;
+    margin: 2px 0 0;
     overflow: hidden;
-    color: rgba(255, 255, 255, 0.52);
-    font: 11px Arial, sans-serif;
+    color: rgba(255, 255, 255, 0.5);
+    font: italic 12.5px 'Times New Roman', Times, serif;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1603,53 +1731,65 @@ dialog.default-presets-dialog::backdrop {
 .scene-actions {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 8px;
 }
 
 .scene-actions button {
-    min-height: 29px;
-    padding: 4px 6px;
-    border-radius: 4px;
+    min-height: auto;
+    padding: 2px 2px;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
     color: rgba(255, 255, 255, 0.72);
-    font-size: 12px;
+    font: 14px 'Times New Roman', Times, serif;
+    transition: color 0.2s ease, border-bottom-color 0.2s ease;
 }
 
 .scene-actions button:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: white;
+    background: transparent;
+    color: #fff;
+    border-bottom-color: rgba(255, 255, 255, 0.45);
 }
 
 .scene-actions .scene-activate {
-    border-color: rgba(43, 219, 160, 0.34);
+    color: #2bdba0;
+    border-bottom-color: rgba(43, 219, 160, 0.35);
+}
+
+.scene-actions .scene-activate:hover {
+    border-bottom-color: #2bdba0;
     color: #2bdba0;
 }
 
 .scene-item.active .scene-activate {
-    background: rgba(43, 219, 160, 0.15);
+    background: transparent;
+    border-bottom-color: #2bdba0;
 }
 
 .scene-actions .scene-delete {
-    width: 28px;
-    padding: 0;
-    color: rgba(255, 139, 110, 0.76);
-    font-size: 19px;
+    width: auto;
+    padding: 2px 3px;
+    color: rgba(255, 139, 110, 0.72);
+    font-size: 16px;
 }
 
 .scene-actions .scene-delete:hover {
-    background: rgba(238, 66, 14, 0.14);
-    color: #ff9b84;
+    background: transparent;
+    color: rgb(238, 66, 14);
+    border-bottom-color: rgb(238, 66, 14);
 }
 
 .scene-toast {
     position: sticky;
     bottom: 0;
-    margin-top: 8px;
+    margin-top: 10px;
     padding: 8px 10px;
     border: 1px solid rgba(43, 219, 160, 0.3);
-    border-radius: 4px;
-    background: rgba(7, 20, 16, 0.97);
+    border-radius: 2px;
+    background: rgba(9, 14, 12, 0.97);
     color: #b9f8e3;
-    font: 12px/1.35 Arial, sans-serif;
+    font: italic 13px/1.35 'Times New Roman', Times, serif;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.18s ease;
@@ -1660,8 +1800,8 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .scene-toast.error {
-    border-color: rgba(238, 66, 14, 0.38);
-    background: rgba(28, 10, 7, 0.97);
+    border-color: rgba(238, 66, 14, 0.4);
+    background: rgba(20, 9, 7, 0.97);
     color: #ffb09c;
 }
 
@@ -1673,8 +1813,7 @@ dialog.default-presets-dialog::backdrop {
     place-items: center;
     box-sizing: border-box;
     padding: 18px;
-    background: rgba(0, 0, 0, 0.66);
-    backdrop-filter: blur(3px);
+    background: rgba(0, 0, 0, 0.68);
 }
 
 .scene-dialog-overlay[hidden] {
@@ -1684,61 +1823,73 @@ dialog.default-presets-dialog::backdrop {
 .scene-dialog {
     width: min(430px, 100%);
     box-sizing: border-box;
-    padding: 22px;
-    border: 1px solid rgba(255, 255, 255, 0.13);
-    border-radius: 8px;
-    background: rgba(18, 18, 18, 0.98);
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.58);
+    padding: 20px 22px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 2px;
+    background: rgba(9, 9, 10, 0.97);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
 }
 
 .scene-dialog h2 {
-    margin: 0 0 8px;
-    font-size: 24px;
+    margin: 0 0 6px;
+    font-size: 22px;
+    letter-spacing: 0.04em;
 }
 
 .scene-dialog p {
     margin: 0 0 16px;
-    color: rgba(255, 255, 255, 0.68);
-    font: 14px/1.45 Arial, sans-serif;
+    color: rgba(255, 255, 255, 0.6);
+    font: italic 14px/1.4 'Times New Roman', Times, serif;
 }
 
 .scene-dialog input {
     width: 100%;
-    min-height: 38px;
+    min-height: 34px;
     box-sizing: border-box;
-    padding: 7px 9px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 5px;
-    background: rgba(0, 0, 0, 0.32);
-    font-size: 17px;
+    padding: 5px 2px;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 0;
+    background: transparent;
+    font: 17px 'Times New Roman', Times, serif;
 }
 
 .scene-dialog input:focus {
-    border-color: #2bdba0;
+    border-bottom-color: #2bdba0;
 }
 
 .scene-dialog-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: 16px;
     margin-top: 20px;
 }
 
 .scene-dialog-actions button {
-    min-height: 36px;
-    padding: 7px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 5px;
-    background: rgba(255, 255, 255, 0.05);
+    min-height: auto;
+    padding: 4px 2px;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    font: 16px 'Times New Roman', Times, serif;
+    color: rgba(255, 255, 255, 0.85);
 }
 
 .scene-dialog-actions button:hover {
-    border-color: rgba(43, 219, 160, 0.65);
+    border-bottom-color: #2bdba0;
+    color: #fff;
 }
 
 .scene-dialog-actions .destructive {
-    border-color: rgba(238, 66, 14, 0.55);
-    background: rgba(238, 66, 14, 0.13);
+    color: #ff9c88;
+    border-bottom-color: rgba(238, 66, 14, 0.4);
+}
+
+.scene-dialog-actions .destructive:hover {
+    color: rgb(238, 66, 14);
+    border-bottom-color: rgb(238, 66, 14);
 }
 .player-header {
     display: flex;
@@ -2982,8 +3133,7 @@ dialog.default-presets-dialog::backdrop {
     align-items: flex-start;
     justify-content: center;
     padding: 12vh 16px 24px;
-    background: rgba(0, 0, 0, 0.58);
-    backdrop-filter: blur(4px);
+    background: rgba(0, 0, 0, 0.68);
     box-sizing: border-box;
 }
 
@@ -2997,17 +3147,19 @@ dialog.default-presets-dialog::backdrop {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 10px;
-    background: rgba(16, 16, 16, 0.97);
-    box-shadow: 0 22px 64px rgba(0, 0, 0, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid rgba(43, 219, 160, 0.45);
+    border-radius: 2px;
+    background: rgba(9, 9, 10, 0.97);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
 }
 
 .quick-search-input-wrap {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
+    gap: 12px;
+    padding: 13px 18px;
+    background: rgba(0, 0, 0, 0.42);
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -3018,83 +3170,83 @@ dialog.default-presets-dialog::backdrop {
     border: none;
     outline: none;
     color: #fff;
-    font-family: 'Times New Roman', Times, serif;
-    font-size: 18px;
+    font: 19px 'Times New Roman', Times, serif;
 }
 
 .quick-search-input::placeholder {
-    color: rgba(255, 255, 255, 0.42);
+    color: rgba(255, 255, 255, 0.4);
+    font-style: italic;
 }
 
 .quick-search-kbd,
 .quick-search-footer kbd {
     display: inline-block;
-    padding: 2px 6px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.06);
+    padding: 1px 4px;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 0;
+    background: transparent;
     color: rgba(255, 255, 255, 0.72);
-    font: 11px/1.2 monospace;
+    font: 11px/1.2 'Times New Roman', Times, serif;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
 }
 
 .quick-search-results {
     overflow-y: auto;
-    padding: 6px;
+    padding: 4px 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
 }
 
 .quick-search-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 6px;
-    border: 1px solid transparent;
+    gap: 12px;
+    padding: 9px 18px;
+    border-left: 2px solid transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     cursor: pointer;
-    transition: background-color 0.12s ease, border-color 0.12s ease;
+    transition: background-color 0.12s ease, border-left-color 0.12s ease;
+}
+
+.quick-search-item:last-child {
+    border-bottom: none;
 }
 
 .quick-search-item.selected {
-    background: rgba(43, 219, 160, 0.14);
-    border-color: rgba(43, 219, 160, 0.42);
+    background: rgba(255, 255, 255, 0.045);
+    border-left-color: #2bdba0;
 }
 
 .quick-search-item-main {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
     flex: 1;
 }
 
 .quick-search-badge {
     flex-shrink: 0;
-    padding: 2px 7px;
-    border-radius: 999px;
-    font: 11px/1.2 Arial, sans-serif;
-    letter-spacing: 0.03em;
+    min-width: 52px;
+    padding: 0;
+    font: 10px/1.2 'Times New Roman', Times, serif;
+    letter-spacing: 0.14em;
     text-transform: uppercase;
 }
 
 .quick-search-badge.badge-scene {
-    background: rgba(74, 158, 255, 0.18);
     color: #8cc4ff;
-    border: 1px solid rgba(74, 158, 255, 0.35);
 }
 
 .quick-search-badge.badge-playing {
-    background: rgba(43, 219, 160, 0.2);
     color: #2bdba0;
-    border: 1px solid rgba(43, 219, 160, 0.45);
 }
 
 .quick-search-badge.badge-song {
-    background: rgba(255, 255, 255, 0.07);
-    color: rgba(255, 255, 255, 0.65);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.44);
 }
 
 .quick-search-item-text {
@@ -3104,16 +3256,16 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .quick-search-item-title {
-    color: #fff;
-    font-size: 16px;
+    color: rgba(255, 255, 255, 0.94);
+    font: 17px/1.25 'Times New Roman', Times, serif;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .quick-search-item-subtitle {
-    color: rgba(255, 255, 255, 0.55);
-    font: 12px/1.3 Arial, sans-serif;
+    color: rgba(255, 255, 255, 0.5);
+    font: italic 12.5px/1.3 'Times New Roman', Times, serif;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -3121,7 +3273,7 @@ dialog.default-presets-dialog::backdrop {
 
 .quick-search-item-actions {
     display: flex;
-    gap: 6px;
+    gap: 10px;
     flex-shrink: 0;
     opacity: 0;
     transition: opacity 0.12s ease;
@@ -3133,33 +3285,36 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .quick-search-action-btn {
-    padding: 3px 8px;
-    font-size: 12px;
-    border-radius: 4px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.06);
-    color: rgba(255, 255, 255, 0.88);
+    padding: 2px 2px;
+    font: 14px 'Times New Roman', Times, serif;
+    border: 0;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
     cursor: pointer;
+    transition: border-bottom-color 0.2s ease, color 0.2s ease;
 }
 
 .quick-search-action-btn:hover {
-    border-color: #2bdba0;
+    border-bottom-color: #2bdba0;
     color: #2bdba0;
 }
 
 .quick-search-empty {
-    padding: 22px 14px;
+    padding: 24px 18px;
     text-align: center;
     color: rgba(255, 255, 255, 0.5);
-    font: 14px/1.4 Arial, sans-serif;
+    font: italic 15px/1.4 'Times New Roman', Times, serif;
 }
 
 .quick-search-footer {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
-    padding: 8px 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.52);
-    font: 11px/1.3 Arial, sans-serif;
+    gap: 14px;
+    padding: 9px 18px;
+    background: rgba(0, 0, 0, 0.36);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.48);
+    font: 12px/1.3 'Times New Roman', Times, serif;
 }

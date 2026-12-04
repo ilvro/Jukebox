@@ -2374,55 +2374,66 @@ function showEditGenresPopup(songItem) {
     const popup = document.createElement('div');
     popup.id = 'edit-genres-popup';
     popup.className = 'popup';
-    
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-modal', 'true');
+    popup.setAttribute('aria-labelledby', 'edit-genres-title');
+
     // Rely on .popup CSS for positioning and z-index (above #dimmer at 55).
     popup.style.pointerEvents = 'auto';
 
     const header = document.createElement('header');
-    header.className = 'popup-header';
-    
+    header.className = 'popup-header settings-popup-header';
+
+    const title = document.createElement('h1');
+    title.id = 'edit-genres-title';
+    title.className = 'settings-popup-title';
+    title.textContent = 'EDIT GENRES';
+
     const buttonsContainer = document.createElement('div');
     buttonsContainer.className = 'upload-end-btns';
-    
-    const saveButton = document.createElement('button');
-    saveButton.id = 'edit-submit';
-    saveButton.className = 'button';
-    saveButton.textContent = 'Save';
-    
+
     const cancelButton = document.createElement('button');
     cancelButton.id = 'edit-cancel';
+    cancelButton.type = 'button';
     cancelButton.className = 'red-button';
     cancelButton.textContent = 'X';
-    
-    buttonsContainer.appendChild(saveButton);
+    cancelButton.setAttribute('aria-label', 'Close edit genres');
+
     buttonsContainer.appendChild(cancelButton);
-    header.appendChild(buttonsContainer);
+    header.append(title, buttonsContainer);
     popup.appendChild(header);
 
     const content = document.createElement('div');
-    content.className = 'popup-content';
-    content.innerHTML = '<br><br>';
+    content.className = 'popup-content edit-genres-content';
+
+    const songTitleText = songItem.querySelector('.title-input')?.value?.trim();
+    if (songTitleText) {
+        const songSubtitle = document.createElement('div');
+        songSubtitle.className = 'edit-genres-song-name';
+        songSubtitle.textContent = songTitleText;
+        content.appendChild(songSubtitle);
+    }
 
     const genresAttr = songItem.getAttribute('data-genres');
     const tagsAttr = songItem.getAttribute('data-tags');
-    
+
     const currentGenres = genresAttr ? genresAttr.split(',').filter(g => g.trim()) : [];
     const currentTags = tagsAttr ? tagsAttr.split(',').filter(t => t.trim()) : [];
 
     const allGenres = ['fun', 'hopeful', 'mystery', 'suspense', 'horror', 'sfx'];
     const allTags = ['ambient', 'investigation', 'event', 'battle', 'emotional'];
 
-    const uploadStep = document.createElement('div');
-    uploadStep.className = 'upload-step';
-    
-    const label = document.createElement('label');
-    label.textContent = 'Select the song\'s genres:';
-    uploadStep.appendChild(label);
+    const tagsSection = document.createElement('section');
+    tagsSection.className = 'settings-group';
+    const tagsHeading = document.createElement('div');
+    tagsHeading.className = 'settings-section-label';
+    tagsHeading.textContent = 'Context';
+    tagsSection.appendChild(tagsHeading);
 
     const tagCheckboxes = document.createElement('div');
     tagCheckboxes.className = 'genre-checkboxes';
     tagCheckboxes.id = 'edit-tag-checkboxes';
-    
+
     allTags.forEach(tag => {
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -2439,8 +2450,14 @@ function showEditGenresPopup(songItem) {
         tagCheckboxes.appendChild(checkbox);
         tagCheckboxes.appendChild(checkboxLabel);
     });
-    
-    uploadStep.appendChild(tagCheckboxes);
+    tagsSection.appendChild(tagCheckboxes);
+
+    const genresSection = document.createElement('section');
+    genresSection.className = 'settings-group';
+    const genresHeading = document.createElement('div');
+    genresHeading.className = 'settings-section-label';
+    genresHeading.textContent = 'Mood & Type';
+    genresSection.appendChild(genresHeading);
 
     const genreCheckboxes = document.createElement('div');
     genreCheckboxes.className = 'genre-checkboxes';
@@ -2462,10 +2479,22 @@ function showEditGenresPopup(songItem) {
         genreCheckboxes.appendChild(checkbox);
         genreCheckboxes.appendChild(checkboxLabel);
     });
+    genresSection.appendChild(genreCheckboxes);
 
-    uploadStep.appendChild(genreCheckboxes);
-    content.appendChild(uploadStep);
+    content.append(tagsSection, genresSection);
     popup.appendChild(content);
+
+    const footer = document.createElement('div');
+    footer.className = 'edit-genres-footer';
+
+    const saveButton = document.createElement('button');
+    saveButton.id = 'edit-submit';
+    saveButton.type = 'button';
+    saveButton.className = 'button';
+    saveButton.textContent = 'Save';
+
+    footer.appendChild(saveButton);
+    popup.appendChild(footer);
 
     saveButton.addEventListener('click', () => {
         const selectedTags = [];
