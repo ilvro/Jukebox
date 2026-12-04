@@ -1557,11 +1557,17 @@ dialog.default-presets-dialog::backdrop {
 }
 
 #hotkey-mode-button,
+#duck-button,
 #fade-all-button,
 #stop-all-button {
     font-size: 14px;
     padding: 4px 2px;
     white-space: nowrap;
+}
+
+#duck-button.is-ducked {
+    color: #ffbe5c;
+    border-bottom: 2px solid #ffbe5c;
 }
 
 /* ------ song hotkey badge ------ */

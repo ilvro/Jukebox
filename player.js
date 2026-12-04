@@ -67,6 +67,7 @@ const mixMudou = (motivo, songId) => document.dispatchEvent(new CustomEvent('juk
 const playerContainer = document.getElementById('player-container');
 const showPlayerBtn = document.getElementById('show-player-button');
 const masterVolumeSlider = document.getElementById('master-volume-slider');
+const duckBtn = document.getElementById('duck-button');
 const fadeAllBtn = document.getElementById('fade-all-button');
 const stopAllBtn = document.getElementById('stop-all-button');
 const doubleClickDelay = 300;
@@ -99,11 +100,81 @@ const REGION_HANDLE_HIT_RADIUS_PX = 8;
 const MARKER_TIME_EPSILON = 0.001;
 const DEFAULT_MARKER_COLOR = '#ffaa00';
 
+const DUCK_TARGET_RATIO = 0.25;
+const DUCK_TRANSITION_MS = 600;
+let isDucked = false;
+let preDuckMasterVolume = null;
+let duckAnimationToken = 0;
+
+function updateDuckButtonUI() {
+    if (!duckBtn) return;
+    duckBtn.classList.toggle('is-ducked', isDucked);
+    duckBtn.setAttribute('aria-pressed', String(isDucked));
+    duckBtn.textContent = isDucked ? 'Ducked' : 'Duck';
+}
+
+function animateMasterVolumeTo(targetVolume, durationMs = DUCK_TRANSITION_MS) {
+    const token = ++duckAnimationToken;
+    const startVolume = getMasterVolume();
+    const clampedTarget = Math.max(0, Math.min(1, Number(targetVolume) || 0));
+    if (durationMs <= 0 || Math.abs(clampedTarget - startVolume) < 0.002) {
+        setMasterVolume(clampedTarget);
+        if (masterVolumeSlider) masterVolumeSlider.value = String(clampedTarget);
+        mixMudou('mestre');
+        return;
+    }
+
+    const startTime = performance.now();
+    const step = now => {
+        if (token !== duckAnimationToken) return;
+        const progress = Math.min(1, (now - startTime) / durationMs);
+        // Smooth ease-in-out curve for gentle narration transitions
+        const eased = progress < 0.5
+            ? 2 * progress * progress
+            : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+        const current = startVolume + (clampedTarget - startVolume) * eased;
+        setMasterVolume(current);
+        if (masterVolumeSlider) masterVolumeSlider.value = String(Math.round(current * 100) / 100);
+        mixMudou('mestre');
+        if (progress < 1) {
+            requestAnimationFrame(step);
+        }
+    };
+    requestAnimationFrame(step);
+}
+
+function toggleDucking() {
+    if (!isDucked) {
+        const currentMaster = getMasterVolume();
+        preDuckMasterVolume = currentMaster;
+        isDucked = true;
+        updateDuckButtonUI();
+        const duckTarget = currentMaster > 0 ? Math.max(0.05, currentMaster * DUCK_TARGET_RATIO) : 0;
+        animateMasterVolumeTo(duckTarget, DUCK_TRANSITION_MS);
+    } else {
+        const restoreTarget = Number.isFinite(preDuckMasterVolume) ? preDuckMasterVolume : 1;
+        isDucked = false;
+        preDuckMasterVolume = null;
+        updateDuckButtonUI();
+        animateMasterVolumeTo(restoreTarget, DUCK_TRANSITION_MS);
+    }
+}
+
 if (masterVolumeSlider) {
     masterVolumeSlider.addEventListener('input', () => {
+        duckAnimationToken++;
+        if (isDucked) {
+            isDucked = false;
+            preDuckMasterVolume = null;
+            updateDuckButtonUI();
+        }
         setMasterVolume(parseFloat(masterVolumeSlider.value));
         mixMudou('mestre');
     });
+}
+
+if (duckBtn) {
+    duckBtn.addEventListener('click', toggleDucking);
 }
 
 if (fadeAllBtn) {
