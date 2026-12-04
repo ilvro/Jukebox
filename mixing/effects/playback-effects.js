@@ -33,21 +33,55 @@ export class LoopEffect extends AudioEffect {
     }
 }
 
+export const DEFAULT_SMOOTH_LOOP_CROSSFADE = 2;
+export const MIN_SMOOTH_LOOP_CROSSFADE = 0.05;
+export const MAX_SMOOTH_LOOP_CROSSFADE = 6;
+
+export function clampSmoothLoopCrossfade(value, fallback = DEFAULT_SMOOTH_LOOP_CROSSFADE) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.round(Math.max(MIN_SMOOTH_LOOP_CROSSFADE, Math.min(MAX_SMOOTH_LOOP_CROSSFADE, parsed)) * 100) / 100;
+}
+
 export class SmoothLoopEffect extends AudioEffect {
-    constructor() {
+    constructor(crossfadeDuration = DEFAULT_SMOOTH_LOOP_CROSSFADE) {
         super('Smooth Loop');
         this.crossfading = false;
         this.crossfadeAudio = null;
         this.crossfadeSource = null;
         this.crossfadeGain = null;
-        this.CROSSFADE_DURATION = 2;
+        this.CROSSFADE_DURATION = clampSmoothLoopCrossfade(crossfadeDuration);
+        this.crossfadeDuration = this.CROSSFADE_DURATION;
+        this.standbyPreparedStart = null;
         this.monitorIntervalId = null;
         this.transitionTimeoutId = null;
         this.previousNativeLoop = false;
     }
 
+    setCrossfadeDuration(seconds) {
+        this.crossfadeDuration = clampSmoothLoopCrossfade(seconds, this.crossfadeDuration);
+        this.CROSSFADE_DURATION = this.crossfadeDuration;
+        return this.crossfadeDuration;
+    }
+
+    getSettings() {
+        return { crossfadeDuration: this.crossfadeDuration };
+    }
+
+    applySettings(settings = {}) {
+        if (settings && settings.crossfadeDuration !== undefined) {
+            this.setCrossfadeDuration(settings.crossfadeDuration);
+        }
+        return this.getSettings();
+    }
+
     setupNodes(audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode) {
         this.audioContextData = { audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode };
+    }
+
+    getPlaybackRate() {
+        const rate = Number(this.audio?.playbackRate);
+        return Number.isFinite(rate) && rate > 0 ? Math.max(0.1, rate) : 1;
     }
 
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
@@ -55,7 +89,8 @@ export class SmoothLoopEffect extends AudioEffect {
         this.progressBar = progressBar;
         this.audioContextData.sourceGainNode = getAudioContext(audio).sourceGainNode;
         this.previousNativeLoop = audio.loop;
-        this.prepareCrossfadeAudio();
+        const initialRegion = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
+        this.prepareCrossfadeAudio(initialRegion?.start);
 
         // requestAnimationFrame is fully suspended by the browser whenever
         // the document isn't visible (a different tab is active, window is
@@ -75,14 +110,20 @@ export class SmoothLoopEffect extends AudioEffect {
             if (start !== undefined && end !== undefined && end > start) {
                 this.currentRegion = region;
                 this.updateNativeLoopSafety(start, end);
-                const regionDuration = end - start;
-                const crossfadeDuration = Math.min(
-                    this.CROSSFADE_DURATION,
-                    Math.max(0.08, regionDuration * 0.25)
-                );
-                const timeUntilEnd = end - audio.currentTime;
+                if (!this.crossfading) {
+                    this.preseekStandbyAudio(start);
+                }
 
-                if (!this.crossfading && timeUntilEnd <= crossfadeDuration && timeUntilEnd > 0) {
+                const rate = this.getPlaybackRate();
+                const regionDurationWall = (end - start) / rate;
+                const crossfadeDuration = Math.min(
+                    this.crossfadeDuration,
+                    Math.max(MIN_SMOOTH_LOOP_CROSSFADE, regionDurationWall * 0.4)
+                );
+                const mediaTimeUntilEnd = end - audio.currentTime;
+                const wallTimeUntilEnd = mediaTimeUntilEnd / rate;
+
+                if (!this.crossfading && !audio.paused && wallTimeUntilEnd <= crossfadeDuration && wallTimeUntilEnd > 0) {
                     this.startCrossfade(crossfadeDuration);
                 } else if (!this.crossfading && audio.currentTime >= end) {
                     // Last-resort protection for a delayed check (e.g. after
@@ -97,7 +138,8 @@ export class SmoothLoopEffect extends AudioEffect {
         const handlePause = () => {
             if (this.crossfading) {
                 this.stopCrossfade();
-                this.prepareCrossfadeAudio();
+                const region = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
+                this.prepareCrossfadeAudio(region?.start);
             }
         };
         audio.addEventListener('pause', handlePause);
@@ -120,11 +162,35 @@ export class SmoothLoopEffect extends AudioEffect {
         this.audio.loop = coversAlmostEntireSong || this.previousNativeLoop;
     }
 
-    prepareCrossfadeAudio() {
+    preseekStandbyAudio(targetStart) {
+        if (!Number.isFinite(targetStart) || !this.crossfadeAudio) return;
+        const standbyAudio = this.crossfadeAudio;
+        if (this.standbyPreparedStart !== null && Math.abs(this.standbyPreparedStart - targetStart) <= 0.01) {
+            return;
+        }
+        const haveMetadata = typeof HTMLMediaElement !== 'undefined' ? HTMLMediaElement.HAVE_METADATA : 1;
+        if (standbyAudio.readyState >= haveMetadata) {
+            try {
+                standbyAudio.currentTime = targetStart;
+                this.standbyPreparedStart = targetStart;
+            } catch {
+                // will seek again right before crossfade starts
+            }
+        }
+    }
+
+    prepareCrossfadeAudio(targetStart = undefined) {
         if (this.crossfadeAudio || !this.audio?.src) return;
         const standbyAudio = new Audio(this.audio.src);
         standbyAudio.preload = 'auto';
         if (this.audio.crossOrigin) standbyAudio.crossOrigin = this.audio.crossOrigin;
+        this.standbyPreparedStart = null;
+        if (Number.isFinite(targetStart)) {
+            standbyAudio.addEventListener('loadedmetadata', () => {
+                if (this.crossfadeAudio !== standbyAudio || this.crossfading) return;
+                this.preseekStandbyAudio(targetStart);
+            }, { once: true });
+        }
         standbyAudio.load();
         this.crossfadeAudio = standbyAudio;
     }
@@ -132,13 +198,14 @@ export class SmoothLoopEffect extends AudioEffect {
     async startCrossfade(requestedDuration) {
         if (this.crossfading || !this.active || !this.audioContextData) return;
         
-        const { audioContext, dryGainNode, sourceGainNode, mainGainNode } = this.audioContextData;
+        const { audioContext, dryGainNode, wetGainNode, sourceGainNode, mainGainNode } = this.audioContextData;
         const mainAudioGainNode = sourceGainNode || dryGainNode;
         const audio = this.audio;
         const progressBar = this.progressBar;
 
         this.crossfading = true;
-        this.prepareCrossfadeAudio();
+        const initialRegion = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
+        this.prepareCrossfadeAudio(initialRegion?.start);
 
         const secondaryAudio = this.crossfadeAudio;
         if (!secondaryAudio) {
@@ -146,13 +213,14 @@ export class SmoothLoopEffect extends AudioEffect {
             return;
         }
 
-        if (secondaryAudio.readyState < HTMLMediaElement.HAVE_METADATA) {
+        const haveMetadata = typeof HTMLMediaElement !== 'undefined' ? HTMLMediaElement.HAVE_METADATA : 1;
+        if (secondaryAudio.readyState < haveMetadata) {
             await Promise.race([
                 new Promise(resolve => secondaryAudio.addEventListener('loadedmetadata', resolve, { once: true })),
                 new Promise(resolve => setAccurateTimeout(resolve, 500))
             ]);
         }
-        if (!this.active) {
+        if (!this.active || audio.paused) {
             this.stopCrossfadeLogic();
             return;
         }
@@ -161,15 +229,30 @@ export class SmoothLoopEffect extends AudioEffect {
             const region = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
             if (!region) throw new Error('Smooth Loop region is no longer available');
             this.currentRegion = region;
-            secondaryAudio.currentTime = region.start;
+            if (Math.abs((secondaryAudio.currentTime || 0) - region.start) > 0.03) {
+                secondaryAudio.currentTime = region.start;
+                if (secondaryAudio.seeking) {
+                    await Promise.race([
+                        new Promise(resolve => secondaryAudio.addEventListener('seeked', resolve, { once: true })),
+                        new Promise(resolve => setAccurateTimeout(resolve, 120))
+                    ]);
+                }
+            }
+            this.standbyPreparedStart = region.start;
         } catch (error) {
             console.error('Could not seek smooth-loop standby audio:', error);
             const region = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
             if (region) audio.currentTime = region.start;
             this.stopCrossfadeLogic();
-            this.prepareCrossfadeAudio();
+            this.prepareCrossfadeAudio(region?.start);
             return;
         }
+
+        if (!this.active || audio.paused) {
+            this.stopCrossfadeLogic();
+            return;
+        }
+
         secondaryAudio.playbackRate = audio.playbackRate;
         secondaryAudio.preservesPitch = audio.preservesPitch;
         // Unity element volume: crossfadeGain ramps to mainGainBeforeCrossfade.
@@ -179,7 +262,15 @@ export class SmoothLoopEffect extends AudioEffect {
         this.crossfadeGain = audioContext.createGain();
         this.crossfadeGain.gain.setValueAtTime(0, audioContext.currentTime);
         this.crossfadeSource.connect(this.crossfadeGain);
-        this.crossfadeGain.connect(mainGainNode);
+        // Route through the track's dry/wet graph so active effects (reverb,
+        // echo, filters, tremolo, etc.) continue processing seamlessly during
+        // the crossfade instead of going dry.
+        if (dryGainNode && wetGainNode) {
+            this.crossfadeGain.connect(dryGainNode);
+            this.crossfadeGain.connect(wetGainNode);
+        } else {
+            this.crossfadeGain.connect(mainGainNode);
+        }
 
         try {
             await secondaryAudio.play();
@@ -189,7 +280,7 @@ export class SmoothLoopEffect extends AudioEffect {
             return;
         }
 
-        if (!this.active) {
+        if (!this.active || audio.paused) {
             this.stopCrossfadeLogic();
             return;
         }
@@ -201,19 +292,20 @@ export class SmoothLoopEffect extends AudioEffect {
             return;
         }
         this.currentRegion = activeRegion;
-        const remaining = activeRegion.end - audio.currentTime;
+        const rate = this.getPlaybackRate();
+        const remaining = (activeRegion.end - audio.currentTime) / rate;
         if (remaining <= 0.03) {
             audio.currentTime = activeRegion.start;
             this.stopCrossfadeLogic();
-            this.prepareCrossfadeAudio();
+            this.prepareCrossfadeAudio(activeRegion.start);
             return;
         }
-        if (remaining > requestedDuration + 0.1) {
+        if (remaining > requestedDuration + 0.15) {
             // The main element wrapped through the native safety loop while
             // the standby media was becoming ready. Retry at the next real
             // crossfade window instead of fading at the beginning.
             this.stopCrossfadeLogic();
-            this.prepareCrossfadeAudio();
+            this.prepareCrossfadeAudio(activeRegion.start);
             return;
         }
         const duration = Math.min(requestedDuration, remaining);
@@ -238,39 +330,63 @@ export class SmoothLoopEffect extends AudioEffect {
         }, duration * 1000);
     }
 
+    async alignMainAudioForHandoff(activeRegion) {
+        const secondaryAudio = this.crossfadeAudio;
+        if (!secondaryAudio || !this.audio) return false;
+        const rate = this.getPlaybackRate();
+        let predictedSeekDelay = 0;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+            if (!this.active || !this.crossfadeAudio || this.audio.paused) return false;
+            const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const baseTime = secondaryAudio.currentTime || activeRegion.start;
+            const targetTime = Math.max(
+                activeRegion.start,
+                Math.min(activeRegion.end - 0.01, baseTime + predictedSeekDelay * rate)
+            );
+            this.audio.currentTime = targetTime;
+
+            if (this.audio.seeking) {
+                await Promise.race([
+                    new Promise(resolve => this.audio.addEventListener('seeked', resolve, { once: true })),
+                    new Promise(resolve => setAccurateTimeout(resolve, 140))
+                ]);
+            }
+            if (!this.active || !this.crossfadeAudio || this.audio.paused) return false;
+
+            const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            const elapsed = Math.max(0, (nowMs - startedAt) / 1000);
+            const drift = secondaryAudio.currentTime - this.audio.currentTime;
+            if (Math.abs(drift) <= 0.025) return true;
+            predictedSeekDelay = Math.min(0.25, Math.max(0, elapsed + drift / rate));
+        }
+
+        return Math.abs((secondaryAudio.currentTime || 0) - this.audio.currentTime) <= 0.08;
+    }
+
     async finishCrossfade(duration, mainAudioGainNode, audioContext) {
-        if (!this.active || !this.crossfadeAudio || !this.crossfadeGain) {
+        if (!this.active || !this.crossfadeAudio || !this.crossfadeGain || this.audio.paused) {
             this.stopCrossfadeLogic();
             return;
         }
 
         // Seek the silent main element to the exact position currently heard
-        // from the secondary element. Keep the secondary audible until the
-        // seek completes, which removes the buffering gap from the handoff.
+        // from the secondary element, compensating for seek latency so the
+        // handoff does not produce a comb-filter / double-hit artifact.
         const activeRegion = getRuntimeEffectRegion(this.progressBar, 'smoothLoop') || this.currentRegion;
         if (!activeRegion) {
             this.stopCrossfadeLogic();
             return;
         }
         this.currentRegion = activeRegion;
-        const targetTime = Math.min(
-            activeRegion.end,
-            this.crossfadeAudio.currentTime || activeRegion.start + duration
-        );
-        this.audio.currentTime = targetTime;
 
-        if (this.audio.seeking) {
-            await Promise.race([
-                new Promise(resolve => this.audio.addEventListener('seeked', resolve, { once: true })),
-                new Promise(resolve => setAccurateTimeout(resolve, 80))
-            ]);
-        }
-        if (!this.active || !this.crossfadeGain) {
+        await this.alignMainAudioForHandoff(activeRegion);
+        if (!this.active || !this.crossfadeGain || this.audio.paused) {
             this.stopCrossfadeLogic();
             return;
         }
 
-        const handoffDuration = 0.06;
+        const handoffDuration = 0.03;
         const now = audioContext.currentTime;
         mainAudioGainNode.gain.cancelScheduledValues(now);
         mainAudioGainNode.gain.setValueAtTime(0, now);
@@ -281,7 +397,7 @@ export class SmoothLoopEffect extends AudioEffect {
 
         this.transitionTimeoutId = setAccurateTimeout(() => {
             this.stopCrossfadeLogic();
-            this.prepareCrossfadeAudio();
+            this.prepareCrossfadeAudio(activeRegion.start);
         }, handoffDuration * 1000 + 15);
     }
 
@@ -308,6 +424,7 @@ export class SmoothLoopEffect extends AudioEffect {
             this.crossfadeSource.disconnect();
             this.crossfadeSource = null;
         }
+        this.standbyPreparedStart = null;
         this.crossfading = false;
     }
 

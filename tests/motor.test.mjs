@@ -242,3 +242,77 @@ test('muteTrackForPause silencia imediatamente sem perder o volume nem reabrir a
 
     releaseAudioContext(audio);
 });
+
+test('smoothLoop persiste crossfadeDuration, roteia por dry/wet e respeita playbackRate', async () => {
+    const FakeAudio = class {
+        constructor(src) {
+            this.src = src;
+            this.readyState = 4;
+            this.currentTime = 0;
+            this.playbackRate = 1;
+            this.preservesPitch = true;
+            this.volume = 1;
+            this.muted = false;
+            this.seeking = false;
+            this._listeners = new Map();
+        }
+        addEventListener(type, fn) {
+            if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+            this._listeners.get(type).add(fn);
+        }
+        removeEventListener(type, fn) { this._listeners.get(type)?.delete(fn); }
+        load() {}
+        pause() {}
+        removeAttribute() {}
+        async play() {}
+    };
+    const prevAudio = globalThis.Audio;
+    const prevHTMLMediaElement = globalThis.HTMLMediaElement;
+    globalThis.Audio = FakeAudio;
+    globalThis.HTMLMediaElement = { HAVE_METADATA: 1 };
+
+    let registro = null;
+    const audio = audioFalso();
+    try {
+        audio.src = 'blob:fake-loop';
+        audio.duration = 60;
+        audio.playbackRate = 2;
+        audio.currentTime = 18.5; // 1.5s media time = 0.75s wall time at 2x
+        const barra = { audio };
+        initializeSelectedRegions(barra, [{ ...REGIAO, start: 10, end: 20, effects: ['smoothLoop'] }]);
+
+        registro = new EffectsRegistry(audio, barra);
+        registro.setEffectSettings({ smoothLoop: { crossfadeDuration: 1.25 } });
+        assert.equal(registro.getEffectSettings().smoothLoop.crossfadeDuration, 1.25);
+
+        // Clamping bounds
+        registro.setEffectSettings({ smoothLoop: { crossfadeDuration: 99 } });
+        assert.equal(registro.getEffectSettings().smoothLoop.crossfadeDuration, 6);
+        registro.setEffectSettings({ smoothLoop: { crossfadeDuration: 0.001 } });
+        assert.equal(registro.getEffectSettings().smoothLoop.crossfadeDuration, 0.05);
+
+        // Set crossfade to 1.0s wall time; at 2x speed, 1.5s media remaining = 0.75s wall <= 1.0s triggers crossfade
+        registro.setEffectSettings({ smoothLoop: { crossfadeDuration: 1.0 } });
+        const chamadasAntes = ctx.chamadas.length;
+        registro.activateEffect('smoothLoop');
+        await new Promise(r => setTimeout(r, 80));
+
+        const novasChamadas = ctx.chamadas.slice(chamadasAntes);
+        const crossfadeConnects = novasChamadas.filter(c => c[0] === 'gain.connect');
+        // Crossfade gain must connect to dryGainNode and wetGainNode (both 'gain'), not directly to destino
+        assert.ok(crossfadeConnects.length >= 2, 'crossfadeGain should connect to both dry and wet gain nodes');
+        assert.ok(
+            !crossfadeConnects.some(c => c[1] === 'destino'),
+            'crossfadeGain must not bypass effects directly to destination'
+        );
+        // Curve duration scheduled must reflect wall-clock remaining (0.75s), not media remaining (1.5s)
+        const curveCall = novasChamadas.find(c => c[0] === 'gain.gain.setValueCurveAtTime');
+        assert.ok(curveCall, 'expected crossfade gain curve to be scheduled');
+        assert.ok(Math.abs(curveCall[3] - 0.75) < 0.05, `expected ~0.75s wall duration, got ${curveCall[3]}`);
+    } finally {
+        registro?.deactivateEffect('smoothLoop');
+        releaseAudioContext(audio);
+        globalThis.Audio = prevAudio;
+        globalThis.HTMLMediaElement = prevHTMLMediaElement;
+    }
+});
