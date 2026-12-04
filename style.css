@@ -720,6 +720,35 @@ dialog.default-presets-dialog::backdrop {
     background: rgba(43, 219, 160, 0.16);
 }
 
+.track-pin-button {
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.25);
+    color: rgba(255, 255, 255, 0.58);
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.track-pin-button:hover {
+    border-color: rgba(255, 190, 92, 0.75);
+    background: rgba(255, 190, 92, 0.14);
+    color: #ffbe5c;
+}
+
+.track-pin-button.pinned {
+    border-color: #ffbe5c;
+    background: rgba(255, 190, 92, 0.22);
+    color: #ffbe5c;
+    box-shadow: 0 0 8px rgba(255, 190, 92, 0.28);
+}
+
 .marker-label-input {
     box-sizing: border-box;
     width: 100%;

@@ -133,17 +133,20 @@ function getSongIdentity(state) {
 }
 
 function captureCurrentMix() {
-    return getAllSongStates()
+    const active = getAllSongStates()
         .filter(state => {
             if (!state.audio) return false;
             // Capture actively playing tracks or tracks staged in the player
             return (state.status === 'playing' && !state.audio.paused) ||
                    (state.status === 'player-paused');
-        })
-        .map(state => ({
-            ...getSongIdentity(state),
-            ...getSongSceneSnapshot(state.id)
-        }));
+        });
+    // Exclude pinned persistent ambience layers when other scene tracks exist
+    const unpinned = active.filter(state => !state.pinnedAcrossScenes);
+    const chosen = unpinned.length > 0 ? unpinned : active;
+    return chosen.map(state => ({
+        ...getSongIdentity(state),
+        ...getSongSceneSnapshot(state.id)
+    }));
 }
 
 /** As músicas carregadas no Jukebox, na ordem da tela: [{ titulo, volume }]. */
@@ -418,6 +421,7 @@ export function activateSceneById(id) {
 function deactivateCurrentScene() {
     const mode = getCurrentHotkeyMode();
     getAllSongStates().forEach(state => {
+        if (state.pinnedAcrossScenes) return;
         if (state.status === 'playing' && !state.audio?.paused) {
             if (mode === 'fade') {
                 fadeOut(state.id);
@@ -456,6 +460,7 @@ function activateScene(scene) {
 
     getAllSongStates().forEach(state => {
         if (targetSongIds.has(state.id)) return;
+        if (state.pinnedAcrossScenes) return;
         if (state.status === 'playing' && !state.audio?.paused) fadeOut(state.id);
         else if (state.status === 'player-paused') stopSong(state.id);
     });

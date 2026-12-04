@@ -2028,6 +2028,29 @@ function createTrackUI(songId, audio, playerContainer) {
     updatePauseButton();
     trackDiv.appendChild(pauseButton);
 
+    const pinButton = document.createElement('button');
+    pinButton.type = 'button';
+    pinButton.className = 'track-pin-button';
+    pinButton.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h1V3H7v2h1a1 1 0 0 1 1 1z"/></svg>`;
+    const updatePinButton = () => {
+        const pinned = Boolean(getSongState(songId)?.pinnedAcrossScenes);
+        pinButton.classList.toggle('pinned', pinned);
+        pinButton.setAttribute('aria-pressed', String(pinned));
+        pinButton.title = pinned
+            ? 'Pinned layer: stays playing across scene changes (click to unpin)'
+            : 'Pin layer: keep playing when switching scenes';
+        pinButton.setAttribute('aria-label', `${pinned ? 'Unpin' : 'Pin'} ${getSongTitle()} across scenes`);
+    };
+    pinButton.addEventListener('click', event => {
+        event.stopPropagation();
+        const state = getSongState(songId);
+        if (!state) return;
+        state.pinnedAcrossScenes = !state.pinnedAcrossScenes;
+        updatePinButton();
+    });
+    updatePinButton();
+    trackDiv.appendChild(pinButton);
+
     const progressContainer = document.createElement('div');
     progressContainer.className = 'progress-container';
 
