@@ -282,17 +282,19 @@
 
         <div id="settings-popup" class="popup" role="dialog" aria-modal="true" aria-labelledby="settings-popup-title">
             <header class="popup-header settings-popup-header">
-                <h2 id="settings-popup-title" class="settings-popup-title">Settings</h2>
+                <h1 id="settings-popup-title" class="settings-popup-title">SETTINGS</h1>
                 <div class="upload-end-btns">
-                    <button id="settings-cancel" type="button" class="red-button" aria-label="Close settings">✕</button>
+                    <button id="settings-cancel" type="button" class="red-button" aria-label="Close settings">X</button>
                 </div>
             </header>
             <div class="popup-content settings-popup-content">
-                <div class="settings-group">
+                <section class="settings-group">
+                    <div class="settings-section-label">Playback</div>
+
                     <div class="upload-step settings-field-row">
                         <div class="settings-field-info">
                             <label for="fade-duration-input">Fade duration</label>
-                            <small class="settings-hint">Used by Fade To, Fade Out, Fade All, and scene transitions.</small>
+                            <small class="settings-hint">Fade To, Fade Out, Fade All, and scene transitions.</small>
                         </div>
                         <div class="settings-number-wrap">
                             <input type="number" id="fade-duration-input" min="0.5" max="15" step="0.5">
@@ -303,7 +305,7 @@
                     <div class="upload-step settings-field-row">
                         <div class="settings-field-info">
                             <label for="effect-removal-duration-input">Filter &amp; speed removal</label>
-                            <small class="settings-hint">Transition time when turning off filters/speed. Use 0 for instant.</small>
+                            <small class="settings-hint">0 removes these effects immediately.</small>
                         </div>
                         <div class="settings-number-wrap">
                             <input type="number" id="effect-removal-duration-input" min="0" max="10" step="0.1">
@@ -316,16 +318,18 @@
                             <input type="checkbox" id="sfx-micro-variation-checkbox" checked>
                             <span>Subtle pitch &amp; volume variation on SFX</span>
                         </label>
-                        <small class="settings-hint">Slightly varies pitch (±4%) and volume (±6%) each time an SFX track plays so repeated sound effects feel natural.</small>
+                        <small class="settings-hint">Varies pitch (±4%) and volume (±6%) on repeated SFX playback.</small>
                     </div>
-                </div>
+                </section>
 
-                <div class="settings-group settings-bg-group">
+                <section class="settings-group settings-bg-group">
+                    <div class="settings-section-label">Background</div>
+
                     <div class="upload-step">
-                        <label for="background-image-input">Default background image</label>
+                        <label for="background-image-input">Default background</label>
                         <div class="input-box settings-file-row">
                             <input type="file" id="background-image-input" accept="image/*">
-                            <button id="reset-background-btn" type="button" class="settings-action-btn settings-action-danger">Reset</button>
+                            <button id="reset-background-btn" type="button" class="red-button settings-link-btn">Reset</button>
                         </div>
                     </div>
 
@@ -339,12 +343,12 @@
                             <small class="settings-hint" id="preset-background-status">Load a preset to customize its background.</small>
                             <div class="input-box settings-preset-bg-actions settings-file-row" id="preset-background-actions">
                                 <input type="file" id="preset-background-image-input" accept="image/*">
-                                <button type="button" id="clear-preset-background-btn" class="settings-action-btn settings-action-danger">Remove</button>
-                                <button type="button" id="restore-preset-background-btn" class="settings-action-btn" hidden>Restore default</button>
+                                <button type="button" id="clear-preset-background-btn" class="red-button settings-link-btn">Remove</button>
+                                <button type="button" id="restore-preset-background-btn" class="button settings-link-btn" hidden>Restore default</button>
                             </div>
                         </div>
                     </div>
-                </div>
+                </section>
             </div>
         </div>
 
