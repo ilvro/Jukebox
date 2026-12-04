@@ -33,6 +33,7 @@ import {
     findSelectedRegionAtTime,
     getActiveSelectedRegion,
     getAllRegionEffectKeys,
+    getEffectivePlaybackTime,
     getRegionEffectKeys,
     getRegionEffectSettings,
     getRegionsAtTime,
@@ -1727,8 +1728,9 @@ function createTrackUI(songId, audio, playerContainer) {
 
     const timeDisplay = document.createElement('span');
     timeDisplay.className = 'track-time-display';
-    const updateTimeDisplay = () => {
-        const currentTime = formatPlaybackTime(audio.currentTime);
+    const updateTimeDisplay = (explicitTime) => {
+        const displayedTime = Number.isFinite(explicitTime) ? explicitTime : audio.currentTime;
+        const currentTime = formatPlaybackTime(displayedTime);
         const totalTime = Number.isFinite(audio.duration) && audio.duration > 0
             ? formatPlaybackTime(audio.duration)
             : '--:--';
@@ -2379,17 +2381,27 @@ function createTrackUI(songId, audio, playerContainer) {
 
     // stored so we can remove it in cleanup() instead of stacking a new one every render
     const handleTimeUpdate = () => {
-        progressBar.value = audio.currentTime;
-        updateTimeDisplay();
-        scanMarkerEvents();
-        scheduleNextMarkerEvent();
+        const effectiveTime = getEffectivePlaybackTime(progressBar, audio);
+        progressBar.value = effectiveTime;
+        updateTimeDisplay(effectiveTime);
+        if (!Number.isFinite(progressBar._reversePlaybackTime)) {
+            scanMarkerEvents();
+            scheduleNextMarkerEvent();
+        }
         requestAnimationFrame(() => {
             updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
         });
     };
     const handleSeeked = () => {
-        progressBar.value = audio.currentTime;
-        updateTimeDisplay();
+        const effectiveTime = getEffectivePlaybackTime(progressBar, audio);
+        progressBar.value = effectiveTime;
+        updateTimeDisplay(effectiveTime);
+        requestAnimationFrame(() => {
+            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+        });
+    };
+    progressBar._onReverseTick = (reverseTime) => {
+        updateTimeDisplay(reverseTime);
         requestAnimationFrame(() => {
             updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
         });
@@ -2994,7 +3006,8 @@ function createTrackUI(songId, audio, playerContainer) {
     let regionEffectTimerId = null;
 
     syncRegionAudioEffects = (force = false) => {
-        const regions = getRegionsAtTime(progressBar, audio.currentTime)
+        const effectiveTime = getEffectivePlaybackTime(progressBar, audio);
+        const regions = getRegionsAtTime(progressBar, effectiveTime)
             .sort((left, right) => {
                 if (left.id === progressBar.activeRegionId) return -1;
                 if (right.id === progressBar.activeRegionId) return 1;
@@ -3011,6 +3024,14 @@ function createTrackUI(songId, audio, playerContainer) {
                 assignments.set(key, region);
             });
         });
+        if (!assignments.has('reverse') && audioEffects.isReversePlaying?.()) {
+            const previousRegionId = progressBar.runtimeEffectRegionIds?.reverse;
+            const previousRegion = getSelectedRegions(progressBar)
+                .find(region => region.id === previousRegionId && region.effects.includes('reverse'));
+            if (previousRegion) {
+                assignments.set('reverse', previousRegion);
+            }
+        }
         ['loop', 'smoothLoop'].forEach(key => {
             if (assignments.has(key)) return;
             const previousRegionId = progressBar.runtimeEffectRegionIds?.[key];
@@ -3918,7 +3939,7 @@ function updateWaveformProgress(audio, canvas, progressBar, hoveredBar = -1, hov
     const centerY = height / 2;
     const duration = audio.duration;
     const validDuration = hasValidDuration(duration);
-    const progress = computeProgressRatio(audio.currentTime, duration);
+    const progress = computeProgressRatio(getEffectivePlaybackTime(progressBar, audio), duration);
     const progressPixel = Math.floor(width * progress);
     const selectedRegionPixels = validDuration
         ? getSelectedRegions(progressBar).map(region => ({

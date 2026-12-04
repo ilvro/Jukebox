@@ -1,5 +1,5 @@
 import { initializeAudioContext, disconnectAudioContext, getAudioContext } from '../audio-context.js';
-import { isTimeInSelectedRegions } from '../selection-regions.js';
+import { isTimeInSelectedRegions, getEffectivePlaybackTime } from '../selection-regions.js';
 import { AudioEffect } from './base-effect.js';
 
 export class NightcoreEffect extends AudioEffect {
@@ -15,7 +15,7 @@ export class NightcoreEffect extends AudioEffect {
 
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
     const handleTimeUpdate = () => {
-            const currentTime = audio.currentTime;
+            const currentTime = getEffectivePlaybackTime(progressBar, audio);
             const isInSelectedRegion = isTimeInSelectedRegions(progressBar, currentTime);
 
             audio.preservesPitch = false; // important for nightcore effect
@@ -234,7 +234,7 @@ export class HellEffect extends AudioEffect {
         let wasInRegion = null;
 
         const handleTimeUpdate = () => {
-            const inRegion = isTimeInSelectedRegions(progressBar, audio.currentTime);
+            const inRegion = isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
             const now = audioContext.currentTime;
 
             dryGainNode.gain.setTargetAtTime(inRegion ? 0 : 1, now, 0.045);

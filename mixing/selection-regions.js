@@ -152,11 +152,19 @@ export function findSelectedRegionForEffectAtTime(progressBar, time, effectKey) 
         matches.sort((left, right) => (left.end - left.start) - (right.end - right.start))[0];
 }
 
+export function getEffectivePlaybackTime(progressBar, audio = progressBar?.audio) {
+    const reverseTime = progressBar?._reversePlaybackTime;
+    if (Number.isFinite(reverseTime)) return reverseTime;
+    if (audio && Number.isFinite(audio.currentTime)) return audio.currentTime;
+    const value = Number(progressBar?.value);
+    return Number.isFinite(value) ? value : 0;
+}
+
 export function getRuntimeEffectRegion(progressBar, effectKey) {
     const regionId = progressBar.runtimeEffectRegionIds?.[effectKey];
     const runtimeRegion = getSelectedRegions(progressBar).find(region => region.id === regionId);
     if (runtimeRegion) return runtimeRegion;
-    const currentTime = progressBar.audio ? progressBar.audio.currentTime : Number(progressBar.value);
+    const currentTime = getEffectivePlaybackTime(progressBar, progressBar.audio);
     const timeRegion = findSelectedRegionForEffectAtTime(progressBar, currentTime, effectKey);
     if (timeRegion) return timeRegion;
     const activeRegion = getActiveSelectedRegion(progressBar);

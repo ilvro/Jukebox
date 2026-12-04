@@ -1,7 +1,6 @@
-import { initializeAudioContext, disconnectAudioContext, getAudioContext, getTrackVolume, decodeAudioDataSafe } from '../audio-context.js';
+import { initializeAudioContext, disconnectAudioContext, getAudioContext, getTrackVolume, decodeAudioDataSafe, setForwardSourceMuted } from '../audio-context.js';
 import { AudioEffect } from './base-effect.js';
-import { getRuntimeEffectRegion, getSelectedRegions, isTimeInSelectedRegions } from '../selection-regions.js';
-import { createEchoChain, createReverbChain } from './time-effects.js';
+import { getRuntimeEffectRegion, getSelectedRegions, isTimeInSelectedRegions, getEffectivePlaybackTime } from '../selection-regions.js';
 import { setAccurateInterval, clearAccurateInterval, setAccurateTimeout, clearAccurateTimeout } from '../../background-timer.js';
 
 const MAX_SMOOTH_LOOP_BUFFER_BYTES = 30 * 1024 * 1024; // 30 MB cap (skip 1-hour files)
@@ -70,7 +69,7 @@ export class LoopEffect extends AudioEffect {
 
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
         const handleTimeUpdate = () => {
-            if (audio._smoothSkipActive) return;
+            if (audio._smoothSkipActive || Number.isFinite(progressBar?._reversePlaybackTime)) return;
             const region = getRuntimeEffectRegion(progressBar, 'loop');
             if (this.active && region) {
                 const precision = 0.01;
@@ -166,7 +165,7 @@ export class SmoothLoopEffect extends AudioEffect {
 
         const MONITOR_INTERVAL_MS = 25;
         const monitorLoop = () => {
-            if (!this.active || audio._smoothSkipActive) return;
+            if (!this.active || audio._smoothSkipActive || Number.isFinite(progressBar?._reversePlaybackTime)) return;
 
             const region = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
             const start = region?.start;
@@ -645,96 +644,38 @@ export class SmoothLoopEffect extends AudioEffect {
     }
 }
 
-// builds a small, throwaway Web Audio chain that mirrors a currently active
-// wet-path effect, so the reversed buffer (which otherwise bypasses the
-// normal wet/dry graph entirely) can also be processed by it
-function buildMirrorEffectNodes(audioContext, key, effectInstance) {
-    switch (key) {
-        case 'reverb': {
-            const chain = createReverbChain(audioContext, effectInstance.options);
-            const input = audioContext.createGain();
-            const dry = audioContext.createGain();
-            const output = audioContext.createGain();
-            dry.gain.value = effectInstance.options.dry;
-            input.connect(dry);
-            dry.connect(output);
-            input.connect(chain.input);
-            chain.output.connect(output);
-            return {
-                input,
-                output,
-                extraNodes: [input, dry, output, ...Object.values(chain.nodes)]
-            };
-        }
-        case 'echo': {
-            const chain = createEchoChain(audioContext, effectInstance.options);
-            const input = audioContext.createGain();
-            const dry = audioContext.createGain();
-            const output = audioContext.createGain();
-            dry.gain.value = effectInstance.options.dry;
-            input.connect(dry);
-            dry.connect(output);
-            input.connect(chain.input);
-            chain.output.connect(output);
-            return {
-                input,
-                output,
-                extraNodes: [input, dry, output, ...Object.values(chain.nodes)]
-            };
-        }
-        case 'tremolo': {
-            const gainNode = audioContext.createGain();
-            const lfo = audioContext.createOscillator();
-            const lfoGain = audioContext.createGain();
-            lfo.frequency.value = effectInstance.options.frequency;
-            lfoGain.gain.value = effectInstance.options.depth;
-            lfo.connect(lfoGain);
-            lfoGain.connect(gainNode.gain);
-            lfo.start();
-            return { input: gainNode, output: gainNode, extraNodes: [gainNode, lfo, lfoGain] };
-        }
-        case 'highpass':
-        case 'lowpass': {
-            const filter1 = audioContext.createBiquadFilter();
-            const filter2 = audioContext.createBiquadFilter();
-            filter1.type = effectInstance.filterType;
-            filter2.type = effectInstance.filterType;
-            filter1.frequency.value = effectInstance.options.frequency;
-            filter2.frequency.value = effectInstance.options.frequency;
-            filter1.Q.value = effectInstance.options.Q;
-            filter2.Q.value = effectInstance.options.Q;
-            filter1.connect(filter2);
-            return { input: filter1, output: filter2, extraNodes: [filter1, filter2] };
-        }
-        default:
-            return null; // nightcore, loops, and reverse itself aren't mirrored
-    }
-}
+const REVERSE_EDGE_FADE_SECONDS = 0.006;
+const REVERSE_START_RAMP_SECONDS = 0.008;
+const REVERSE_MONITOR_INTERVAL_MS = 25;
 
 export class ReverseEffect extends AudioEffect {
     constructor() {
         super('Reverse');
         this.audioBuffer = null;
-        this.sourceNode = null;
+        this.audioBufferSrc = null;
         this.bufferSourceNode = null;
-        this.isReversePlaying = false;
-        this.lastStartTime = 0;
-        this.startPosition = 0;
         this.reverseGainNode = null;
-        this.currentPlaybackTime = 0;
+        this.sourceGainNode = null;
+        this.isReversePlaying = false;
+        this.activeRegionStart = null;
+        this.activeRegionEnd = null;
+        this.cachedReversed = null;
+        this.bufferOffset = 0;
+        this.reversedBufferDuration = 0;
         this.lastUpdateTime = 0;
-        this.seekPosition = null;
-        this.animationFrameId = null;
-        this.mirrorNodes = [];
+        this.monitorIntervalId = null;
+        this.previousNativeLoop = false;
+        this.isInternalSyncSeek = false;
+        this.usingSourceGainRouting = false;
     }
 
     setupNodes(audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode) {
-        // store nodes for later use
+        this.audioContext = audioContext;
+        this.dryGainNode = dryGainNode;
+        this.wetGainNode = wetGainNode;
         this.mainGainNode = mainGainNode;
-        
-        // create a gain node specifically for the reverse effect
         this.reverseGainNode = audioContext.createGain();
-        this.reverseGainNode.gain.value = 1.0;
+        this.reverseGainNode.gain.value = 0;
     }
 
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
@@ -743,310 +684,404 @@ export class ReverseEffect extends AudioEffect {
         this.progressBar = progressBar;
         this.dryGainNode = dryGainNode;
         this.wetGainNode = wetGainNode;
-        
-        // create a buffer to store audio data
-        this.fetchAudioData(audio.src);
+        this.sourceGainNode = getAudioContext(audio).sourceGainNode || null;
+        this.previousNativeLoop = Boolean(audio.loop);
 
-        const handleTimeUpdate = () => {
-            const region = getRuntimeEffectRegion(progressBar, 'reverse');
-            if (!this.active || !region || !this.audioBuffer) return;
-
-            // audio keeps genuinely playing (muted) the whole time reverse is
-            // active — we deliberately never pause it, since pause() fires
-            // the app's own 'pause' listener, which tears down and rebuilds
-            // the whole track (including every effect) mid-reverse. so this
-            // handler only cares about detecting when we've just ENTERED
-            // the region; region-exit is handled by the reversed buffer's
-            // own onended, not by watching this (muted) forward drift
-            if (!this.isReversePlaying) {
-                const currentTime = audio.currentTime;
-                const isInSelectedRegion = currentTime >= region.start && currentTime <= region.end;
-                if (isInSelectedRegion) {
-                    this.startReversePlayback();
-                }
+        const currentSrc = audio.src;
+        if (currentSrc && this.audioBufferSrc !== currentSrc) {
+            const cached = getCachedDecodedAudioBuffer(currentSrc);
+            if (cached) {
+                this.audioBuffer = cached;
+                this.audioBufferSrc = currentSrc;
+                this.cachedReversed = null;
+            } else {
+                this.audioBuffer = null;
+                this.audioBufferSrc = null;
+                this.cachedReversed = null;
+                loadDecodedAudioBuffer(currentSrc).then(buffer => {
+                    if (this.active && this.audio?.src === currentSrc && buffer) {
+                        this.audioBuffer = buffer;
+                        this.audioBufferSrc = currentSrc;
+                        this.tickMonitor();
+                    }
+                });
             }
-        };
+        }
+
+        const handleTimeUpdate = () => this.tickMonitor();
 
         const handleSeeking = () => {
-            // if the user seeks, we need to adjust the reverse playback
-            // seeking is skipping to a specific part in the track
-            if (this.isReversePlaying && this.active) {
-                const currentTime = audio.currentTime;
-                const region = getRuntimeEffectRegion(progressBar, 'reverse');
-                if (region && currentTime >= region.start && currentTime <= region.end) {
-                    // user seeked within the selected region
-                    this.seekPosition = currentTime;
-                    this.stopReversePlayback();
-                    this.startReversePlayback();
-                } else {
-                    // user seeked outside the region — audio was never
-                    // paused, just muted, so no need to resume playback
-                    this.stopReversePlayback();
-                    audio.muted = false;
+            if (this.isInternalSyncSeek || !this.active) return;
+            const currentTime = audio.currentTime;
+            const region = getRuntimeEffectRegion(progressBar, 'reverse');
+            if (region && currentTime >= region.start && currentTime <= region.end) {
+                if (this.isReversePlaying) {
+                    this.stopReversePlayback({ syncAudioTime: false });
                 }
+                if (!audio.paused && this.audioBuffer) {
+                    this.startReversePlayback({ position: currentTime, isExplicitSeek: true });
+                }
+            } else if (this.isReversePlaying) {
+                this.stopReversePlayback({ syncAudioTime: false });
             }
         };
 
-        // update volume when user changes it
+        const handlePause = () => {
+            if (this.isReversePlaying) {
+                this.stopReversePlayback({ syncAudioTime: true });
+            }
+        };
+
+        const handlePlay = () => {
+            this.tickMonitor();
+        };
+
         const handleVolumeChange = () => {
-            if (this.reverseGainNode && this.isReversePlaying) {
+            if (!this.usingSourceGainRouting && this.reverseGainNode && this.isReversePlaying) {
                 this.reverseGainNode.gain.value = getTrackVolume(audio);
             }
         };
 
         audio.addEventListener('timeupdate', handleTimeUpdate);
         audio.addEventListener('seeking', handleSeeking);
+        audio.addEventListener('pause', handlePause);
+        audio.addEventListener('play', handlePlay);
         audio.addEventListener('volumechange', handleVolumeChange);
-        
+
+        this.monitorIntervalId = setAccurateInterval(() => this.tickMonitor(), REVERSE_MONITOR_INTERVAL_MS);
+        this.tickMonitor();
+
         this.cleanup = () => {
+            if (this.monitorIntervalId !== null) {
+                clearAccurateInterval(this.monitorIntervalId);
+                this.monitorIntervalId = null;
+            }
             audio.removeEventListener('timeupdate', handleTimeUpdate);
             audio.removeEventListener('seeking', handleSeeking);
+            audio.removeEventListener('pause', handlePause);
+            audio.removeEventListener('play', handlePlay);
             audio.removeEventListener('volumechange', handleVolumeChange);
-            this.stopReversePlayback();
-            audio.muted = false;
+            this.stopReversePlayback({ syncAudioTime: true });
+            audio.loop = this.previousNativeLoop;
         };
     }
-    
-    // fetch and decode the audio data
-    fetchAudioData(url) {
-        fetch(url)
-            .then(response => response.arrayBuffer())
-            .then(arrayBuffer => this.audioContext.decodeAudioData(arrayBuffer))
-            .then(audioBuffer => {
-                this.audioBuffer = audioBuffer;
-                console.log('Audio data loaded for reverse effect');
-            })
-            .catch(error => {
-                console.error('Error loading audio for reverse effect:', error);
-            });
-    }
-    
-    // start playing reversed audio
-    startReversePlayback() {
-        if (!this.audioBuffer || this.isReversePlaying) return;
-        
-        // calculate region properties
-        const region = getRuntimeEffectRegion(this.progressBar, 'reverse');
-        if (!region) return;
-        const regionStart = region.start;
-        const regionEnd = region.end;
-        const regionDuration = regionEnd - regionStart;
-        
-        // determine where to start in the reversed buffer
-        let currentPosition;
-        if (this.seekPosition !== null) {
-            // if we're responding to a seek event
-            currentPosition = this.seekPosition;
-            this.seekPosition = null;
-        } else {
-            currentPosition = this.audio.currentTime;
+
+    computeMediaTime() {
+        if (!Number.isFinite(this.activeRegionStart) || !Number.isFinite(this.activeRegionEnd)) {
+            return this.audio?.currentTime ?? 0;
         }
-        
-        // calculate position as percentage through the region
-        const positionInRegion = Math.min(1, Math.max(0, (currentPosition - regionStart) / regionDuration));
-        const reversedPosition = 1 - positionInRegion; // reverse the position
-        
-        // create the reversed buffer
-        const reversedBuffer = this.createReversedBuffer(regionStart, regionEnd);
-        
-        // mute the original element, but deliberately never pause() it —
-        // pausing would fire the app's own 'pause' listener, which tears
-        // down and rebuilds the whole track (including every effect,
-        // reverse included) mid-playback. it keeps drifting forward,
-        // muted, in the background, but nothing here reacts to that
-        // drift anymore — only the reversed buffer's own onended below
-        // decides when reverse is done, which is what actually fixes the
-        // erratic "plays for a bit then gets stuck looping" bug (it used
-        // to come from these two independent clocks racing each other)
-        this.audio.muted = true;
-        
-        // create a new buffer source for reversed playback
-        this.bufferSourceNode = this.audioContext.createBufferSource();
-        this.bufferSourceNode.buffer = reversedBuffer;
-        
-        // connect through a dedicated gain node, then through equivalent
-        // nodes for whichever OTHER effects are currently active, so this
-        // doesn't go completely unprocessed compared to normal playback
-        this.reverseGainNode.gain.value = getTrackVolume(this.audio);
-        this.bufferSourceNode.connect(this.reverseGainNode);
-
-        this.mirrorNodes = [];
-        let lastNode = this.reverseGainNode;
-        const activeKeys = this.effectsRegistry ? this.effectsRegistry.getActiveEffectKeys() : [];
-        activeKeys.forEach(key => {
-            if (key === 'reverse') return;
-            const effectInstance = this.effectsRegistry.effects[key];
-            const mirror = buildMirrorEffectNodes(this.audioContext, key, effectInstance);
-            if (mirror) {
-                lastNode.connect(mirror.input);
-                lastNode = mirror.output;
-                this.mirrorNodes.push(...mirror.extraNodes);
-            }
-        });
-        lastNode.connect(this.mainGainNode);
-
-        // match the active Speed effect (see getReverseSpeedFactor for the
-        // pitch-coupling caveat with a raw buffer source)
-        this.bufferSourceNode.playbackRate.value = this.getReverseSpeedFactor(activeKeys);
-        
-        // calculate start position in the buffer
-        const startOffset = reversedPosition * reversedBuffer.duration;
-        
-        // start playback from calculated position
-        this.bufferSourceNode.start(0, startOffset);
-        this.isReversePlaying = true;
-        
-        // set up tracking for reverse playback time
-        this.lastUpdateTime = this.audioContext.currentTime;
-        this.currentPlaybackTime = reversedPosition * regionDuration;
-        this.reverseStartedAt = this.audioContext.currentTime;
-        const maxReverseDuration = regionDuration * 1.5 + 1; // safety margin
-
-        // drives the progress bar and keeps the reversed buffer's rate in
-        // sync with the Speed effect — driven by its own rAF loop instead of
-        // the audio element's 'timeupdate', since that's the only thing
-        // that fired reliably during reverse before
-        const tick = () => {
-            if (!this.isReversePlaying) return;
-
-            // safety net: if something goes wrong (e.g. rounding on the
-            // buffer duration) and onended never fires, force a stop rather
-            // than let this run forever and require a page reload
-            if (this.audioContext.currentTime - this.reverseStartedAt > maxReverseDuration) {
-                this.stopReversePlayback();
-                this.audio.currentTime = regionStart;
-                this.audio.muted = false;
-                return;
-            }
-
-            if (this.bufferSourceNode) {
-                const targetRate = this.getReverseSpeedFactor(
-                    this.effectsRegistry ? this.effectsRegistry.getActiveEffectKeys() : []
-                );
-                if (this.bufferSourceNode.playbackRate.value !== targetRate) {
-                    this.bufferSourceNode.playbackRate.value = targetRate;
-                }
-            }
-
-            const now = this.audioContext.currentTime;
-            const elapsed = now - this.lastUpdateTime;
-            this.lastUpdateTime = now;
-
-            if (this.currentPlaybackTime !== null) {
-                // in reverse, subtract time rather than add
-                this.currentPlaybackTime -= elapsed;
-                this.progressBar.value = regionEnd - this.currentPlaybackTime;
-            }
-
-            this.animationFrameId = requestAnimationFrame(tick);
-        };
-        this.animationFrameId = requestAnimationFrame(tick);
-        
-        // when reverse playback reaches the beginning of the region, loop
-        // it — restarting deterministically from the exact end of the
-        // region via seekPosition. crucially, this does NOT touch
-        // audio.currentTime: doing that fires a 'timeupdate' event, and
-        // since stopReversePlayback() just set isReversePlaying to false,
-        // handleTimeUpdate's own entry-check could react to THAT event and
-        // call startReversePlayback() itself first — using the stale
-        // position, before this function gets to set seekPosition. that
-        // race is what caused every loop to collapse into a tiny ~0.2-1s
-        // blip near the start of the region, no matter its actual size.
-        // the (muted) element just keeps drifting forward in the
-        // background; nothing reacts to that while isReversePlaying is true
-        this.bufferSourceNode.onended = () => {
-            if (this.isReversePlaying) {
-                this.stopReversePlayback();
-                this.seekPosition = regionEnd;
-                this.startReversePlayback();
-            }
-        };
+        const regionDuration = this.activeRegionEnd - this.activeRegionStart;
+        if (!(regionDuration > 0) || !(this.reversedBufferDuration > 0)) {
+            return this.activeRegionStart;
+        }
+        const normalizedOffset = ((this.bufferOffset % this.reversedBufferDuration) + this.reversedBufferDuration) % this.reversedBufferDuration;
+        const scaledOffset = (normalizedOffset / this.reversedBufferDuration) * regionDuration;
+        return Math.max(this.activeRegionStart, Math.min(this.activeRegionEnd, this.activeRegionEnd - scaledOffset));
     }
-    
-    // stop playing reversed audio
-    stopReversePlayback() {
+
+    tickMonitor() {
+        if (!this.active || !this.audio || !this.progressBar) return;
+        if (this.audio._smoothSkipActive) {
+            if (this.isReversePlaying) this.stopReversePlayback({ syncAudioTime: false });
+            return;
+        }
+        if (this.audio.paused) {
+            if (this.isReversePlaying) this.stopReversePlayback({ syncAudioTime: true });
+            return;
+        }
+
+        const region = getRuntimeEffectRegion(this.progressBar, 'reverse');
+        if (!region || !(region.end > region.start)) {
+            if (this.isReversePlaying) this.stopReversePlayback({ syncAudioTime: true });
+            return;
+        }
+
+        if (!this.isReversePlaying) {
+            if (!this.audioBuffer) return;
+            const currentTime = this.audio.currentTime;
+            if (currentTime >= region.start && currentTime <= region.end) {
+                this.startReversePlayback({ position: currentTime, isExplicitSeek: false });
+            }
+            return;
+        }
+
+        const now = this.audioContext.currentTime;
+        const elapsed = Math.max(0, now - this.lastUpdateTime);
+        this.lastUpdateTime = now;
+
+        const targetRate = this.getReverseSpeedFactor();
+        const activeRate = this.bufferSourceNode?.playbackRate?.value || targetRate;
+        if (this.bufferSourceNode && Math.abs(activeRate - targetRate) > 0.001) {
+            this.bufferSourceNode.playbackRate.value = targetRate;
+        }
+
+        if (this.reversedBufferDuration > 0) {
+            this.bufferOffset = (this.bufferOffset + elapsed * activeRate) % this.reversedBufferDuration;
+        }
+
+        const currentMediaTime = this.computeMediaTime();
+
+        // If the user resized or moved the region while reverse is playing,
+        // rebuild the reversed buffer seamlessly around the current playhead.
+        if (
+            Math.abs(region.start - this.activeRegionStart) > 0.01 ||
+            Math.abs(region.end - this.activeRegionEnd) > 0.01
+        ) {
+            const clampedNextPos = Math.max(region.start, Math.min(region.end, currentMediaTime));
+            this.stopReversePlayback({ syncAudioTime: false });
+            this.startReversePlayback({ position: clampedNextPos, isExplicitSeek: true });
+            return;
+        }
+
+        this.progressBar._reversePlaybackTime = currentMediaTime;
+        this.progressBar.value = currentMediaTime;
+        this.progressBar._onReverseTick?.(currentMediaTime);
+    }
+
+    startReversePlayback({ position = null, isExplicitSeek = false } = {}) {
+        if (!this.active || !this.audioBuffer || this.isReversePlaying || !this.audio || this.audio.paused) return;
+
+        const region = getRuntimeEffectRegion(this.progressBar, 'reverse');
+        if (!region || !(region.end > region.start)) return;
+
+        const reversedBuffer = this.getOrCreateReversedBuffer(region.start, region.end);
+        if (!reversedBuffer || !(reversedBuffer.duration > 0)) return;
+
+        const regionDuration = region.end - region.start;
+        const rawPosition = Number.isFinite(position) ? position : this.audio.currentTime;
+        const clampedPosition = Math.max(region.start, Math.min(region.end, rawPosition));
+        const relativePosition = (clampedPosition - region.start) / regionDuration;
+
+        // Entering naturally from the start edge of the region starts cleanly
+        // at region.end (playing the full region backwards) instead of playing
+        // a tiny ~20ms sliver at the very end of the reversed buffer.
+        let startOffset = 0;
+        if ((isExplicitSeek || relativePosition >= 0.08) && (clampedPosition - region.start) >= 0.02) {
+            const reversedRatio = (region.end - clampedPosition) / regionDuration;
+            startOffset = Math.max(0, Math.min(reversedBuffer.duration - 0.005, reversedRatio * reversedBuffer.duration));
+        }
+
+        // Prevent the silent background <audio> element from firing 'ended'
+        // while the reversed region loops near the end of the track.
+        this.audio.loop = true;
+
+        // Route the reversed AudioBufferSourceNode through the track's own
+        // sourceGainNode (which feeds dryGainNode + wetGainNode), so track
+        // volume, fades, and every active effect (reverb, echo, filters,
+        // tremolo, nightcore, hell) apply live without mirroring or touching
+        // HTMLMediaElement.muted.
+        const sourceGainNode = this.sourceGainNode || getAudioContext(this.audio).sourceGainNode || null;
+        this.sourceGainNode = sourceGainNode;
+        const now = this.audioContext.currentTime;
+        let targetGain = 1.0;
+
+        try {
+            this.reverseGainNode.disconnect();
+        } catch {
+            // not connected yet
+        }
+
+        if (sourceGainNode) {
+            setForwardSourceMuted(this.audio, true);
+            this.reverseGainNode.connect(sourceGainNode);
+            this.usingSourceGainRouting = true;
+            targetGain = 1.0;
+        } else {
+            this.audio.muted = true;
+            if (this.dryGainNode && this.wetGainNode) {
+                this.reverseGainNode.connect(this.dryGainNode);
+                this.reverseGainNode.connect(this.wetGainNode);
+            } else if (this.mainGainNode) {
+                this.reverseGainNode.connect(this.mainGainNode);
+            }
+            this.usingSourceGainRouting = false;
+            targetGain = getTrackVolume(this.audio);
+        }
+
+        const bufferSource = this.audioContext.createBufferSource();
+        bufferSource.buffer = reversedBuffer;
+        bufferSource.loop = true;
+        bufferSource.loopStart = 0;
+        bufferSource.loopEnd = reversedBuffer.duration;
+        bufferSource.playbackRate.value = this.getReverseSpeedFactor();
+        bufferSource.connect(this.reverseGainNode);
+
+        const gainParam = this.reverseGainNode.gain;
+        if (
+            typeof gainParam.cancelScheduledValues === 'function' &&
+            typeof gainParam.setValueAtTime === 'function' &&
+            typeof gainParam.linearRampToValueAtTime === 'function'
+        ) {
+            gainParam.cancelScheduledValues(now);
+            gainParam.setValueAtTime(0, now);
+            gainParam.linearRampToValueAtTime(targetGain, now + REVERSE_START_RAMP_SECONDS);
+        } else {
+            gainParam.value = targetGain;
+        }
+
+        bufferSource.start(0, startOffset);
+
+        this.bufferSourceNode = bufferSource;
+        this.isReversePlaying = true;
+        this.activeRegionStart = region.start;
+        this.activeRegionEnd = region.end;
+        this.reversedBufferDuration = reversedBuffer.duration;
+        this.bufferOffset = startOffset;
+        this.lastUpdateTime = now;
+
+        const currentMediaTime = this.computeMediaTime();
+        this.progressBar._reversePlaybackTime = currentMediaTime;
+        this.progressBar.value = currentMediaTime;
+        this.progressBar._onReverseTick?.(currentMediaTime);
+    }
+
+    stopReversePlayback({ syncAudioTime = false } = {}) {
         if (!this.isReversePlaying) return;
 
-        if (this.animationFrameId) {
-            cancelAnimationFrame(this.animationFrameId);
-            this.animationFrameId = null;
-        }
-        
-        // stop and disconnect the buffer source node
+        const finalMediaTime = this.computeMediaTime();
+
         if (this.bufferSourceNode) {
-            this.bufferSourceNode.onended = null; // remove event handler
-            this.bufferSourceNode.stop();
-            this.bufferSourceNode.disconnect();
+            this.bufferSourceNode.onended = null;
+            try {
+                this.bufferSourceNode.stop();
+            } catch {
+                // already stopped
+            }
+            try {
+                this.bufferSourceNode.disconnect();
+            } catch {
+                // already disconnected
+            }
             this.bufferSourceNode = null;
         }
 
-        this.reverseGainNode.disconnect();
-        this.mirrorNodes.forEach(node => {
-            if (typeof node.stop === 'function') {
-                try { node.stop(); } catch (e) { /* already stopped */ }
+        if (this.reverseGainNode) {
+            try {
+                this.reverseGainNode.disconnect();
+            } catch {
+                // already disconnected
             }
-            node.disconnect();
-        });
-        this.mirrorNodes = [];
-        
+            if (this.reverseGainNode.gain) {
+                this.reverseGainNode.gain.value = 0;
+            }
+        }
+
+        if (this.audio) {
+            this.audio.loop = this.previousNativeLoop;
+            if (this.usingSourceGainRouting) {
+                setForwardSourceMuted(this.audio, false);
+            } else {
+                this.audio.muted = false;
+            }
+        }
+
         this.isReversePlaying = false;
-        this.currentPlaybackTime = null;
+        this.activeRegionStart = null;
+        this.activeRegionEnd = null;
+        this.reversedBufferDuration = 0;
+        this.bufferOffset = 0;
+        this.usingSourceGainRouting = false;
+
+        if (this.progressBar) {
+            this.progressBar._reversePlaybackTime = null;
+        }
+
+        if (syncAudioTime && this.audio && Number.isFinite(finalMediaTime)) {
+            this.isInternalSyncSeek = true;
+            try {
+                this.audio.currentTime = finalMediaTime;
+            } finally {
+                this.isInternalSyncSeek = false;
+            }
+            if (this.progressBar) {
+                this.progressBar.value = finalMediaTime;
+                this.progressBar._onReverseTick?.(finalMediaTime);
+            }
+        }
     }
 
-    // decides the reversed buffer's playback rate from the currently active
-    // Speed effect. note: a raw AudioBufferSourceNode has no equivalent to
-    // the native preservesPitch, so changing its rate always changes pitch
-    // a bit too — there's no way to time-stretch it without a proper pitch-
-    // shifting algorithm. Speed still applies on its own though, since
-    // "no effect at all unless Pitch Shift is also on" was more confusing
-    // than a bit of incidental pitch change
-    getReverseSpeedFactor(activeKeys) {
+    getReverseSpeedFactor() {
+        const activeKeys = this.effectsRegistry ? this.effectsRegistry.getActiveEffectKeys() : [];
         const speedKey = activeKeys.find(key => key.startsWith('speed'));
-        if (!speedKey) return 1;
-        const factor = this.effectsRegistry?.effects[speedKey]?.speedFactor;
-        return Number.isFinite(factor) ? factor : 1;
+        if (speedKey) {
+            const factor = this.effectsRegistry?.effects[speedKey]?.speedFactor;
+            if (Number.isFinite(factor) && factor > 0) return factor;
+        }
+        if (activeKeys.includes('nightcore')) return 1.3;
+        if (activeKeys.includes('hell')) return 0.86;
+        const elementRate = Number(this.audio?.playbackRate);
+        return Number.isFinite(elementRate) && elementRate > 0 ? elementRate : 1;
     }
-    
-    // create a reversed copy of the audio buffer for the selected region
-    createReversedBuffer(startTime, endTime) {
-        const startSample = Math.floor(startTime * this.audioBuffer.sampleRate);
-        const endSample = Math.floor(endTime * this.audioBuffer.sampleRate);
+
+    getOrCreateReversedBuffer(startTime, endTime) {
+        if (!this.audioBuffer || !this.audioContext) return null;
+        const sampleRate = this.audioBuffer.sampleRate;
+        const maxSample = this.audioBuffer.length;
+        const startSample = Math.max(0, Math.min(maxSample - 1, Math.floor(startTime * sampleRate)));
+        const endSample = Math.max(startSample, Math.min(maxSample, Math.floor(endTime * sampleRate)));
         const regionLength = endSample - startSample;
-        
-        // create a new buffer for the reversed audio
+        if (regionLength < 2) return null;
+
+        if (
+            this.cachedReversed &&
+            this.cachedReversed.sourceBuffer === this.audioBuffer &&
+            this.cachedReversed.startSample === startSample &&
+            this.cachedReversed.endSample === endSample
+        ) {
+            return this.cachedReversed.buffer;
+        }
+
         const reversedBuffer = this.audioContext.createBuffer(
             this.audioBuffer.numberOfChannels,
             regionLength,
-            this.audioBuffer.sampleRate
+            sampleRate
         );
-        
-        // reverse each channel
+
+        const fadeSamples = Math.min(
+            Math.floor(sampleRate * REVERSE_EDGE_FADE_SECONDS),
+            Math.floor(regionLength / 4)
+        );
+
         for (let channel = 0; channel < this.audioBuffer.numberOfChannels; channel++) {
             const originalData = this.audioBuffer.getChannelData(channel);
             const reversedData = reversedBuffer.getChannelData(channel);
-            
+
             for (let i = 0; i < regionLength; i++) {
-                // copy samples in reverse order
-                reversedData[i] = originalData[endSample - 1 - i];
+                let sample = originalData[endSample - 1 - i];
+                if (fadeSamples > 0) {
+                    if (i < fadeSamples) {
+                        sample *= i / fadeSamples;
+                    } else if (i >= regionLength - fadeSamples) {
+                        sample *= (regionLength - 1 - i) / fadeSamples;
+                    }
+                }
+                reversedData[i] = sample;
             }
         }
-        
+
+        this.cachedReversed = {
+            sourceBuffer: this.audioBuffer,
+            startSample,
+            endSample,
+            buffer: reversedBuffer
+        };
         return reversedBuffer;
     }
-    
-    // override deactivate to ensure cleanup
+
+    activate(...args) {
+        super.activate(...args);
+        if (this.active) this.tickMonitor();
+    }
+
     deactivate() {
         if (this.active) {
-            this.stopReversePlayback();
-            if (this.audio) {
-                // just unmute — the effect never calls pause() on this
-                // element itself (that used to be the cause of a much worse
-                // bug), so if it's paused here, the user paused it on
-                // purpose and we must not override that
-                this.audio.muted = false;
-            }
-            if (this.cleanup) this.cleanup();
             this.active = false;
+            if (this.cleanup) {
+                this.cleanup();
+                this.cleanup = null;
+            } else {
+                this.stopReversePlayback({ syncAudioTime: true });
+            }
             console.log(`${this.name} effect deactivated`);
         }
     }
@@ -1073,7 +1108,7 @@ export class PlaybackSpeedEffect extends AudioEffect {
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
         const handleTimeUpdate = () => {
             const isInSelectedRegion = getSelectedRegions(progressBar).length > 0 &&
-                isTimeInSelectedRegions(progressBar, audio.currentTime);
+                isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
             audio.playbackRate = isInSelectedRegion ? this.speedFactor : 1.0;
         };
 
@@ -1169,7 +1204,7 @@ export class PitchShiftEffect extends AudioEffect {
         
         const handleTimeUpdate = () => {
             const isInSelectedRegion = getSelectedRegions(progressBar).length > 0 &&
-                isTimeInSelectedRegions(progressBar, audio.currentTime);
+                isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
             audio.preservesPitch = !isInSelectedRegion;
         };
     

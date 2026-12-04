@@ -1,4 +1,4 @@
-import { getSelectedRegions, isTimeInSelectedRegions } from '../selection-regions.js';
+import { getSelectedRegions, isTimeInSelectedRegions, getEffectivePlaybackTime } from '../selection-regions.js';
 
 export class AudioEffect {
     constructor(name, category) {
@@ -76,7 +76,7 @@ export class AudioEffect {
                 return;
             }
 
-            const currentTime = audio.currentTime;
+            const currentTime = getEffectivePlaybackTime(progressBar, audio);
             const isInSelectedRegion = isTimeInSelectedRegions(progressBar, currentTime);
             
             const transitionTime = 0.05;

@@ -1,5 +1,5 @@
 import { initializeAudioContext, disconnectAudioContext, getAudioContext } from '../audio-context.js';
-import { isTimeInSelectedRegions } from '../selection-regions.js';
+import { isTimeInSelectedRegions, getEffectivePlaybackTime } from '../selection-regions.js';
 import { AudioEffect } from './base-effect.js';
 
 const reverbImpulseCache = new WeakMap();
@@ -171,7 +171,7 @@ export class ReverbEffect extends AudioEffect {
         const handleTimeUpdate = () => {
             if (!this.active) return;
 
-            const inRegion = isTimeInSelectedRegions(progressBar, audio.currentTime);
+            const inRegion = isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
             const now = audioContext.currentTime;
             const transitionTime = 0.045;
 
@@ -279,7 +279,7 @@ export class EchoEffect extends AudioEffect {
         const handleTimeUpdate = () => {
             if (!this.active) return;
 
-            const inRegion = isTimeInSelectedRegions(progressBar, audio.currentTime);
+            const inRegion = isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
             const now = audioContext.currentTime;
             const transitionTime = 0.035;
             dryGainNode.gain.setTargetAtTime(inRegion ? this.options.dry : 1, now, transitionTime);

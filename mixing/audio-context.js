@@ -133,6 +133,12 @@ function rampPauseGate(pauseGateNode, targetGain) {
     }
 }
 
+function updatePauseGate(entry) {
+    if (!entry?.pauseGateNode) return;
+    const shouldMute = Boolean(entry.pausedMuted || entry.forwardMuted);
+    rampPauseGate(entry.pauseGateNode, shouldMute ? 0 : 1);
+}
+
 // Silences a Web Audio track immediately on pause/stop so WebKitGTK/GStreamer's
 // buffered MediaElementAudioSource tail does not keep playing for ~1s after
 // pause(). Do not toggle HTMLMediaElement.muted here: in WebKitGTK 2.54+,
@@ -143,7 +149,8 @@ export function muteTrackForPause(audio) {
     if (!audio) return;
     const entry = audioNodes.get(audio);
     if (entry?.pauseGateNode) {
-        rampPauseGate(entry.pauseGateNode, 0);
+        entry.pausedMuted = true;
+        updatePauseGate(entry);
     }
 }
 
@@ -151,7 +158,21 @@ export function unmuteTrackForPlay(audio) {
     if (!audio) return;
     const entry = audioNodes.get(audio);
     if (entry?.pauseGateNode) {
-        rampPauseGate(entry.pauseGateNode, 1);
+        entry.pausedMuted = false;
+        updatePauseGate(entry);
+    }
+}
+
+// Mutes only the forward MediaElementAudioSourceNode path (before
+// sourceGainNode) without touching HTMLMediaElement.muted. Used by
+// ReverseEffect so its reversed AudioBufferSourceNode can feed into
+// sourceGainNode and inherit track volume, fades, and all dry/wet effects.
+export function setForwardSourceMuted(audio, muted) {
+    if (!audio) return;
+    const entry = audioNodes.get(audio);
+    if (entry?.pauseGateNode) {
+        entry.forwardMuted = Boolean(muted);
+        updatePauseGate(entry);
     }
 }
 
@@ -229,6 +250,8 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
                 dryGainNode,
                 wetGainNode,
                 destino: options?.destino || null,
+                pausedMuted: Boolean(audio.paused),
+                forwardMuted: false,
                 handlePause,
                 handlePlay,
                 isInitialized: true
@@ -257,6 +280,8 @@ export function disconnectAudioContext(audio) {
     if (!entry || !entry.isInitialized) return;
 
     try {
+        entry.forwardMuted = false;
+        updatePauseGate(entry);
         entry.wetGainNode.gain.setValueAtTime(0, audioContext.currentTime);
         entry.dryGainNode.gain.setValueAtTime(1, audioContext.currentTime);
 
