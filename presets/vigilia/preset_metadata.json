@@ -32,8 +32,7 @@
       },
       {
         "time": 132.3845625377228,
-        "text": "salvo pelo Fergus!",
-        "color": "#523600"
+        "text": "salvo pelo Fergus"
       },
       {
         "time": 150.03583754275246,
@@ -453,7 +452,8 @@
         "time": 524.7409544764106,
         "text": "TERROR. SALA DOS SKATH",
         "color": "#ff1500"
-      }
+      },
+      652.6507604256806
     ],
     "hotkey": null,
     "hotkeyEffects": []
@@ -500,9 +500,21 @@
         "color": "#01bff4"
       },
       {
-        "time": 377.6406061829406,
+        "time": 380.0801352461183,
         "text": "música heróica árvore",
         "color": "#00fbff"
+      },
+      {
+        "time": 428.1291674012784,
+        "text": "Bran (ou Mael?)"
+      },
+      {
+        "time": 440.1782167950229,
+        "text": "Eileen"
+      },
+      {
+        "time": 464.13713676179793,
+        "text": "volta ao normal"
       }
     ],
     "hotkey": null,
