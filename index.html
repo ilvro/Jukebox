@@ -87,23 +87,22 @@
             <h1 class="main-title">JUKEBOX</h1>
             <nav class="navbar-home-playlists">
                 <div class="header-dropdown">
-                    <button id="manage-songs-btn">Manage Songs</button>
-                    <div class="dropdown-content">
-                        <div class="upload-container" id="upload-song-btn">
-                            <button>Upload Song</button>
-                        </div>  
+                    <button id="manage-songs-btn" type="button">Manage Songs</button>
+                    <div class="dropdown-content" role="menu">
+                        <div class="upload-container" id="upload-song-btn" role="menuitem">
+                            <button type="button">Upload Song</button>
+                        </div>
 
-                        <div class="upload-container" id="save-preset-btn">
+                        <div class="upload-container" id="save-preset-btn" role="menuitem">
                             <label>Save Preset</label>
                         </div>
-        
-                        <div class="upload-container" id="load-preset-btn">
+
+                        <div class="upload-container" id="load-preset-btn" role="menuitem">
                             <label>Load Preset</label>
                         </div>
 
-                        <div class="upload-container" id="load-sample-btn">
+                        <div class="upload-container" id="load-sample-btn" role="menuitem">
                             <label>Load Default Preset</label>
-                        </div>
                         </div>
                     </div>
                 </div>
@@ -281,57 +280,68 @@
             </div>
         </div>
 
-        <div id="settings-popup" class="popup">
-            <header class="popup-header">
+        <div id="settings-popup" class="popup" role="dialog" aria-modal="true" aria-labelledby="settings-popup-title">
+            <header class="popup-header settings-popup-header">
+                <h2 id="settings-popup-title" class="settings-popup-title">Settings</h2>
                 <div class="upload-end-btns">
-                    <button id="settings-cancel" class="red-button">X</button>
+                    <button id="settings-cancel" type="button" class="red-button" aria-label="Close settings">✕</button>
                 </div>
             </header>
             <div class="popup-content settings-popup-content">
-                <div class="upload-step">
-                    <label for="fade-duration-input">Fade duration (seconds):</label>
-                    <div class="input-box">
-                        <input type="number" id="fade-duration-input" min="0.5" max="15" step="0.5">
+                <div class="settings-group">
+                    <div class="upload-step settings-field-row">
+                        <div class="settings-field-info">
+                            <label for="fade-duration-input">Fade duration</label>
+                            <small class="settings-hint">Used by Fade To, Fade Out, Fade All, and scene transitions.</small>
+                        </div>
+                        <div class="settings-number-wrap">
+                            <input type="number" id="fade-duration-input" min="0.5" max="15" step="0.5">
+                            <span class="settings-unit">s</span>
+                        </div>
+                    </div>
+
+                    <div class="upload-step settings-field-row">
+                        <div class="settings-field-info">
+                            <label for="effect-removal-duration-input">Filter &amp; speed removal</label>
+                            <small class="settings-hint">Transition time when turning off filters/speed. Use 0 for instant.</small>
+                        </div>
+                        <div class="settings-number-wrap">
+                            <input type="number" id="effect-removal-duration-input" min="0" max="10" step="0.1">
+                            <span class="settings-unit">s</span>
+                        </div>
+                    </div>
+
+                    <div class="upload-step">
+                        <label class="settings-checkbox-row" for="sfx-micro-variation-checkbox">
+                            <input type="checkbox" id="sfx-micro-variation-checkbox" checked>
+                            <span>Subtle pitch &amp; volume variation on SFX</span>
+                        </label>
+                        <small class="settings-hint">Slightly varies pitch (±4%) and volume (±6%) each time an SFX track plays so repeated sound effects feel natural.</small>
                     </div>
                 </div>
 
-                <div class="upload-step">
-                    <label for="effect-removal-duration-input">Filter/Speed removal transition (seconds):</label>
-                    <div class="input-box">
-                        <input type="number" id="effect-removal-duration-input" min="0" max="10" step="0.1">
+                <div class="settings-group settings-bg-group">
+                    <div class="upload-step">
+                        <label for="background-image-input">Default background image</label>
+                        <div class="input-box settings-file-row">
+                            <input type="file" id="background-image-input" accept="image/*">
+                            <button id="reset-background-btn" type="button" class="settings-action-btn settings-action-danger">Reset</button>
+                        </div>
                     </div>
-                    <small class="settings-hint">Use 0 to remove these effects instantly.</small>
-                </div>
 
-                <div class="upload-step">
-                    <label class="settings-checkbox-row" for="sfx-micro-variation-checkbox">
-                        <input type="checkbox" id="sfx-micro-variation-checkbox" checked>
-                        <span>Subtle pitch &amp; volume variation on SFX</span>
-                    </label>
-                    <small class="settings-hint">Slightly varies pitch (±4%) and volume (±6%) each time an SFX track plays so repeated sound effects feel natural.</small>
-                </div>
-
-                <div class="upload-step">
-                    <label for="background-image-input">Default background image:</label>
-                    <div class="input-box">
-                        <input type="file" id="background-image-input" accept="image/*">
-                        <label id="or">or</label>
-                        <button id="reset-background-btn" class="red-button">Reset to default</button>
-                    </div>
-                </div>
-
-                <div class="upload-step settings-preset-bg-section" id="preset-background-section">
-                    <label class="settings-checkbox-row" for="use-preset-background-checkbox">
-                        <input type="checkbox" id="use-preset-background-checkbox" checked>
-                        <span>Use preset background when available</span>
-                    </label>
-                    <div class="settings-preset-bg-controls" id="preset-background-controls">
-                        <label for="preset-background-image-input" id="preset-background-label">Preset background:</label>
-                        <small class="settings-hint" id="preset-background-status">Load a preset to customize its background.</small>
-                        <div class="input-box settings-preset-bg-actions" id="preset-background-actions">
-                            <input type="file" id="preset-background-image-input" accept="image/*">
-                            <button type="button" id="clear-preset-background-btn" class="red-button">Remove</button>
-                            <button type="button" id="restore-preset-background-btn" class="button" hidden>Restore preset default</button>
+                    <div class="upload-step settings-preset-bg-section" id="preset-background-section">
+                        <label class="settings-checkbox-row" for="use-preset-background-checkbox">
+                            <input type="checkbox" id="use-preset-background-checkbox" checked>
+                            <span>Use preset background when available</span>
+                        </label>
+                        <div class="settings-preset-bg-controls" id="preset-background-controls">
+                            <label for="preset-background-image-input" id="preset-background-label">Preset background:</label>
+                            <small class="settings-hint" id="preset-background-status">Load a preset to customize its background.</small>
+                            <div class="input-box settings-preset-bg-actions settings-file-row" id="preset-background-actions">
+                                <input type="file" id="preset-background-image-input" accept="image/*">
+                                <button type="button" id="clear-preset-background-btn" class="settings-action-btn settings-action-danger">Remove</button>
+                                <button type="button" id="restore-preset-background-btn" class="settings-action-btn" hidden>Restore default</button>
+                            </div>
                         </div>
                     </div>
                 </div>
