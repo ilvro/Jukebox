@@ -14,7 +14,7 @@ import {
     muteTrackForPause,
     unmuteTrackForPlay
 } from './mixing/audio-context.js';
-import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
+import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration, snapRegionBoundary } from './playback-guards.mjs';
 import { getFadeDuration } from './settings.js';
 import { setAccurateTimeout, setAccurateInterval, clearAccurateTimeout, clearAccurateInterval } from './background-timer.js';
 import {
@@ -92,6 +92,7 @@ let currentGenerations = 0;
 
 const MAX_MARKER_SNAP_TOLERANCE = 2.5;
 const MARKER_HIT_RADIUS_PX = 7;
+const REGION_MARKER_SNAP_RADIUS_PX = 12;
 const REGION_HANDLE_HIT_RADIUS_PX = 8;
 const MARKER_TIME_EPSILON = 0.001;
 const DEFAULT_MARKER_COLOR = '#ffaa00';
@@ -372,12 +373,12 @@ function addSongToPlayer(songElement, audioFile, imageFile = null, options = {})
     addClickListenerToSongItem(songElement);
 }
 
-function getMarkerTolerance(duration, element) {
+function getMarkerTolerance(duration, element, radiusPx = MARKER_HIT_RADIUS_PX) {
     const width = element?.getBoundingClientRect().width || element?.clientWidth || 0;
     if (!Number.isFinite(duration) || duration <= 0 || width <= 0) {
         return MAX_MARKER_SNAP_TOLERANCE;
     }
-    return Math.min(MAX_MARKER_SNAP_TOLERANCE, (duration / width) * MARKER_HIT_RADIUS_PX);
+    return Math.min(MAX_MARKER_SNAP_TOLERANCE, (duration / width) * radiusPx);
 }
 
 function findClosestMarker(songId, time, tolerance) {
@@ -2108,6 +2109,17 @@ function createTrackUI(songId, audio, playerContainer) {
     let hoveredMarker = -1;
     let hoveredRegionHandle = null;
     const getCurrentMarkerTolerance = () => getMarkerTolerance(audio.duration, waveformCanvas);
+    const getCurrentRegionSnapTolerance = () => getMarkerTolerance(audio.duration, waveformCanvas, REGION_MARKER_SNAP_RADIUS_PX);
+    const snapRegionTime = (time, bypass = false) => snapRegionBoundary(time, {
+        markers: songMarkers[songId] || [],
+        duration: audio.duration,
+        tolerance: getCurrentRegionSnapTolerance(),
+        bypass
+    });
+    const findMarkerIndexAtTime = (time) => {
+        const markers = songMarkers[songId] || [];
+        return markers.findIndex(marker => Math.abs(marker - time) <= MARKER_TIME_EPSILON);
+    };
     const getRegionHandleAtClientX = (clientX) => {
         if (!Number.isFinite(audio.duration) || audio.duration <= 0) return null;
         const rect = waveformCanvas.getBoundingClientRect();
@@ -3276,8 +3288,8 @@ function createTrackUI(songId, audio, playerContainer) {
                     }
 
                     let movedTime = getExactTime(moveEvent, waveformCanvas);
-                    movedTime = Math.max(0, Math.min(audio.duration, movedTime));
-                    movedTime = snapToMarker(songId, movedTime, getCurrentMarkerTolerance());
+                    movedTime = snapRegionTime(movedTime, moveEvent.altKey);
+                    hoveredMarker = findMarkerIndexAtTime(movedTime);
 
                     updateSelectedRegion(
                         progressBar,
@@ -3365,7 +3377,7 @@ function createTrackUI(songId, audio, playerContainer) {
             } else {
                 // A drag on empty space adds another selection. A plain
                 // right-click on a marker still opens only the marker menu.
-                const pendingStartTime = selectedTime;
+                const pendingStartTime = snapRegionTime(selectedTime, event.altKey);
                 let pendingRegion = null;
                 
                 const onMouseMove = (moveEvent) => {
@@ -3381,8 +3393,8 @@ function createTrackUI(songId, audio, playerContainer) {
                     if (!hasMovedMouse) return;
                     
                     let movedTime = getExactTime(moveEvent, waveformCanvas);
-                    movedTime = Math.max(0, Math.min(audio.duration, movedTime));
-                    movedTime = snapToMarker(songId, movedTime, getCurrentMarkerTolerance());
+                    movedTime = snapRegionTime(movedTime, moveEvent.altKey);
+                    hoveredMarker = findMarkerIndexAtTime(movedTime);
 
                     if (!pendingRegion) {
                         isDragging = true;

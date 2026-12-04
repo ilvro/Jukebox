@@ -8,7 +8,8 @@ import {
     computeWheelZoomFactor,
     createZoomModifierTracker,
     formatTime,
-    hasValidDuration
+    hasValidDuration,
+    snapRegionBoundary
 } from '../playback-guards.mjs';
 
 test('formatTime guards NaN, Infinity, undefined, and negative values', () => {
@@ -93,4 +94,16 @@ test('createZoomModifierTracker detects Ctrl/Meta even when WheelEvent omits ctr
     tracker.onKeyDown({ key: 'Meta', metaKey: true });
     tracker.reset();
     assert.equal(tracker.isActive({ ctrlKey: false, metaKey: false }), false);
+});
+
+test('snapRegionBoundary snaps region start/end to nearby markers, track edges, and respects bypass', () => {
+    const markers = [10, 45.5, 90];
+    assert.equal(snapRegionBoundary(10.8, { markers, duration: 120, tolerance: 1.5 }), 10);
+    assert.equal(snapRegionBoundary(44.2, { markers, duration: 120, tolerance: 1.5 }), 45.5);
+    assert.equal(snapRegionBoundary(25, { markers, duration: 120, tolerance: 1.5 }), 25);
+    assert.equal(snapRegionBoundary(0.6, { markers, duration: 120, tolerance: 1.5 }), 0);
+    assert.equal(snapRegionBoundary(119.2, { markers, duration: 120, tolerance: 1.5 }), 120);
+    assert.equal(snapRegionBoundary(10.8, { markers, duration: 120, tolerance: 1.5, bypass: true }), 10.8);
+    assert.equal(snapRegionBoundary(-5, { markers, duration: 120, tolerance: 1.5 }), 0);
+    assert.equal(snapRegionBoundary(150, { markers, duration: 120, tolerance: 1.5 }), 120);
 });

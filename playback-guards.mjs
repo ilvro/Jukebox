@@ -44,6 +44,40 @@ export function clampSeekTime(targetTime, duration) {
     return targetTime;
 }
 
+export function snapRegionBoundary(time, { markers = [], duration = NaN, tolerance = 0, bypass = false } = {}) {
+    if (!Number.isFinite(time)) return 0;
+    const clamped = hasValidDuration(duration)
+        ? Math.max(0, Math.min(duration, time))
+        : Math.max(0, time);
+    if (bypass || !Number.isFinite(tolerance) || tolerance <= 0) {
+        return clamped;
+    }
+
+    let bestTarget = null;
+    let bestDistance = tolerance;
+
+    for (const marker of markers) {
+        if (!Number.isFinite(marker)) continue;
+        const distance = Math.abs(marker - clamped);
+        if (distance <= bestDistance) {
+            bestTarget = marker;
+            bestDistance = distance;
+        }
+    }
+
+    // Also snap to track start/end if closer than any marker (or no marker matched).
+    const edges = hasValidDuration(duration) ? [0, duration] : [0];
+    for (const edge of edges) {
+        const distance = Math.abs(edge - clamped);
+        if (distance < bestDistance) {
+            bestTarget = edge;
+            bestDistance = distance;
+        }
+    }
+
+    return bestTarget ?? clamped;
+}
+
 export function buildSampleAssetUrls(currentTitle, sampleFolderPath = './sample/') {
     const rawTitle = String(currentTitle || '');
     let decodedTitle = rawTitle;
