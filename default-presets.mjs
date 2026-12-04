@@ -25,6 +25,7 @@ export const DEFAULT_PRESETS = Object.freeze([
         folderName: 'A Vigília',
         trackCount: 29,
         coverTitle: 'A%20Torre%20da%20Vig%C3%ADlia',
+        backgroundFile: 'preset_background.png',
         tags: Object.freeze(['OST', 'Suspense'])
     })
 ]);
@@ -51,6 +52,11 @@ export function getPresetMetadataUrl(preset) {
 export function getPresetCoverUrl(preset) {
     if (!preset?.coverTitle) return '';
     return buildSampleAssetUrls(preset.coverTitle, getPresetFolderPath(preset)).thumbnailStaticUrl;
+}
+
+export function getPresetBackgroundUrl(preset) {
+    if (!preset?.backgroundFile) return null;
+    return `${getPresetFolderPath(preset)}${encodeURIComponent(String(preset.backgroundFile))}`;
 }
 
 export function buildPresetPublicAudioUrl(preset, currentTitle) {

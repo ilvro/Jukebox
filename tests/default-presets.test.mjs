@@ -7,6 +7,7 @@ import {
     DEFAULT_PRESETS,
     buildPresetPublicAudioUrl,
     getDefaultPresetById,
+    getPresetBackgroundUrl,
     getPresetCoverUrl,
     getPresetFolderPath,
     getPresetMetadataUrl
@@ -38,6 +39,8 @@ test('preset URL helpers preserve percent-encoded asset filenames across folders
 
     assert.equal(getPresetFolderPath(vigilia), './presets/vigilia/');
     assert.equal(getPresetMetadataUrl(vigilia), './presets/vigilia/preset_metadata.json');
+    assert.equal(getPresetBackgroundUrl(sample), null);
+    assert.equal(getPresetBackgroundUrl(vigilia), './presets/vigilia/preset_background.png');
     assert.equal(
         getPresetCoverUrl(vigilia),
         './presets/vigilia/A%2520Torre%2520da%2520Vig%25C3%25ADlia.jpg'
@@ -61,6 +64,11 @@ test('every built-in default preset has valid metadata and all audio/thumbnail a
         if (preset.coverTitle) {
             const coverFile = path.join(folderDir, `${preset.coverTitle}.jpg`);
             assert.ok(fs.existsSync(coverFile), `Missing cover ${coverFile} for ${preset.id}`);
+        }
+
+        if (preset.backgroundFile) {
+            const bgFile = path.join(folderDir, preset.backgroundFile);
+            assert.ok(fs.existsSync(bgFile), `Missing background ${bgFile} for ${preset.id}`);
         }
 
         for (const entry of metadata) {
