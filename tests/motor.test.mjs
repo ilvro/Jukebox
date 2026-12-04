@@ -316,3 +316,39 @@ test('smoothLoop persiste crossfadeDuration, roteia por dry/wet e respeita playb
         globalThis.HTMLMediaElement = prevHTMLMediaElement;
     }
 });
+
+test('smoothLoop usa AudioBufferSourceNode quando audioBuffer esta disponivel (sem silencio de standby)', async () => {
+    let registro = null;
+    const audio = audioFalso();
+    try {
+        audio.src = '';
+        audio.duration = 60;
+        audio.playbackRate = 1;
+        audio.currentTime = 18.5; // 1.5s remaining, crossfade 2.0s -> triggers immediately
+        const barra = { audio };
+        initializeSelectedRegions(barra, [{ ...REGIAO, start: 10, end: 20, effects: ['smoothLoop'] }]);
+
+        registro = new EffectsRegistry(audio, barra);
+        const smoothLoop = registro.effects.smoothLoop;
+        smoothLoop.setCrossfadeDuration(2.0);
+        // Simulate decoded AudioBuffer ready
+        const fakeBuffer = { duration: 60, sampleRate: 48000, numberOfChannels: 2 };
+        const chamadasAntes = ctx.chamadas.length;
+        registro.activateEffect('smoothLoop');
+        smoothLoop.audioBuffer = fakeBuffer;
+
+        await new Promise(r => setTimeout(r, 80));
+
+        const novasChamadas = ctx.chamadas.slice(chamadasAntes);
+        assert.ok(
+            novasChamadas.some(c => c[0] === 'buffersource.start'),
+            'expected AudioBufferSourceNode.start to be called for zero-silence crossfade'
+        );
+        const curveCall = novasChamadas.find(c => c[0] === 'gain.gain.setValueCurveAtTime');
+        assert.ok(curveCall, 'expected equal-power crossfade curve to be scheduled');
+        assert.ok(Math.abs(curveCall[3] - 1.5) < 0.05, `expected ~1.5s crossfade curve, got ${curveCall[3]}`);
+    } finally {
+        registro?.deactivateEffect('smoothLoop');
+        releaseAudioContext(audio);
+    }
+});
