@@ -1,6 +1,7 @@
 import { setupAudioEffects } from './mixing/index.js';
 import { promptExtendedLoopExport, exportExtendedLoopViaServer } from './mixing/loop-export-ui.js';
 import { findBestLoopSeam } from './mixing/loop-seam.mjs';
+import { computeSfxVariation, hasPlaybackRateEffect, isSfxTrackElement } from './mixing/sfx-variation.mjs';
 import {
     setMasterVolume,
     getMasterVolume,
@@ -16,7 +17,7 @@ import {
     unmuteTrackForPlay
 } from './mixing/audio-context.js';
 import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration, snapRegionBoundary } from './playback-guards.mjs';
-import { getFadeDuration } from './settings.js';
+import { getFadeDuration, isSfxMicroVariationEnabled } from './settings.js';
 import { setAccurateTimeout, setAccurateInterval, clearAccurateTimeout, clearAccurateInterval } from './background-timer.js';
 import {
     DEFAULT_REGION_COLOR,
@@ -327,6 +328,36 @@ function createAudioElement(audioUrl, songId, songItem) {
     return audio;
 }
 
+const sfxVariedAudios = new WeakSet();
+
+export function applySfxMicroVariation(audio, songItem, state) {
+    if (!audio || !state) return false;
+    const baseVolume = state.volume ?? 1;
+    const activeEffects = state.activeEffects || [];
+    const rateControlled = hasPlaybackRateEffect(activeEffects);
+
+    if (!isSfxMicroVariationEnabled() || !isSfxTrackElement(songItem)) {
+        if (sfxVariedAudios.has(audio)) {
+            sfxVariedAudios.delete(audio);
+            if (!rateControlled) {
+                audio.playbackRate = 1;
+                audio.preservesPitch = true;
+            }
+            setTrackVolume(audio, baseVolume);
+        }
+        return false;
+    }
+
+    const { playbackRate, preservesPitch, volume } = computeSfxVariation(baseVolume);
+    if (!rateControlled) {
+        audio.preservesPitch = preservesPitch;
+        audio.playbackRate = playbackRate;
+    }
+    setTrackVolume(audio, volume);
+    sfxVariedAudios.add(audio);
+    return true;
+}
+
 function toggleAudio(audioElement, songItem) {
     const songId = songItem.dataset.songId;
     const state = getSongState(songId);
@@ -335,8 +366,10 @@ function toggleAudio(audioElement, songItem) {
     if (audioElement.paused) {
         // restore saved time when resuming
         applyAudioSeek(audioElement, state.currentTime);
-        // restore saved volume
-        setTrackVolume(audioElement, state.volume ?? 1);
+        // restore saved volume (or apply subtle SFX micro-variation)
+        if (!applySfxMicroVariation(audioElement, songItem, state)) {
+            setTrackVolume(audioElement, state.volume ?? 1);
+        }
         songItem.classList.add('playing');
         state.status = 'playing';
         playAudioSafely(audioElement).catch(error => {
@@ -349,7 +382,11 @@ function toggleAudio(audioElement, songItem) {
         // save time and volume when pausing
         state.currentTime = audioElement.currentTime;
         renderedTracks.get(songId)?.restoreTransientVolume();
-        state.volume = getTrackVolume(audioElement);
+        if (!sfxVariedAudios.has(audioElement)) {
+            state.volume = getTrackVolume(audioElement);
+        } else {
+            setTrackVolume(audioElement, state.volume ?? 1);
+        }
         state.status = 'stopped';
         pauseAudioImmediately(audioElement);
         songItem.classList.remove('playing');
@@ -4606,7 +4643,9 @@ export function playSong(targetSongId) {
 
     targetState.status = 'playing';
     targetAudio.muted = false;
-    setTrackVolume(targetAudio, savedVolume);
+    if (!applySfxMicroVariation(targetAudio, targetItem, targetState)) {
+        setTrackVolume(targetAudio, savedVolume);
+    }
     applyAudioSeek(targetAudio, savedTime);
 
     playAudioSafely(targetAudio).then(() => {

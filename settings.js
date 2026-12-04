@@ -9,6 +9,7 @@ const STORAGE_KEY = 'jukeboxSettings';
 const DEFAULTS = {
     fadeDuration: 3.5, // seconds, used by both Fade To and Fade Out
     effectRemovalDuration: 0.5, // seconds; 0 keeps effect removal instantaneous
+    sfxMicroVariation: true, // subtle pitch/volume variation on repeated SFX playback
     backgroundImage: null, // data URL, or null = use the default CSS background
     usePresetBackground: true, // when true, a loaded preset's background takes precedence
     presetBackgroundOverrides: {} // { [presetKey]: { mode: 'custom', dataUrl, fileName } | { mode: 'none' } }
@@ -65,6 +66,10 @@ export function getFadeDuration() {
 export function getEffectRemovalDuration() {
     const duration = Number(settings.effectRemovalDuration);
     return Number.isFinite(duration) ? Math.max(0, duration) : DEFAULTS.effectRemovalDuration;
+}
+
+export function isSfxMicroVariationEnabled() {
+    return settings.sfxMicroVariation !== false;
 }
 
 function getEffectivePresetBackgroundUrl() {
@@ -229,6 +234,7 @@ const settingsPopup = document.getElementById('settings-popup');
 const settingsCancelBtn = document.getElementById('settings-cancel');
 const fadeDurationInput = document.getElementById('fade-duration-input');
 const effectRemovalDurationInput = document.getElementById('effect-removal-duration-input');
+const sfxMicroVariationCheckbox = document.getElementById('sfx-micro-variation-checkbox');
 const backgroundImageInput = document.getElementById('background-image-input');
 const resetBackgroundBtn = document.getElementById('reset-background-btn');
 const usePresetBackgroundCheckbox = document.getElementById('use-preset-background-checkbox');
@@ -306,6 +312,9 @@ function openSettingsPopup() {
     if (effectRemovalDurationInput) {
         effectRemovalDurationInput.value = getEffectRemovalDuration();
     }
+    if (sfxMicroVariationCheckbox) {
+        sfxMicroVariationCheckbox.checked = isSfxMicroVariationEnabled();
+    }
     updatePresetBackgroundUI();
     settingsPopup.style.visibility = 'visible';
     dimmer.style.visibility = 'visible';
@@ -353,6 +362,13 @@ if (effectRemovalDurationInput) {
         } else {
             effectRemovalDurationInput.value = getEffectRemovalDuration();
         }
+    });
+}
+
+if (sfxMicroVariationCheckbox) {
+    sfxMicroVariationCheckbox.addEventListener('change', () => {
+        settings.sfxMicroVariation = Boolean(sfxMicroVariationCheckbox.checked);
+        saveSettings();
     });
 }
 

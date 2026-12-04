@@ -6,7 +6,7 @@
 import { abrirRepositorioCampanha, criarBarramento, criarRef } from './vendor/mesa-core/index.js';
 import { activateSceneById, clearActiveScene, createSoundScene, listSongsForScene, estadoDaCena, getActiveSceneId, getScenesSnapshot } from './scenes.js';
 import { getAllSongStates } from './song-state.mjs';
-import { playSong, stopAllWithFade, getMixSources, ensureSongAudio } from './player.js';
+import { playSong, stopAllWithFade, getMixSources, ensureSongAudio, applySfxMicroVariation } from './player.js';
 import { getMasterVolume } from './mixing/audio-context.js';
 import { estadoDaFaixa } from './mixing/motor.js';
 import { atenderArquivo, criarIndice, criarOuvinte, criarPublicador, montarEfeito, montarMix } from './mix.mjs';
@@ -149,7 +149,12 @@ export function pedidoDeEfeito(dados) {
     // Um efeito toca inteiro, por cima da música; pedido de novo, recomeça.
     state.currentTime = 0;
     marcarTocada(refDoEfeito(efeito.slug));
-    if (!audio.paused) { audio.currentTime = 0; void efeitoDisparado(state); return { ok: true }; }
+    if (!audio.paused) {
+        applySfxMicroVariation(audio, state.element, state);
+        audio.currentTime = 0;
+        void efeitoDisparado(state);
+        return { ok: true };
+    }
     playSong(state.id);
     return { ok: true };
 }
