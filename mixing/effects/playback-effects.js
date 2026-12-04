@@ -9,7 +9,11 @@ const MAX_SMOOTH_LOOP_BUFFER_CACHE = 6;
 const smoothLoopBufferCache = new Map(); // src -> AudioBuffer
 const smoothLoopBufferInFlight = new Map(); // src -> Promise<AudioBuffer|null>
 
-function cacheSmoothLoopBuffer(src, buffer) {
+export function getCachedDecodedAudioBuffer(src) {
+    return src ? (smoothLoopBufferCache.get(src) || null) : null;
+}
+
+export function cacheDecodedAudioBuffer(src, buffer) {
     if (!src || !buffer) return;
     if (smoothLoopBufferCache.has(src)) {
         smoothLoopBufferCache.delete(src);
@@ -21,7 +25,7 @@ function cacheSmoothLoopBuffer(src, buffer) {
     }
 }
 
-async function loadSmoothLoopAudioBuffer(src) {
+export async function loadDecodedAudioBuffer(src) {
     if (!src || typeof fetch !== 'function') return null;
     if (smoothLoopBufferCache.has(src)) return smoothLoopBufferCache.get(src);
     if (smoothLoopBufferInFlight.has(src)) return smoothLoopBufferInFlight.get(src);
@@ -40,7 +44,7 @@ async function loadSmoothLoopAudioBuffer(src) {
             }
             const decoded = await decodeAudioDataSafe(arrayBuffer);
             if (decoded && decoded.duration > 0) {
-                cacheSmoothLoopBuffer(src, decoded);
+                cacheDecodedAudioBuffer(src, decoded);
                 return decoded;
             }
             return null;
@@ -66,6 +70,7 @@ export class LoopEffect extends AudioEffect {
 
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
         const handleTimeUpdate = () => {
+            if (audio._smoothSkipActive) return;
             const region = getRuntimeEffectRegion(progressBar, 'loop');
             if (this.active && region) {
                 const precision = 0.01;
@@ -151,7 +156,7 @@ export class SmoothLoopEffect extends AudioEffect {
         // or the file exceeds the size cap.
         const currentSrc = audio.src;
         if (currentSrc) {
-            loadSmoothLoopAudioBuffer(currentSrc).then(buffer => {
+            loadDecodedAudioBuffer(currentSrc).then(buffer => {
                 if (this.active && this.audio?.src === currentSrc && buffer) {
                     this.audioBuffer = buffer;
                 }
@@ -161,7 +166,7 @@ export class SmoothLoopEffect extends AudioEffect {
 
         const MONITOR_INTERVAL_MS = 25;
         const monitorLoop = () => {
-            if (!this.active) return;
+            if (!this.active || audio._smoothSkipActive) return;
 
             const region = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
             const start = region?.start;

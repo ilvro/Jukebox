@@ -1,4 +1,11 @@
 import { setupAudioEffects } from './mixing/index.js';
+import { loadDecodedAudioBuffer } from './mixing/effects/playback-effects.js';
+import {
+    performSmoothSkip,
+    clearStaleLoopRegionsForTarget,
+    selectTriggeredMarkerEvent,
+    getNextScheduledMarkerEvent
+} from './mixing/smooth-skip.js';
 import { promptExtendedLoopExport, exportExtendedLoopViaServer } from './mixing/loop-export-ui.js';
 import { findBestLoopSeam } from './mixing/loop-seam.mjs';
 import { computeSfxVariation, hasPlaybackRateEffect, isSfxTrackElement } from './mixing/sfx-variation.mjs';
@@ -953,301 +960,52 @@ const activeSmoothSkips = new WeakSet();
 // Avanço suave em andamento: elemento principal -> a segunda faixa do crossfade (o mesmo arquivo, no destino do marcador).
 const smoothSkipSecundarios = new Map();
 
-function waitForMediaState(audio, eventName, isReady, timeout = 1500) {
-    if (isReady()) return Promise.resolve(true);
-    return new Promise(resolve => {
-        let timeoutId;
-        const finish = (ready) => {
-            clearAccurateTimeout(timeoutId);
-            audio.removeEventListener(eventName, handleReady);
-            audio.removeEventListener('error', handleError);
-            resolve(ready);
-        };
-        const handleReady = () => finish(true);
-        const handleError = () => finish(false);
-        audio.addEventListener(eventName, handleReady, { once: true });
-        audio.addEventListener('error', handleError, { once: true });
-        timeoutId = setAccurateTimeout(() => finish(isReady()), timeout);
-    });
-}
-const SMOOTH_SKIP_UNSAFE_EFFECTS = new Set(['loop', 'smoothLoop', 'reverse']);
-
-function getSmoothSkipDestinationState(progressBar, targetTime) {
-    const conflicts = {
-        speed: new Set(['nightcore']),
-        nightcore: new Set(['speed', 'hell']),
-        hell: new Set(['nightcore'])
-    };
-    const legacySpeedFactors = {
-        speed075: 0.75,
-        speed090: 0.9,
-        speed110: 1.1,
-        speed125: 1.25
-    };
-    const regions = getRegionsAtTime(progressBar, targetTime)
-        .sort((left, right) => {
-            if (left.id === progressBar.activeRegionId) return -1;
-            if (right.id === progressBar.activeRegionId) return 1;
-            return (left.end - left.start) - (right.end - right.start);
-        });
-    const assignments = new Map();
-
-    regions.forEach(region => {
-        region.effects.forEach(storedKey => {
-            const key = legacySpeedFactors[storedKey] !== undefined ? 'speed' : storedKey;
-            if (SMOOTH_SKIP_UNSAFE_EFFECTS.has(key) || assignments.has(key)) return;
-            if ([...assignments.keys()].some(activeKey => conflicts[key]?.has(activeKey))) return;
-            assignments.set(key, { region, storedKey });
-        });
-    });
-
-    const settings = {};
-    assignments.forEach(({ region, storedKey }, key) => {
-        if (region.effectSettings[key] !== undefined) {
-            settings[key] = region.effectSettings[key];
-        } else if (key === 'speed' && legacySpeedFactors[storedKey] !== undefined) {
-            settings.speed = { speedFactor: legacySpeedFactors[storedKey] };
-        }
-    });
-    return { keys: [...assignments.keys()], settings };
-}
-
-async function alignAudioForSmoothHandoff(mainAudio, secondaryAudio) {
-    let predictedSeekDelay = 0;
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-        const startedAt = performance.now();
-        const duration = Number.isFinite(mainAudio.duration) ? mainAudio.duration : secondaryAudio.duration;
-        const target = Math.max(0, Math.min(
-            secondaryAudio.currentTime + predictedSeekDelay * secondaryAudio.playbackRate,
-            duration - 0.01
-        ));
-        mainAudio.currentTime = target;
-
-        const seekReady = await waitForMediaState(
-            mainAudio,
-            'seeked',
-            () => !mainAudio.seeking,
-            1200
-        );
-        if (!seekReady) return false;
-        await waitForMediaState(
-            mainAudio,
-            'canplay',
-            () => mainAudio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
-            2500
-        );
-
-        const elapsed = (performance.now() - startedAt) / 1000;
-        const drift = secondaryAudio.currentTime - mainAudio.currentTime;
-        if (Math.abs(drift) <= 0.045) return true;
-        predictedSeekDelay = Math.min(0.3, Math.max(0, elapsed + drift / secondaryAudio.playbackRate));
-    }
-
-    return Math.abs(secondaryAudio.currentTime - mainAudio.currentTime) <= 0.1;
-}
-
-
 async function smoothSkipToMarker(audio, targetTime, progressBar, audioEffects, options = {}) {
     if (activeSmoothSkips.has(audio)) return;
     if (audio.paused) {
+        clearStaleLoopRegionsForTarget(progressBar, targetTime);
         audio.currentTime = targetTime;
+        progressBar?._syncRegionAudioEffects?.(true);
         return;
     }
 
     activeSmoothSkips.add(audio);
-    const configuredDuration = Number(options.duration ?? getFadeDuration());
-    const requestedDuration = Number.isFinite(configuredDuration)
-        ? Math.max(0.04, configuredDuration)
-        : Math.max(0.04, getFadeDuration());
-    const completeAtSourceTime = Number(options.completeAtSourceTime);
-    const hasCompletionDeadline = Number.isFinite(completeAtSourceTime);
-    const crossfadeAudio = new Audio(audio.src);
-    crossfadeAudio.preload = 'auto';
-    crossfadeAudio.volume = getTrackVolume(audio);
-    crossfadeAudio.playbackRate = audio.playbackRate;
-    crossfadeAudio.preservesPitch = audio.preservesPitch;
-    if (audio.crossOrigin) crossfadeAudio.crossOrigin = audio.crossOrigin;
-
-    let tempEffects = null;
-    let audioContext = null;
-    let mainAudioGainNode = null;
-    let crossfadeGainNode = null;
-    let mainGainBeforeSkip = 1;
-    let capturedMainGain = false;
-    const mainMutedBeforeSkip = audio.muted;
-    let mutedForHandoff = false;
-
     try {
-        crossfadeAudio.load();
-        const metadataReady = await waitForMediaState(
-            crossfadeAudio,
-            'loadedmetadata',
-            () => crossfadeAudio.readyState >= 1
-        );
-        if (!metadataReady || !Number.isFinite(crossfadeAudio.duration)) {
-            throw new Error('Smooth Skip could not load the destination audio.');
-        }
-
-        const safeTarget = Math.max(0, Math.min(targetTime, crossfadeAudio.duration - 0.01));
-        const availableSeconds = (crossfadeAudio.duration - safeTarget) /
-            Math.max(0.01, crossfadeAudio.playbackRate);
-        if (availableSeconds < 0.12) {
-            audio.currentTime = safeTarget;
-            return;
-        }
-
-        crossfadeAudio.currentTime = safeTarget;
-        const seekReady = await waitForMediaState(
-            crossfadeAudio,
-            'seeked',
-            () => !crossfadeAudio.seeking,
-            3000
-        );
-        if (!seekReady) {
-            throw new Error('Smooth Skip could not prepare the destination position.');
-        }
-        const canPlayReady = await waitForMediaState(
-            crossfadeAudio,
-            'canplay',
-            () => crossfadeAudio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
-            5000
-        );
-        if (!canPlayReady) {
-            throw new Error('Smooth Skip destination did not buffer in time.');
-        }
-
-        // Process the incoming audio with the effects configured at the
-        // marker destination. Using the source region's effects here caused a
-        // second audible timbre jump when the main player completed handoff.
-        const destinationState = getSmoothSkipDestinationState(progressBar, safeTarget);
-        tempEffects = setupAudioEffects(crossfadeAudio, progressBar);
-        tempEffects.setEffectSettings(destinationState.settings);
-        tempEffects.setActiveEffectKeys(
-            destinationState.keys.filter(key => tempEffects.hasEffect(key))
-        );
-
-        const trackVolume = getTrackVolume(audio);
-        initializeAudioContext(audio, trackVolume);
-        initializeAudioContext(crossfadeAudio, trackVolume);
-        await resumeAudioContextIfSuspended();
-
-        const mainContext = getAudioContext(audio);
-        const secondaryContext = getAudioContext(crossfadeAudio);
-        audioContext = mainContext.audioContext;
-        mainAudioGainNode = mainContext.sourceGainNode || mainContext.dryGainNode;
-        crossfadeGainNode = secondaryContext.sourceGainNode || secondaryContext.dryGainNode;
-        if (!audioContext || !mainAudioGainNode || !crossfadeGainNode) {
-            throw new Error('Smooth Skip audio graph is unavailable.');
-        }
-
-        const preparationNow = audioContext.currentTime;
-        mainGainBeforeSkip = mainAudioGainNode.gain.value;
-        capturedMainGain = true;
-        crossfadeGainNode.gain.cancelScheduledValues(preparationNow);
-        crossfadeGainNode.gain.setValueAtTime(0, preparationNow);
-
-        await crossfadeAudio.play();
-        smoothSkipSecundarios.set(audio, { audio: crossfadeAudio, audioEffects: tempEffects, progressBar });
-        mixMudou('crossfade', null);
-
-        // play() may wait for decoding. Scheduling with the timestamp captured
-        // before that await put part (or all) of the curve in the past.
-        const fadeNow = audioContext.currentTime + 0.02;
-        const destinationSeconds = (crossfadeAudio.duration - crossfadeAudio.currentTime) /
-            Math.max(0.01, crossfadeAudio.playbackRate);
-        const sourceRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
-        const secondsUntilDeadline = hasCompletionDeadline
-            ? (completeAtSourceTime - audio.currentTime) / sourceRate
-            : Number.POSITIVE_INFINITY;
-
-        // Loading/seek preparation can consume part of the advance window.
-        // Shorten only the remaining curve so its audible end still lands on
-        // the source marker instead of drifting past it.
-        if (hasCompletionDeadline && secondsUntilDeadline <= 0.04) {
-            audio.currentTime = safeTarget;
-            return;
-        }
-        const duration = Math.min(
-            requestedDuration,
-            Math.max(0.04, destinationSeconds - 0.05),
-            Math.max(0.04, secondsUntilDeadline - 0.02)
-        );
-        const curveSteps = 128;
-        const fadeOutCurve = new Float32Array(curveSteps);
-        const fadeInCurve = new Float32Array(curveSteps);
-        for (let index = 0; index < curveSteps; index++) {
-            const ratio = index / (curveSteps - 1);
-            fadeOutCurve[index] = mainGainBeforeSkip * Math.cos(ratio * Math.PI / 2);
-            fadeInCurve[index] = mainGainBeforeSkip * Math.sin(ratio * Math.PI / 2);
-        }
-
-        mainAudioGainNode.gain.cancelScheduledValues(fadeNow);
-        mainAudioGainNode.gain.setValueCurveAtTime(fadeOutCurve, fadeNow, duration);
-        crossfadeGainNode.gain.setValueCurveAtTime(fadeInCurve, fadeNow, duration);
-        await new Promise(resolve => setAccurateTimeout(resolve, (duration + 0.03) * 1000));
-
-        // Keep the secondary path fully audible while the main element seeks,
-        // buffers and compensates for time spent decoding. Only cross back
-        // once both media clocks are close enough to hide the handoff.
-        audio.muted = true;
-        mutedForHandoff = true;
-        const aligned = await alignAudioForSmoothHandoff(audio, crossfadeAudio);
-        const remainingDrift = Math.abs(crossfadeAudio.currentTime - audio.currentTime);
-        const handoffDuration = aligned
-            ? Math.max(0.1, Math.min(0.18, 0.1 + remainingDrift))
-            : 0.22;
-        const handoffInCurve = new Float32Array(curveSteps);
-        const handoffOutCurve = new Float32Array(curveSteps);
-        for (let index = 0; index < curveSteps; index++) {
-            const ratio = index / (curveSteps - 1);
-            handoffInCurve[index] = mainGainBeforeSkip * Math.sin(ratio * Math.PI / 2);
-            handoffOutCurve[index] = mainGainBeforeSkip * Math.cos(ratio * Math.PI / 2);
-        }
-
-        const silenceNow = audioContext.currentTime;
-        mainAudioGainNode.gain.cancelScheduledValues(silenceNow);
-        mainAudioGainNode.gain.setValueAtTime(0, silenceNow);
-        const destinationUsesReverse = audioEffects?.getActiveEffectKeys().includes('reverse');
-        audio.muted = mainMutedBeforeSkip || destinationUsesReverse;
-        mutedForHandoff = false;
-
-        const handoffNow = audioContext.currentTime + 0.015;
-        mainAudioGainNode.gain.setValueCurveAtTime(handoffInCurve, handoffNow, handoffDuration);
-        crossfadeGainNode.gain.cancelScheduledValues(handoffNow);
-        crossfadeGainNode.gain.setValueCurveAtTime(handoffOutCurve, handoffNow, handoffDuration);
-        await new Promise(resolve => setAccurateTimeout(resolve, (handoffDuration + 0.04) * 1000));
-    } catch (error) {
-        console.error('Smooth Skip error:', error);
-        // If preparation fails, seeking is preferable to playing the wrong
-        // part of the file or leaving either audio path partially faded.
-        if (Number.isFinite(targetTime)) audio.currentTime = targetTime;
+        await performSmoothSkip(audio, targetTime, progressBar, audioEffects, {
+            duration: options.duration ?? getFadeDuration(),
+            completeAtSourceTime: options.completeAtSourceTime,
+            onDestinationSeeked: () => {
+                progressBar?._syncRegionAudioEffects?.(true);
+            },
+            setupFallbackEffects: (fallbackAudio, bar, destinationState) => {
+                const tempEffects = setupAudioEffects(fallbackAudio, bar);
+                tempEffects.setEffectSettings(destinationState.settings);
+                tempEffects.setActiveEffectKeys(
+                    destinationState.keys.filter(key => tempEffects.hasEffect(key))
+                );
+                return tempEffects;
+            },
+            onSecondaryStart: (secondary) => {
+                smoothSkipSecundarios.set(audio, secondary);
+                mixMudou('crossfade', null);
+            },
+            onSecondaryEnd: () => {
+                smoothSkipSecundarios.delete(audio);
+                mixMudou('crossfade', null);
+            }
+        });
     } finally {
-        if (capturedMainGain && audioContext && mainAudioGainNode) {
-            const now = audioContext.currentTime;
-            mainAudioGainNode.gain.cancelScheduledValues(now);
-            mainAudioGainNode.gain.setValueAtTime(mainGainBeforeSkip, now);
-        }
-        if (audioContext && crossfadeGainNode) {
-            const now = audioContext.currentTime;
-            crossfadeGainNode.gain.cancelScheduledValues(now);
-            crossfadeGainNode.gain.setValueAtTime(0, now);
-        }
-        if (mutedForHandoff) {
-            const destinationUsesReverse = audioEffects?.getActiveEffectKeys().includes('reverse');
-            audio.muted = mainMutedBeforeSkip || destinationUsesReverse;
-        }
-        crossfadeAudio.muted = true;
-        crossfadeAudio.pause();
-        tempEffects?.cleanup();
-        releaseAudioContext(crossfadeAudio);
         activeSmoothSkips.delete(audio);
         smoothSkipSecundarios.delete(audio);
-        mixMudou('crossfade', null);
     }
 }
 
 function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, audioEffects) {
+    // Pre-warm decoded AudioBuffer while the user reads the marker menu so
+    // clicking Smooth Skip starts crossfading immediately with zero decode lag.
+    if (audio?.src) {
+        void loadDecodedAudioBuffer(audio.src);
+    }
     const existingMenu = document.querySelector('.marker-context-menu');
     if (existingMenu) {
         existingMenu._destroyMarkerMenu?.();
@@ -1333,7 +1091,9 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     });
     
     cutToItem.addEventListener('click', () => {
+        clearStaleLoopRegionsForTarget(progressBar, markerTime);
         audio.currentTime = markerTime;
+        progressBar?._syncRegionAudioEffects?.(true);
         menu.style.opacity = '0';
         menu.style.transform = 'translateY(-10px)';
         menu.style.visibility = 'hidden';
@@ -2484,19 +2244,20 @@ function createTrackUI(songId, audio, playerContainer) {
         suppressMarkerScanUntil = performance.now() + 180;
     };
 
-    const getMarkerEventTriggerTime = (markerTime, markerEvent) => {
-        if (markerEvent.type !== 'smoothJump') return markerTime;
-
-        // Fade duration is measured in real seconds, while markers use media
-        // time. Account for playback speed so both clocks reach the marker together.
-        const playbackRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
-        const leadTime = Math.max(0, getFadeDuration()) * playbackRate;
-        return Math.max(MARKER_TIME_EPSILON * 2, markerTime - leadTime);
-    };
-
     const clearMarkerEventTimer = () => {
         if (markerEventTimer !== null) clearAccurateTimeout(markerEventTimer);
         markerEventTimer = null;
+    };
+
+    const prewarmSmoothJumpBuffer = () => {
+        if (!audio?.src) return;
+        const hasSmoothJump = (songMarkers[songId] || []).some(markerTime => {
+            const ev = getMarkerEvent(songId, markerTime);
+            return ev?.enabled && ev.type === 'smoothJump';
+        });
+        if (hasSmoothJump) {
+            void loadDecodedAudioBuffer(audio.src);
+        }
     };
 
     // timeupdate is deliberately throttled by browsers and can be hundreds of
@@ -2504,34 +2265,29 @@ function createTrackUI(songId, audio, playerContainer) {
     // scanMarkerEvents remains the source of truth when that timer wakes up.
     const scheduleNextMarkerEvent = () => {
         clearMarkerEventTimer();
-        if (audio.paused || markerEventRunning) return;
+        if (audio.paused || markerEventRunning || activeSmoothSkips.has(audio)) return;
 
         const currentTime = audio.currentTime;
-        const nextTrigger = (songMarkers[songId] || [])
-            .map(markerTime => {
-                const markerEvent = getMarkerEvent(songId, markerTime);
-                return {
-                    markerTime,
-                    markerEvent,
-                    triggerTime: markerEvent?.enabled
-                        ? getMarkerEventTriggerTime(markerTime, markerEvent)
-                        : Number.POSITIVE_INFINITY
-                };
-            })
-            .filter(({ markerTime, markerEvent, triggerTime }) =>
-                triggerTime > currentTime + MARKER_TIME_EPSILON &&
-                !(markerEvent?.once && firedMarkerEvents.has(markerLabelKey(markerTime)))
-            )
-            .sort((left, right) => left.triggerTime - right.triggerTime)[0];
+        const playbackRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
+        const nextTrigger = getNextScheduledMarkerEvent({
+            markers: songMarkers[songId] || [],
+            getEvent: markerTime => getMarkerEvent(songId, markerTime),
+            firedEvents: firedMarkerEvents,
+            markerKey: markerLabelKey,
+            currentTime,
+            fadeDuration: getFadeDuration(),
+            playbackRate
+        });
         if (!nextTrigger) return;
 
-        const playbackRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
-        const delay = ((nextTrigger.triggerTime - currentTime) / playbackRate) * 1000;
+        const mediaDelay = ((nextTrigger.wakeAtTime - currentTime) / playbackRate) * 1000;
+        const suppressDelay = Math.max(0, suppressMarkerScanUntil - performance.now());
+        const delay = Math.max(0, mediaDelay, suppressDelay);
         markerEventTimer = setAccurateTimeout(() => {
             markerEventTimer = null;
             scanMarkerEvents();
             scheduleNextMarkerEvent();
-        }, Math.max(0, delay));
+        }, delay);
     };
 
     const runMarkerEvent = async (markerTime, markerEvent) => {
@@ -2558,7 +2314,11 @@ function createTrackUI(songId, audio, playerContainer) {
                 stopSong(songId);
             } else if (markerEvent.type === 'jump') {
                 const target = findMarkerAtTime(songId, markerEvent.targetTime);
-                if (target !== null) audio.currentTime = target;
+                if (target !== null) {
+                    clearStaleLoopRegionsForTarget(progressBar, target);
+                    audio.currentTime = target;
+                    progressBar?._syncRegionAudioEffects?.(true);
+                }
             } else if (markerEvent.type === 'smoothJump') {
                 const target = findMarkerAtTime(songId, markerEvent.targetTime);
                 if (target !== null) {
@@ -2579,7 +2339,7 @@ function createTrackUI(songId, audio, playerContainer) {
 
     const scanMarkerEvents = () => {
         const currentTime = audio.currentTime;
-        if (markerEventRunning || audio.paused || performance.now() < suppressMarkerScanUntil) {
+        if (markerEventRunning || activeSmoothSkips.has(audio) || audio.paused || performance.now() < suppressMarkerScanUntil) {
             previousMarkerScanTime = currentTime;
             return;
         }
@@ -2588,23 +2348,17 @@ function createTrackUI(songId, audio, playerContainer) {
             return;
         }
 
-        const crossedEvent = (songMarkers[songId] || [])
-            .map(markerTime => {
-                const markerEvent = getMarkerEvent(songId, markerTime);
-                return {
-                    markerTime,
-                    markerEvent,
-                    triggerTime: markerEvent?.enabled
-                        ? getMarkerEventTriggerTime(markerTime, markerEvent)
-                        : Number.POSITIVE_INFINITY
-                };
-            })
-            .filter(({ markerEvent, triggerTime }) =>
-                triggerTime > previousMarkerScanTime + MARKER_TIME_EPSILON &&
-                triggerTime <= currentTime +
-                    (markerEvent?.type === 'smoothJump' ? 0.003 : 0.03)
-            )
-            .sort((left, right) => left.triggerTime - right.triggerTime)[0];
+        const playbackRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
+        const crossedEvent = selectTriggeredMarkerEvent({
+            markers: songMarkers[songId] || [],
+            getEvent: markerTime => getMarkerEvent(songId, markerTime),
+            firedEvents: firedMarkerEvents,
+            markerKey: markerLabelKey,
+            previousTime: previousMarkerScanTime,
+            currentTime,
+            fadeDuration: getFadeDuration(),
+            playbackRate
+        });
         previousMarkerScanTime = currentTime;
         if (!crossedEvent) return;
 
@@ -2619,6 +2373,7 @@ function createTrackUI(songId, audio, playerContainer) {
             firedMarkerEvents.clear();
             recentMarkerActions.length = 0;
         }
+        prewarmSmoothJumpBuffer();
         scheduleNextMarkerEvent();
     };
 
@@ -3274,7 +3029,7 @@ function createTrackUI(songId, audio, playerContainer) {
             if (audio.currentTime >= previousRegion.start) {
                 if (audio.currentTime <= previousRegion.end + 0.5) {
                     assignments.set(key, previousRegion);
-                } else if (!audio.seeking && !audio.paused && audio.currentTime > previousRegion.end) {
+                } else if (!audio.seeking && !audio.paused && !activeSmoothSkips.has(audio) && audio.currentTime > previousRegion.end) {
                     assignments.set(key, previousRegion);
                     audio.currentTime = previousRegion.start;
                 }
@@ -3317,6 +3072,7 @@ function createTrackUI(songId, audio, playerContainer) {
             }
         }
     };
+    progressBar._syncRegionAudioEffects = syncRegionAudioEffects;
 
     const monitorRegionEffects = () => {
         if (audio.paused) {
