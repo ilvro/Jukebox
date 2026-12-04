@@ -127,6 +127,7 @@
                         <input type="range" id="master-volume-slider" class="volume-slider" min="0" max="1" step="0.01" value="1">
                     </div>
                     <button id="hotkey-mode-button" class="button">Hotkeys: Fade</button>
+                    <button id="fade-all-button" class="button" title="Fade out all playing tracks">Fade All</button>
                     <button id="stop-all-button" class="red-button">Stop All</button>
                 </div>
             </div>
@@ -285,31 +286,44 @@
                     <button id="settings-cancel" class="red-button">X</button>
                 </div>
             </header>
-            <div class="popup-content">
-                <br><br>
+            <div class="popup-content settings-popup-content">
                 <div class="upload-step">
-                    <label>Fade duration (seconds):</label>
+                    <label for="fade-duration-input">Fade duration (seconds):</label>
                     <div class="input-box">
                         <input type="number" id="fade-duration-input" min="0.5" max="15" step="0.5">
                     </div>
                 </div>
 
-                <br>
                 <div class="upload-step">
-                    <label>Filter/Speed removal transition (seconds):</label>
+                    <label for="effect-removal-duration-input">Filter/Speed removal transition (seconds):</label>
                     <div class="input-box">
                         <input type="number" id="effect-removal-duration-input" min="0" max="10" step="0.1">
                     </div>
-                    <small>Use 0 to remove these effects instantly.</small>
+                    <small class="settings-hint">Use 0 to remove these effects instantly.</small>
                 </div>
 
-                <br>
                 <div class="upload-step">
-                    <label>Background image:</label>
+                    <label for="background-image-input">Default background image:</label>
                     <div class="input-box">
                         <input type="file" id="background-image-input" accept="image/*">
                         <label id="or">or</label>
                         <button id="reset-background-btn" class="red-button">Reset to default</button>
+                    </div>
+                </div>
+
+                <div class="upload-step settings-preset-bg-section" id="preset-background-section">
+                    <label class="settings-checkbox-row" for="use-preset-background-checkbox">
+                        <input type="checkbox" id="use-preset-background-checkbox" checked>
+                        <span>Use preset background when available</span>
+                    </label>
+                    <div class="settings-preset-bg-controls" id="preset-background-controls">
+                        <label for="preset-background-image-input" id="preset-background-label">Preset background:</label>
+                        <small class="settings-hint" id="preset-background-status">Load a preset to customize its background.</small>
+                        <div class="input-box settings-preset-bg-actions" id="preset-background-actions">
+                            <input type="file" id="preset-background-image-input" accept="image/*">
+                            <button type="button" id="clear-preset-background-btn" class="red-button">Remove</button>
+                            <button type="button" id="restore-preset-background-btn" class="button" hidden>Restore preset default</button>
+                        </div>
                     </div>
                 </div>
             </div>

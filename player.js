@@ -66,6 +66,7 @@ const mixMudou = (motivo, songId) => document.dispatchEvent(new CustomEvent('juk
 const playerContainer = document.getElementById('player-container');
 const showPlayerBtn = document.getElementById('show-player-button');
 const masterVolumeSlider = document.getElementById('master-volume-slider');
+const fadeAllBtn = document.getElementById('fade-all-button');
 const stopAllBtn = document.getElementById('stop-all-button');
 const doubleClickDelay = 300;
 let lastRightClickTime = 0;
@@ -101,6 +102,17 @@ if (masterVolumeSlider) {
     masterVolumeSlider.addEventListener('input', () => {
         setMasterVolume(parseFloat(masterVolumeSlider.value));
         mixMudou('mestre');
+    });
+}
+
+if (fadeAllBtn) {
+    // smooth global fade out using the configured fade duration
+    fadeAllBtn.addEventListener('click', () => {
+        const durationMs = Math.max(0, getFadeDuration() * 1000);
+        getVisiblePlayerSongStates().forEach(state => {
+            if (state.status === 'player-paused') state.status = 'stopped';
+        });
+        stopAllWithFade(durationMs);
     });
 }
 

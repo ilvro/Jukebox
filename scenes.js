@@ -586,12 +586,14 @@ document.addEventListener('songsUpdated', () => {
 document.addEventListener('jukeboxPanelOpened', event => {
     if (event.detail !== 'scenes') closeScenePanel();
 });
-document.getElementById('stop-all-button')?.addEventListener('click', () => {
+const clearActiveSceneOnStop = () => {
     if (activeSceneId !== null) {
         activeSceneId = null;
         announceActiveScene();
         if (scenePanel.classList.contains('active')) renderScenes();
     }
-});
+};
+document.getElementById('stop-all-button')?.addEventListener('click', clearActiveSceneOnStop);
+document.getElementById('fade-all-button')?.addEventListener('click', clearActiveSceneOnStop);
 
 renderScenes();
