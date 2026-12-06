@@ -253,6 +253,11 @@ function applyAudioSeek(audio, targetTime) {
 }
 
 function playAudioSafely(audio) {
+    // Attach the Web Audio graph before audio.play() starts streaming so every
+    // playing track uses the same pipeline from the first sample. Deferring
+    // attachment until the first Smooth Skip or Smooth Loop toggle rewires
+    // WebKitGTK/GStreamer mid-playback and causes an audible volume drop.
+    initializeAudioContext(audio);
     // Resume AudioContext without awaiting so audio.play() stays synchronous
     // inside the user gesture and never stalls in WebKitGTK.
     void resumeAudioContextIfSuspended();

@@ -365,3 +365,45 @@ test('smoothLoop usa AudioBufferSourceNode quando audioBuffer esta disponivel (s
         releaseAudioContext(audio);
     }
 });
+
+test('initializeAudioContext normaliza audio.volume para 1 antes de createMediaElementSource quando pausado', () => {
+    const audio = audioFalso();
+    audio.paused = true;
+    audio.duration = 60;
+    const barra = { audio };
+    initializeSelectedRegions(barra, [{ ...REGIAO, effects: ['smoothLoop'] }]);
+
+    setTrackVolume(audio, 0.4);
+    assert.equal(audio.volume, 0.4);
+
+    let volumeNoAnexo = null;
+    const originalCreateSource = ctx.createMediaElementSource.bind(ctx);
+    ctx.createMediaElementSource = (el) => {
+        volumeNoAnexo = el.volume;
+        return originalCreateSource(el);
+    };
+
+    try {
+        initializeAudioContext(audio);
+        assert.equal(volumeNoAnexo, 1, 'audio.volume deve estar em 1 antes de anexar MediaElementAudioSourceNode');
+        const webAudio = getAudioContext(audio);
+        assert.equal(webAudio.sourceGainNode.gain.value, 0.4);
+        assert.equal(getTrackVolume(audio), 0.4);
+
+        unmuteTrackForPlay(audio);
+        audio.paused = false;
+
+        // Subsequent Smooth Loop activation must reuse the already-attached graph
+        // without re-creating the media source or changing track gain.
+        volumeNoAnexo = null;
+        const registro = new EffectsRegistry(audio, barra, { lazyAudioContext: true });
+        registro.activateEffect('smoothLoop');
+        assert.equal(volumeNoAnexo, null, 'ativar smoothLoop nao deve reanexar MediaElementAudioSourceNode');
+        assert.equal(webAudio.sourceGainNode.gain.value, 0.4);
+        assert.equal(audio.volume, 1);
+        registro.deactivateEffect('smoothLoop');
+    } finally {
+        ctx.createMediaElementSource = originalCreateSource;
+        releaseAudioContext(audio);
+    }
+});

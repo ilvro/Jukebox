@@ -206,12 +206,24 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
         return false;
     }
 
+    const fallbackVolume = directTrackVolumes.has(audio)
+        ? directTrackVolumes.get(audio)
+        : (Number.isFinite(audio.volume) ? audio.volume : 1);
+    const resolvedVolume = Math.max(0, Math.min(1, Number.isFinite(Number(initialVolume)) ? Number(initialVolume) : fallbackVolume));
+
     try {
         ensureAudioContext();
 
         let entry = audioNodes.get(audio);
 
         if (!entry) {
+            // Set HTMLMediaElement.volume to unity before attaching when paused
+            // so WebKitGTK/GStreamer never wires MediaElementAudioSourceNode
+            // with an already-attenuated pipeline volume.
+            if (audio.paused && audio.volume !== 1) {
+                audio.volume = 1;
+            }
+
             // createMediaElementSource can only ever be called once per audio
             // element, so each song's source node is created a single time
             // and reused for the lifetime of that audio element
@@ -221,16 +233,14 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
             const dryGainNode = audioContext.createGain();
             const wetGainNode = audioContext.createGain();
 
-            const fallbackVolume = directTrackVolumes.has(audio)
-                ? directTrackVolumes.get(audio)
-                : (Number.isFinite(audio.volume) ? audio.volume : 1);
-            const safeVolume = Math.max(0, Math.min(1, Number.isFinite(Number(initialVolume)) ? Number(initialVolume) : fallbackVolume));
             directTrackVolumes.delete(audio);
             pauseGateNode.gain.value = audio.paused ? 0 : 1;
-            sourceGainNode.gain.value = safeVolume;
+            sourceGainNode.gain.value = resolvedVolume;
             // Unity element volume avoids double-attenuating through both
             // HTMLMediaElement.volume and sourceGainNode.gain.
-            audio.volume = 1;
+            if (audio.volume !== 1) {
+                audio.volume = 1;
+            }
 
             sourceNode.connect(pauseGateNode);
             pauseGateNode.connect(sourceGainNode);
@@ -268,8 +278,8 @@ export function initializeAudioContext(audio, initialVolume = undefined, options
 
         return true;
     } catch (error) {
-        const safeVolume = Math.max(0, Math.min(1, Number.isFinite(Number(initialVolume)) ? Number(initialVolume) : (Number.isFinite(audio.volume) ? audio.volume : 1)));
-        audio.volume = safeVolume;
+        directTrackVolumes.set(audio, resolvedVolume);
+        audio.volume = resolvedVolume * masterVolume;
         console.warn('Web Audio API unavailable for track, falling back to direct element volume:', error);
         return false;
     }
