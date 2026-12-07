@@ -81,8 +81,8 @@ export interface Barramento {
     }): Evento;
     /** `'*'` recebe todos os eventos válidos. Devolve a função que cancela. */
     ouvir(tipo: string, ouvinte: (evento: Evento) => void): () => void;
-    /** Registra quem atende um pedido; a resposta vai sozinha. */
-    atender(tipo: string, atendente: (dados: unknown, evento: Evento) => Resposta | Promise<Resposta>): () => void;
+    /** Registra quem atende um pedido; a resposta vai sozinha. Devolver `undefined` abstém-se: outra instância pode responder. */
+    atender(tipo: string, atendente: (dados: unknown, evento: Evento) => Resposta | undefined | Promise<Resposta | undefined>): () => void;
     /** Pede e espera. Sem resposta no prazo, o chamador oferece abrir o aplicativo. */
     pedir(tipo: string, dados: unknown, opcoes?: {
         prazoMs?: number;

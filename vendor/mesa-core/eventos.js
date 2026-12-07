@@ -39,7 +39,7 @@ const ehFichaSalva = d => ehObj(d) && ehObj(d.ficha) && typeof d.ficha.id === 's
 export const CATALOGO = {
     'mesa.resposta': { natureza: 'fato', dono: 'mesa', validar: d => ehObj(d) && typeof d.ok === 'boolean' ? null : '“ok” deve ser booleano.' },
     'mesa.sessao-iniciada': { natureza: 'fato', dono: 'mesa', validar: ref('sessao') },
-    'ficha.rolagem': { natureza: 'fato', dono: 'ficha', validar: todos(ref('ficha'), texto('titulo'), num('total'), num('modificador', true)) },
+    'ficha.rolagem': { natureza: 'fato', dono: 'ficha', validar: todos(ref('ficha'), texto('titulo'), num('total'), num('modificador', true), num('ra', true), num('rb', true)) },
     'ficha.recursos': { natureza: 'fato', dono: 'ficha', validar: todos(ref('ficha'), num('pv'), num('pvMax'), num('pd'), num('pdMax')) },
     'atlas.cena-aberta': { natureza: 'fato', dono: 'atlas', validar: ref('mapa') },
     'atlas.regiao-entrou': { natureza: 'fato', dono: 'atlas', validar: todos(ref('mapa'), ref('regiao')) },
@@ -80,6 +80,18 @@ export const CATALOGO = {
                 return '“levelId” deve ser texto ou nulo.';
             return null;
         } },
+    /** Online: um jogador pede para acender, apagar, trocar ou mirar a fonte de luz da própria peça. */
+    'atlas.luz-peca': { natureza: 'pedido', dono: 'atlas', validar: d => {
+            if (!ehObj(d) || typeof d.mapa !== 'string' || !d.mapa || typeof d.peca !== 'string' || !d.peca)
+                return '“mapa” e “peca” devem ser texto não vazio.';
+            if (d.acao !== 'alternar' && d.acao !== 'definir' && d.acao !== 'mirar')
+                return '“acao” deve ser “alternar”, “definir” ou “mirar”.';
+            if (d.preset !== undefined && d.preset !== null && typeof d.preset !== 'string')
+                return '“preset” deve ser texto ou nulo.';
+            if (d.direcao !== undefined && !Number.isFinite(d.direcao))
+                return '“direcao” deve ser número.';
+            return null;
+        } },
     /** Online: pede à sala as fichas conhecidas. */
     'sala.fichas': { natureza: 'pedido', dono: 'mesa', validar: d => d === undefined || d === null || ehObj(d) ? null : '“dados” deve ser objeto.' },
     /** Online: grava uma ficha na sala. Com `rev` velho, a sala grava e marca conflito. */
@@ -102,6 +114,12 @@ export const CATALOGO = {
                 return '“levelId” deve ser texto ou nulo.';
             return null;
         } },
+    /** Online / Sessão: alterna entre jogadores livres e controle do mestre na activity. */
+    'mesa.controle-jogadores': {
+        natureza: 'fato',
+        dono: 'mesa',
+        validar: d => ehObj(d) && (d.modo === 'livres' || d.modo === 'mestre') ? null : '“modo” deve ser “livres” ou “mestre”.',
+    },
 };
 const ehAutor = (v) => ehObj(v) && typeof v.discordId === 'string' && typeof v.nome === 'string' && (v.papel === 'mestre' || v.papel === 'jogador') && Array.isArray(v.fichas) && v.fichas.every(f => typeof f === 'string');
 /** Confere um envelope recebido. Nunca lança: o canal é compartilhado e qualquer aba pode mandar lixo. */
@@ -197,7 +215,8 @@ export function criarBarramento(opcoes) {
         const atendente = CATALOGO[evento.tipo]?.natureza === 'pedido' && (evento.app !== opcoes.app || evento.autor !== undefined) ? atendentes.get(evento.tipo) : undefined;
         if (!atendente)
             return;
-        Promise.resolve().then(() => atendente(evento.dados, evento)).then(resposta => barramento.emitir('mesa.resposta', resposta, { respondeA: evento.id }), erro => barramento.emitir('mesa.resposta', { ok: false, motivo: String(erro) }, { respondeA: evento.id }));
+        Promise.resolve().then(() => atendente(evento.dados, evento)).then(resposta => { if (resposta !== undefined)
+            barramento.emitir('mesa.resposta', resposta, { respondeA: evento.id }); }, erro => barramento.emitir('mesa.resposta', { ok: false, motivo: String(erro) }, { respondeA: evento.id }));
     }
     canal.onmessage = ({ data }) => {
         const v = validarEvento(data);
