@@ -16,12 +16,12 @@ Select a region in the song player by dragging the right mouse button over the p
 
 Youtube doesn't allow public hosting for services like this, so it's necessary to locally run the code. To use this feature, you must:
 1. Clone this repository with <a href='https://git-scm.com/downloads'> git<a/> and manually host the website on your machine (do not use an external server, VPN or proxy)
-2. Install the following <a href='https://nodejs.org/en/download'> node<a/> modules:
+2. Install the dependencies with <a href='https://nodejs.org/en/download'> node<a/> (20 or newer), from this folder:
 ```bash
-npm install cors yt-dlp-exec express
+npm install
 ```
 
-Clone the <a href='https://github.com/ilvro/jukebox-backend'> backend<a/>, navigate to the directory and run the code on the terminal with `node server.js`
+Start the server with `npm start` (the same as `node server.js`). Run the tests with `npm test`.
 
 The terminal should show `Server is running on port 3000`. 
 
