@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Subtle pitch and volume micro-variation for repetitive SFX tracks so
  * repeated one-shots (footsteps, hits, thunder, etc.) feel organic instead of
@@ -9,12 +10,16 @@ export const SFX_VOLUME_VARIATION = 0.06; // +/- 6%
 
 const PLAYBACK_RATE_EFFECTS = new Set(['speed', 'nightcore', 'hell']);
 
+/** @param {any} element */
+/** @param {any} element */
 export function isSfxTrackElement(element) {
     const raw = element?.dataset?.genres;
     if (typeof raw !== 'string' || !raw.trim()) return false;
     return raw.split(',').some(genre => genre.trim().toLowerCase() === 'sfx');
 }
 
+/** @param {string[]} [activeEffects] */
+/** @param {string[]} [activeEffects] */
 export function hasPlaybackRateEffect(activeEffects = []) {
     if (!Array.isArray(activeEffects)) return false;
     return activeEffects.some(key => PLAYBACK_RATE_EFFECTS.has(key) || String(key).startsWith('speed'));

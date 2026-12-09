@@ -1,7 +1,10 @@
+// @ts-check
 // Estado puro da ligação com a casca da Mesa: o subtítulo do espaço Som e as ações da barra. Sem DOM, para ser testável.
 
 export const ACOES_DA_CASCA = ['gerenciar', 'player', 'cenas', 'atalhos', 'ajustes'];
 
+/** @param {number} n @param {string} um @param {string} varios */
+/** @param {number} n @param {string} um @param {string} varios */
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 /** `Cena “Nome” · 2 tocando`, `12 faixas · 2 tocando` ou `12 faixas`. */
@@ -25,6 +28,8 @@ export function montarAcoes({ playerAberto = false, noPlayer = 0, tocando = 0, c
 /**
  * Despacha um clique da barra para os comandos do Jukebox. `comandos` é `{ player, cenas, atalhos, ajustes, gerenciar }`
  * (funções). Devolve se a ação era conhecida.
+ * @param {string} id
+ * @param {Record<string, (() => void) | undefined> | null | undefined} comandos
  */
 export function atenderAcao(id, comandos) {
     if (!ACOES_DA_CASCA.includes(id) || typeof comandos?.[id] !== 'function') return false;
@@ -32,7 +37,11 @@ export function atenderAcao(id, comandos) {
     return true;
 }
 
-/** `aoNavegar`: cena abre o painel de Cenas (se fechado) e toca; efeito toca. `pedidos` traz `pedidoDeCena`, `pedidoDeEfeito`, `abrirCenas`, `cenasAbertas`. */
+/**
+ * `aoNavegar`: cena abre o painel de Cenas (se fechado) e toca; efeito toca. `pedidos` traz `pedidoDeCena`, `pedidoDeEfeito`, `abrirCenas`, `cenasAbertas`.
+ * @param {{ app?: string, tipo?: string } | null | undefined} ref
+ * @param {any} pedidos
+ */
 export function atenderNavegacao(ref, pedidos) {
     if (ref?.app !== 'jukebox') return null;
     if (ref.tipo === 'cena-sonora') {

@@ -1,3 +1,4 @@
+// @ts-check
 // A ligação do Jukebox com a mesa (contrato v1, ver Atlas/docs/PLATAFORMA.md): publica as cenas e os efeitos na campanha ativa,
 // toca uma cena ou um efeito quando outro aplicativo pede, e avisa o que está tocando. Sem BroadcastChannel ou IndexedDB, nada muda.
 // Quem entra numa campanha: a cena (ou o efeito) criada com ela ativa, e a que toca com ela ativa. As que já estão lá seguem com o
@@ -15,59 +16,71 @@ const CHAVE_CAMPANHA_ATIVA = 'mesa:campanha-ativa';
 /** Refs (`app/tipo/id`) de todas as cenas e efeitos que este Jukebox já viu. Fora daqui é novo: entra na campanha ativa. */
 const CHAVE_CONHECIDAS = 'mesa:jukebox-conhecidas';
 /** Marca de que a limpeza única da publicação em massa já rodou nesta campanha. */
+/** @param {string} campanhaId */
 const chaveDaLimpeza = campanhaId => `mesa:jukebox-limpeza-v1:${campanhaId}`;
+/** @param {{ app: string, tipo: string, id: string }} r */
 const chaveDaRef = r => `${r.app}/${r.tipo}/${r.id}`;
 /** Tocadas com a campanha ativa nesta sessão do Jukebox, à espera da próxima sincronização. */
 const tocadas = new Set();
 
+/** @param {string} chave @returns {Set<string> | null} */
 function lerConjunto(chave) {
     try { const v = localStorage.getItem(chave); if (v == null) return null; const lista = JSON.parse(v); return Array.isArray(lista) ? new Set(lista.map(String)) : null; } catch { return null; }
 }
+/** @param {string} chave @param {Set<string>} conjunto */
 function gravarConjunto(chave, conjunto) {
     try { localStorage.setItem(chave, JSON.stringify([...conjunto])); } catch { /* ignora */ }
 }
 
 /** Tira da campanha as entidades que o Jukebox publicou e que nada usa: sem ligação e fora dos roteiros. */
+/** @param {string} campanhaId */
 async function limparNaoUsadas(campanhaId) {
     const usadas = new Set();
     for (const l of await repositorio.listarLigacoes(campanhaId)) { usadas.add(chaveDaRef(l.de)); usadas.add(chaveDaRef(l.para)); }
     for (const s of await repositorio.listarSessoes(campanhaId)) for (const r of s.roteiro ?? []) usadas.add(chaveDaRef(r));
     for (const e of await repositorio.listarEntidades(campanhaId)) {
         if (e.criadaPor !== 'jukebox') continue;
-        if (usadas.has(`mesa/entidade/${e.id}`) || e.refs.some(r => usadas.has(chaveDaRef(r)))) continue;
+        if (usadas.has(`mesa/entidade/${e.id}`) || e.refs.some((/** @type {any} */ r) => usadas.has(chaveDaRef(r)))) continue;
         await repositorio.removerEntidade(e.id);
     }
 }
 
+/** @type {any} Repositório e barramento do `mesa-core` (vêm de `abrirRepositorioCampanha` e `criarBarramento`). */
 let repositorio = null;
+/** @type {any} */
 let barramento = null;
 let sincronizando = false;
 let sincronizarDeNovo = false;
-let temporizador = null;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let temporizador;
 
 const campanhaAtiva = () => {
     try { return localStorage.getItem(CHAVE_CAMPANHA_ATIVA) || null; } catch { return null; }
 };
 
 /** `Água / Gotas!` → `agua-gotas`: o id estável de um efeito (os ids das faixas mudam a cada carga do preset; os títulos não). */
+/** @param {unknown} titulo */
 export function slugDoTitulo(titulo) {
     let texto = String(titulo ?? '');
     try { texto = decodeURIComponent(texto); } catch { /* título com % solto */ }
     return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 }
 
+/** @param {any} state */
 const tituloDaFaixa = state => state.element?.querySelector('.title-input')?.value?.trim() || state.element?.dataset?.presetTitle || '';
 
 /** As faixas carregadas com o gênero `sfx`: os efeitos avulsos do Jukebox. */
 export function efeitosDisponiveis() {
     const vistos = new Set();
     return getAllSongStates()
-        .filter(state => (state.element?.dataset?.genres ?? '').split(',').map(g => g.trim()).includes('sfx'))
+        .filter(state => (state.element?.dataset?.genres ?? '').split(',').map((/** @type {string} */ g) => g.trim()).includes('sfx'))
         .map(state => ({ state, titulo: tituloDaFaixa(state), slug: slugDoTitulo(tituloDaFaixa(state)) }))
         .filter(e => e.slug && !vistos.has(e.slug) && vistos.add(e.slug));
 }
 
+/** @param {string} id */
 const refDaCena = id => criarRef('jukebox', 'cena-sonora', id);
+/** @param {string} slug */
 const refDoEfeito = slug => criarRef('jukebox', 'efeito', slug);
 
 /** Cria (ou atualiza o nome de) uma entidade por cena e por efeito, na campanha ativa. Só mexe nas que o Jukebox criou. */
@@ -118,6 +131,7 @@ function agendar() {
     temporizador = setTimeout(() => { void sincronizar(); }, 400);
 }
 
+/** @param {any} dados @returns {{ ok: boolean, motivo?: string }} */
 export function pedidoDeCena(dados) {
     const ref = dados?.ref;
     if (ref?.app !== 'jukebox' || ref.tipo !== 'cena-sonora') return { ok: false, motivo: 'O Jukebox só toca cenas sonoras suas.' };
@@ -125,6 +139,7 @@ export function pedidoDeCena(dados) {
     return resultado.ok ? { ok: true } : { ok: false, motivo: resultado.motivo };
 }
 
+/** @param {any} dados */
 export function pedidoDeProntidao(dados) {
     const ref = dados?.ref;
     if (ref?.app !== 'jukebox' || ref.tipo !== 'cena-sonora') return { ok: false, motivo: 'O Jukebox só avalia cenas sonoras suas.' };
@@ -138,6 +153,7 @@ export function pedidoDeProntidao(dados) {
     };
 }
 
+/** @param {any} dados */
 export function pedidoDeEfeito(dados) {
     const ref = dados?.ref;
     if (ref?.app !== 'jukebox' || ref.tipo !== 'efeito') return { ok: false, motivo: 'O Jukebox só toca efeitos seus.' };
@@ -159,6 +175,7 @@ export function pedidoDeEfeito(dados) {
     return { ok: true };
 }
 
+/** @param {any} dados */
 export async function pedidoDeParar(dados) {
     const ms = typeof dados?.ms === 'number' && Number.isFinite(dados.ms) && dados.ms >= 0 ? dados.ms : 1000;
     clearActiveScene();
@@ -167,7 +184,7 @@ export async function pedidoDeParar(dados) {
 }
 
 /** Tocar com uma campanha ativa é usar: a cena (ou o efeito) entra nela. */
-function marcarTocada(ref) {
+function marcarTocada(/** @type {any} */ ref) {
     if (!ref || !campanhaAtiva()) return;
     tocadas.add(chaveDaRef(ref));
     agendar();
@@ -185,7 +202,7 @@ const indice = criarIndice();
 const INTERVALO_DO_VIGIA_MS = 100;
 
 /** Uma fonte de `mix.mjs` a partir do que o player expõe (`getMixSources`). */
-function fonteDoPlayer(f) {
+function fonteDoPlayer(/** @type {any} */ f) {
     const el = f.state.element;
     const src = f.audio.src;
     const blob = f.state.audioSource instanceof Blob ? f.state.audioSource : null;
@@ -213,7 +230,7 @@ function montarMixAtual() {
     });
 }
 
-function publicarMix(mix) {
+function publicarMix(/** @type {any} */ mix) {
     if (!barramento) return;
     barramento.campanhaId = campanhaAtiva() ?? barramento.campanhaId;
     barramento.emitir('jukebox.mix', mix);
@@ -226,30 +243,33 @@ const publicador = criarPublicador({
 });
 
 /** Só trabalha enquanto a ponte do mestre pede (`jukebox.ouvir`, repetido a cada 10 s; vale 30 s): desligado, não monta nem publica nada. */
+/** @type {ReturnType<typeof setInterval> | null} */
 let vigia = null;
 const ouvinte = criarOuvinte({
     aoLigar() {
-        clearInterval(vigia);
+        clearInterval(vigia ?? undefined);
         // Rede de segurança: o que nenhum gancho avisa (ajuste de efeito, salto de loop, crossfade do loop suave) aparece na comparação.
         vigia = setInterval(() => publicador.vigiar(), INTERVALO_DO_VIGIA_MS);
         publicador.emitirAgora(undefined, true); // quem acabou de ligar recebe o que toca já (mesmo vazio, para apagar um mix velho da sala)
     },
     aoDesligar() {
-        clearInterval(vigia); vigia = null;
+        clearInterval(vigia ?? undefined); vigia = null;
         publicador.parar();
     },
 });
 const pedirMix = () => { if (ouvinte.ligado()) publicador.solicitar(); };
 
+/** @param {any} dados */
 export function pedidoDeOuvir(dados) {
     ouvinte.ouvir(dados?.ligado === true);
     return { ok: true };
 }
 
-const ehSfx = state => (state.element?.dataset?.genres ?? '').split(',').map(g => g.trim()).includes('sfx');
+/** @param {any} state */
+const ehSfx = state => (state.element?.dataset?.genres ?? '').split(',').map((/** @type {string} */ g) => g.trim()).includes('sfx');
 
 /** Um efeito `sfx` foi disparado: avisa uma vez, com o estado do instante. */
-async function efeitoDisparado(state) {
+async function efeitoDisparado(/** @type {any} */ state) {
     if (!barramento || !state?.audio || !ouvinte.ligado()) return;
     try {
         const fonte = getMixSources().find(f => f.state === state && !f.crossfade);
@@ -262,7 +282,7 @@ async function efeitoDisparado(state) {
     } catch (erro) { console.warn('Jukebox: não consegui avisar o efeito tocado', erro); }
 }
 
-function aoMudarOMix(evento) {
+function aoMudarOMix(/** @type {any} */ evento) {
     if (!ouvinte.ligado()) return;
     publicador.solicitar();
     if (evento?.detail?.motivo === 'play') {
@@ -271,6 +291,7 @@ function aoMudarOMix(evento) {
     }
 }
 
+/** @param {number} ms */
 const esperar = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** O contexto das ferramentas da ponte (ponte.js): reaproveita os pedidos do barramento. `bloqueado`: o navegador não deixou tocar (sem gesto do mestre). */
@@ -279,7 +300,8 @@ export function contextoDaPonte() {
         cenas: () => getScenesSnapshot().map(c => ({ id: c.id, nome: c.name })),
         cenaAtiva: () => getActiveSceneId(),
         efeitos: () => efeitosDisponiveis().map(e => ({ slug: e.slug, titulo: e.titulo, carregado: !!e.state.audio })),
-        async tocarCena(id) {
+        async tocarCena(/** @type {string} */ id) {
+            /** @type {{ ok: boolean, motivo?: string, aviso?: string, bloqueado?: boolean }} */
             let r = pedidoDeCena({ ref: refDaCena(id) });
             // Cena com parte das faixas faltando: ela toca mesmo assim (as que existem), então é sucesso com aviso.
             if (!r.ok && getActiveSceneId() === id) r = { ok: true, aviso: r.motivo };
@@ -289,7 +311,7 @@ export function contextoDaPonte() {
             const tocando = getAllSongStates().some(s => s.audio && !s.audio.paused);
             return tocando ? r : { ok: true, bloqueado: true };
         },
-        async tocarEfeito(slug) {
+        async tocarEfeito(/** @type {string} */ slug) {
             const r = pedidoDeEfeito({ ref: refDoEfeito(slug) });
             if (!r.ok) return r;
             await esperar(400);
@@ -297,15 +319,15 @@ export function contextoDaPonte() {
             // Um efeito curto pode já ter acabado; só conta como bloqueado se nunca avançou.
             return !audio || !audio.paused || audio.ended || audio.currentTime > 0 ? r : { ok: true, bloqueado: true };
         },
-        parar: ms => pedidoDeParar({ ms }),
+        parar: (/** @type {number} */ ms) => pedidoDeParar({ ms }),
         musicas: () => listSongsForScene(),
         // `saveScenes` dispara `scenesUpdated`: é por esse evento que a Mesa fica sabendo (ver `iniciar`).
-        criarCena: dados => createSoundScene({ name: dados.nome, tracks: dados.faixas.map(f => ({ title: f.titulo, volume: f.volume })), replace: !!dados.substituir }),
-        async receberMusica(dados) {
+        criarCena: (/** @type {any} */ dados) => createSoundScene({ name: dados.nome, tracks: dados.faixas.map((/** @type {any} */ f) => ({ title: f.titulo, volume: f.volume })), replace: !!dados.substituir }),
+        async receberMusica(/** @type {any} */ dados) {
             const { receberMusicaNoPlayer } = await import('./upload-song.js');
             return receberMusicaNoPlayer(dados);
         },
-        async abrirPreset(dados) {
+        async abrirPreset(/** @type {any} */ dados) {
             const { receberAberturaDePreset } = await import('./upload-song.js');
             return receberAberturaDePreset(dados);
         },
@@ -333,13 +355,13 @@ async function iniciar() {
     barramento.atender('jukebox.efeito', pedidoDeEfeito);
     barramento.atender('jukebox.parar', pedidoDeParar);
     barramento.atender('jukebox.prontidao', pedidoDeProntidao);
-    barramento.atender('jukebox.arquivo', dados => atenderArquivo(dados, indice));
+    barramento.atender('jukebox.arquivo', (/** @type {any} */ dados) => atenderArquivo(dados, indice));
     document.addEventListener('sceneActivated', anunciarCena);
     barramento.atender('jukebox.ouvir', pedidoDeOuvir);
     document.addEventListener('sceneActivated', pedirMix);
-    document.addEventListener('jukeboxMixMudou', aoMudarOMix);
+    document.addEventListener('jukeboxMixMudou', /** @type {EventListener} */ (aoMudarOMix));
     // Uma faixa que sai do Jukebox solta o blob do índice (a blob URL já foi revogada).
-    document.addEventListener('jukeboxFaixaSaiu', evento => { if (evento.detail?.src) indice.soltar(evento.detail.src); });
+    document.addEventListener('jukeboxFaixaSaiu', (/** @type {any} */ evento) => { if (evento.detail?.src) indice.soltar(evento.detail.src); });
     document.addEventListener('songsUpdated', agendar);
     document.addEventListener('scenesUpdated', agendar);
     window.addEventListener('storage', event => { if (event.key === CHAVE_CAMPANHA_ATIVA || event.key === 'jukebox-scenes-v1') agendar(); });

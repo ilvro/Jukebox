@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Pure audio analysis helper for refining loop seam boundaries.
  * Searches near a user-chosen region end for the point whose local energy,
@@ -11,10 +12,12 @@ const STEP_SECONDS = 0.015; // 15ms search stride
 const MIN_REGION_SECONDS = 0.5;
 const ZERO_CROSS_SEARCH_SECONDS = 0.012;
 
+/** @param {number} value @param {number} min @param {number} max */
 function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
 }
 
+/** @param {ArrayLike<number>} samples @param {number} sampleRate @param {number} centerSample */
 function analyzeWindow(samples, sampleRate, centerSample) {
     const subLen = Math.max(16, Math.round(SUBFRAME_SECONDS * sampleRate));
     const totalLen = subLen * SUBFRAME_COUNT;
@@ -50,12 +53,14 @@ function analyzeWindow(samples, sampleRate, centerSample) {
     return { rms, logRms, zcr, profile };
 }
 
+/** @param {ArrayLike<number>} samples @param {number} sampleIndex */
 function getLocalSlopeSign(samples, sampleIndex) {
     const idx = clamp(sampleIndex, 1, Math.max(1, samples.length - 2));
     const diff = samples[idx + 1] - samples[idx - 1];
     return diff >= 0 ? 1 : -1;
 }
 
+/** @param {ArrayLike<number>} samples @param {number} sampleRate @param {number} targetSample @param {number} desiredSlopeSign */
 function snapToZeroCrossing(samples, sampleRate, targetSample, desiredSlopeSign) {
     const radius = Math.max(8, Math.round(ZERO_CROSS_SEARCH_SECONDS * sampleRate));
     const low = clamp(targetSample - radius, 1, samples.length - 2);

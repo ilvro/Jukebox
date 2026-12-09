@@ -5,7 +5,8 @@
   "description": "Player de cenas sonoras e efeitos da plataforma da Mesa.",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc -p jsconfig.json"
   },
   "repository": {
     "type": "git",
@@ -24,5 +25,8 @@
     "cors": "^2.8.6",
     "express": "^4.22.1",
     "yt-dlp-exec": "^1.0.2"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
   }
 }

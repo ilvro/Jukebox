@@ -1,3 +1,5 @@
+// @ts-check
+/** @param {unknown} value */
 export function normalizeSearchText(value) {
     return String(value || '')
         .normalize('NFD')
@@ -6,6 +8,7 @@ export function normalizeSearchText(value) {
         .trim();
 }
 
+/** @param {string} normalizedField @param {string} query @param {string[]} tokens */
 function scoreField(normalizedField, query, tokens) {
     if (!normalizedField) return 0;
     if (normalizedField === query) return 120;
@@ -20,6 +23,11 @@ function scoreField(normalizedField, query, tokens) {
     return 0;
 }
 
+/**
+ * @param {any[]} [items]
+ * @param {unknown} [rawQuery]
+ * @param {{ limit?: number }} [opcoes]
+ */
 export function rankQuickSearchItems(items = [], rawQuery = '', { limit = 24 } = {}) {
     const query = normalizeSearchText(rawQuery);
     const tokens = query ? query.split(/\s+/).filter(Boolean) : [];
@@ -36,6 +44,7 @@ export function rankQuickSearchItems(items = [], rawQuery = '', { limit = 24 } =
             .map(entry => entry.item);
     }
 
+    /** @type {{ item: any, score: number, index: number }[]} */
     const scored = [];
     items.forEach((item, index) => {
         const title = normalizeSearchText(item.title);
@@ -53,7 +62,7 @@ export function rankQuickSearchItems(items = [], rawQuery = '', { limit = 24 } =
             const metaScore = Math.max(
                 scoreField(folder, query, tokens),
                 scoreField(subtitle, query, tokens),
-                ...tags.map(tag => scoreField(tag, query, tokens))
+                ...tags.map((/** @type {string} */ tag) => scoreField(tag, query, tokens))
             );
             score = metaScore > 0 ? Math.min(50, Math.round(metaScore * 0.5)) : 25;
         }
