@@ -1,5 +1,6 @@
 export * from './refs.js';
 export * from './eventos.js';
+export * from './casca.js';
 export * from './campanha.js';
 export * from './manifesto.js';
 export * from './tema.js';

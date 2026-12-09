@@ -1,0 +1,160 @@
+/*
+ * Estilo base da plataforma (Frente Z, ficha Z3).
+ *
+ * Componentes da casca da prancha `Mesa/public/prancha-z.html`, só com os tokens de
+ * `tokensDaPlataforma()` (`tema.ts`): quem usa este arquivo aplica os tokens no `:root`.
+ *
+ * Regras:
+ * - Todo seletor começa em `.mc-`: nada de elemento solto, para não vazar sobre o CSS dos aplicativos.
+ * - Os tamanhos de texto sem token (15 px dos comandos e campos, 16,5 px etc.) ficam literais.
+ * - As fontes (`--fonte-*`) são só nomeadas aqui; quem hospeda a página carrega os arquivos delas.
+ * - Cor de véu sobre o escuro sai do próprio `--texto` (`color-mix`), nunca de um branco literal.
+ * - O acento marca o que está vivo ou escolhido (ativo, tocando, filtro ligado, foco) e o comando de criar
+ *   (`--destaque`); as outras ações ficam na cor do texto. Itálico só em dicas e no texto de exemplo dos campos.
+ */
+
+/* ---------- Foco e rolagem ---------- */
+.mc-botao:focus-visible, .mc-botao-leve:focus-visible, .mc-campo:focus-visible, .mc-seletor:focus-visible,
+.mc-menu__item:focus-visible, .mc-dialogo__fechar:focus-visible, .mc-foco:focus-visible {
+  outline: 1px solid var(--acento-claro);
+  outline-offset: 3px;
+}
+.mc-campo:focus-visible { outline: none; }
+
+.mc-rolagem { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--texto) 12%, transparent) transparent; }
+.mc-rolagem::-webkit-scrollbar { width: 8px; height: 8px; }
+.mc-rolagem::-webkit-scrollbar-track { background: transparent; }
+.mc-rolagem::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--texto) 12%, transparent); border-radius: 4px; }
+.mc-rolagem::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--texto) 28%, transparent); }
+
+/* ---------- Rótulo de seção e tecla ---------- */
+.mc-rotulo {
+  display: flex; align-items: baseline; gap: var(--esp-3);
+  margin: 0 0 var(--esp-4); padding-bottom: 6px;
+  border-bottom: 1px solid var(--linha);
+  font-size: var(--tipo-11); letter-spacing: .18em; text-transform: uppercase; color: var(--apagado);
+}
+.mc-rotulo__nota { margin-left: auto; font-size: var(--tipo-13); letter-spacing: .02em; text-transform: none; color: var(--sutil); }
+
+.mc-tecla {
+  padding: 0 3px 1px; white-space: nowrap;
+  border-bottom: 1px solid var(--linha-forte);
+  font-size: var(--tipo-11); letter-spacing: .08em; text-transform: uppercase; color: var(--apagado);
+}
+
+/* ---------- Botão leve (só texto, sublinhado que cresce) ----------
+ * `--acento`: a ação principal do bloco, com fio sempre visível. `--destaque`: criar e filtro de ordenação, em acento. */
+.mc-botao-leve {
+  position: relative; padding: 2px 0; cursor: pointer;
+  font: inherit; font-size: 15px; color: var(--texto);
+  background: linear-gradient(var(--texto), var(--texto)) 0 100% / 0 1px no-repeat;
+  border: 0;
+  transition: background-size var(--tempo-medio) var(--curva), color var(--tempo-medio);
+}
+.mc-botao-leve:hover, .mc-botao-leve[aria-pressed="true"] { background-size: 100% 1px; }
+.mc-botao-leve[aria-pressed="true"] { color: var(--acento-claro); background-image: linear-gradient(var(--acento), var(--acento)); }
+.mc-botao-leve--acento { background-image: linear-gradient(var(--linha-forte), var(--linha-forte)); background-size: 100% 1px; }
+.mc-botao-leve--acento:hover { background-image: linear-gradient(var(--texto), var(--texto)); }
+.mc-botao-leve--destaque { color: var(--acento-claro); background-image: linear-gradient(var(--acento), var(--acento)); }
+.mc-botao-leve--perigo { color: var(--perigo); background-image: linear-gradient(var(--perigo), var(--perigo)); }
+.mc-botao-leve:disabled { cursor: default; color: var(--sutil); background-size: 0 1px; }
+
+/* ---------- Botão (contorno neutro; `--cheio` em acento, para a ação que começa algo vivo) ---------- */
+.mc-botao {
+  display: inline-flex; align-items: center; gap: var(--esp-2); padding: 7px 18px 8px; cursor: pointer;
+  font: inherit; font-size: 15px; color: var(--texto);
+  background: none; border: 1px solid var(--linha-forte); border-radius: var(--raio-p);
+  transition: background var(--tempo-medio) var(--curva), color var(--tempo-medio) var(--curva), border-color var(--tempo-medio) var(--curva);
+}
+.mc-botao:hover { background: var(--texto); border-color: var(--texto); color: var(--fundo); }
+.mc-botao--cheio { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); }
+.mc-botao--cheio:hover { background: var(--acento-claro); border-color: var(--acento-claro); color: var(--acento-texto); }
+.mc-botao--perigo { color: var(--perigo); border-color: color-mix(in srgb, var(--perigo) 60%, transparent); }
+.mc-botao--perigo:hover { background: var(--perigo); border-color: var(--perigo); color: var(--fundo); }
+.mc-botao:disabled { cursor: default; color: var(--sutil); border-color: var(--linha-forte); background: none; }
+
+/* ---------- Campos (sublinhados) ---------- */
+.mc-rotulo-campo { display: block; margin: var(--esp-3) 0 2px; font-size: var(--tipo-13); color: var(--sutil); }
+.mc-campo {
+  display: block; width: 100%; padding: 4px 2px 6px;
+  font: inherit; font-size: var(--tipo-16); color: var(--texto);
+  background: none; border: 0; border-bottom: 1px solid var(--linha-forte); border-radius: 0; outline: none;
+  transition: border-color var(--tempo-medio);
+}
+.mc-campo::placeholder { font-style: italic; color: var(--sutil); }
+.mc-campo:focus { border-color: var(--acento); }
+.mc-seletor {
+  display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 6px; cursor: pointer;
+  font: inherit; font-size: var(--tipo-16); color: var(--texto);
+  background: none; border: 0; border-bottom: 1px solid var(--linha-forte);
+}
+.mc-seletor::after { content: ""; width: 7px; height: 7px; border: solid var(--apagado); border-width: 0 1px 1px 0; transform: rotate(45deg) translateY(-3px); }
+.mc-dica { display: block; margin-top: 1px; font-size: var(--tipo-13); font-style: italic; line-height: 1.35; color: var(--sutil); }
+
+/* ---------- Abas (comandos leves em fila) ---------- */
+.mc-abas { display: flex; gap: 22px; align-items: baseline; margin-bottom: 22px; }
+.mc-abas > .mc-botao-leve { font-size: 15.5px; color: var(--apagado); }
+.mc-abas > .mc-botao-leve[aria-pressed="true"] { color: var(--texto); background-image: linear-gradient(var(--texto), var(--texto)); background-size: 100% 1px; }
+.mc-abas__fim { margin-left: auto; font-size: 13.5px; color: var(--sutil); }
+.mc-abas__fim .mc-botao-leve { font-size: 13.5px; }
+
+/* ---------- Painel de vidro (cenas, barra de ferramentas, menus flutuantes) ---------- */
+.mc-painel {
+  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 12%, transparent);
+  border-radius: var(--raio-p); box-shadow: var(--sombra);
+}
+.mc-painel__cab { padding: 14px 20px 10px; border-bottom: 1px solid var(--linha); background: color-mix(in srgb, var(--fundo) 60%, transparent); }
+.mc-painel__titulo { margin: 0; font-family: var(--fonte-titulo); font-size: 21px; font-weight: 600; letter-spacing: .08em; }
+.mc-painel__titulo::first-letter { font-size: calc(1em * var(--cap, 1.25)); }
+.mc-painel__sub { margin: 2px 0 0; font-size: 13.5px; color: var(--apagado); }
+.mc-painel--vidro { background: var(--vidro); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-color: var(--linha-forte); border-radius: var(--raio-m); }
+
+/* ---------- Menu de contexto ---------- */
+.mc-menu {
+  max-width: 270px; padding: 6px 0;
+  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 13%, transparent);
+  border-radius: var(--raio-p); box-shadow: var(--sombra);
+}
+.mc-menu__item {
+  display: flex; width: 100%; justify-content: space-between; gap: 20px; padding: 7px 16px; cursor: pointer;
+  font: inherit; font-size: 15px; text-align: left; color: var(--texto);
+  background: none; border: 0;
+  transition: background var(--tempo-rapido), color var(--tempo-rapido);
+}
+.mc-menu__item:hover { background: color-mix(in srgb, var(--texto) 6%, transparent); color: var(--texto); }
+.mc-menu__item i { font-size: var(--tipo-13); font-style: normal; color: var(--sutil); }
+.mc-menu__item--perigo { color: var(--perigo); }
+.mc-menu__item--perigo:hover { background: color-mix(in srgb, var(--perigo) 12%, transparent); color: var(--perigo); }
+.mc-menu__sep { margin: 5px 0; border: 0; border-top: 1px solid var(--linha); }
+
+/* ---------- Diálogo ---------- */
+.mc-dialogo {
+  overflow: hidden;
+  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 14%, transparent);
+  border-radius: var(--raio-p); box-shadow: 0 18px 48px rgba(0, 0, 0, .72);
+}
+.mc-dialogo__cab {
+  display: flex; justify-content: space-between; align-items: center; padding: 12px 20px 9px;
+  background: color-mix(in srgb, var(--fundo) 70%, transparent); border-bottom: 1px solid var(--linha-forte);
+}
+.mc-dialogo__titulo { margin: 0; font-family: var(--fonte-titulo); font-size: var(--tipo-20); font-weight: 600; letter-spacing: .08em; }
+.mc-dialogo__titulo::first-letter { font-size: calc(1em * var(--cap, 1.25)); }
+.mc-dialogo__fechar { padding: 0; cursor: pointer; font: inherit; font-size: 18px; color: var(--apagado); background: none; border: 0; }
+.mc-dialogo__fechar:hover { color: var(--texto); }
+.mc-dialogo__corpo { padding: var(--esp-4) 22px 20px; }
+.mc-dialogo__texto { margin: 0 0 var(--esp-4); font-size: 15px; line-height: 1.55; color: color-mix(in srgb, var(--texto) 87%, transparent); }
+.mc-dialogo__acoes { display: flex; justify-content: flex-end; align-items: center; gap: 20px; }
+
+/* ---------- Aviso ---------- */
+.mc-aviso {
+  display: flex; align-items: center; gap: var(--esp-4); margin-bottom: var(--esp-3); padding: 11px var(--esp-4);
+  font-size: 15px; color: var(--texto);
+  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 12%, transparent);
+  border-left: 2px solid var(--texto); border-radius: var(--raio-p); box-shadow: var(--sombra);
+}
+.mc-aviso--erro { border-left-color: var(--perigo); }
+.mc-aviso > .mc-botao-leve { margin-left: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-botao, .mc-botao-leve, .mc-campo, .mc-menu__item { transition-duration: 1ms; }
+}

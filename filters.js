@@ -308,7 +308,7 @@ function scheduleFilters() {
 function songMatchesActiveFilters(song, filters) {
     if (!song._filterTokens) cacheSongFilterData(song);
     for (const filter of filters) {
-        if (filter === 'Now Playing') {
+        if (filter === 'playing') {
             if (getSongState(song.dataset.songId)?.status !== 'playing') return false;
             continue;
         }
@@ -711,10 +711,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const filterList = genreMenu.querySelectorAll('.filter-option');
     filterList.forEach(filter => {
-        const filterName = filter.textContent.replace('✓ ', '');
+        const filterName = filter.dataset.filter;
+        const rotulo = filter.textContent.replace('✓ ', '');
         filter.addEventListener('click', event => {
             event.preventDefault();
-            if (filterName === 'Show All') {
+            if (filterName === 'all') {
                 activeFilters.clear();
                 filterList.forEach(option => {
                     option.classList.remove('selected');
@@ -723,11 +724,11 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (activeFilters.has(filterName)) {
                 activeFilters.delete(filterName);
                 filter.classList.remove('selected');
-                filter.textContent = filterName;
+                filter.textContent = rotulo;
             } else {
                 activeFilters.add(filterName);
                 filter.classList.add('selected');
-                filter.textContent = `✓ ${filterName}`;
+                filter.textContent = `✓ ${rotulo}`;
             }
             scheduleFilters();
         });

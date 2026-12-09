@@ -39,6 +39,33 @@ export function tokensDoTema(tema) {
         '--fundo': base.superficies.fundo, '--superficie': base.superficies.superficie, '--superficie-2': base.superficies.superficie2, '--linha': base.superficies.linha,
     };
 }
+/**
+ * Tokens da casca unificada da plataforma (prancha Z1). Valores iguais ao `:root` de `Mesa/public/prancha-z.html`.
+ * Ficam fora de `tokensDoTema`: o Atlas e a Mesa já definem `--texto`, `--apagado`, `--linha-forte`, `--vidro` e `--perigo`
+ * no CSS deles com outros valores, e aplicá-los agora mudaria o visual antes da hora.
+ */
+export const TOKENS_DA_PLATAFORMA = {
+    '--fonte-titulo': '"Cinzel",Georgia,serif',
+    '--fonte-corpo': '"PT Serif",Georgia,"Times New Roman",serif',
+    '--fonte-dados': '"Hanken Grotesk","Segoe UI",system-ui,sans-serif',
+    '--acento': '#14b3ae', '--acento-claro': '#5ccfc9', '--acento-texto': '#031413',
+    '--acento-suave': 'rgba(20,179,174,.12)', '--acento-brilho': 'rgba(20,179,174,.45)',
+    '--texto': 'rgba(255,255,255,.92)', '--apagado': 'rgba(255,255,255,.58)', '--sutil': 'rgba(255,255,255,.38)',
+    '--linha': 'rgba(255,255,255,.09)', '--linha-forte': 'rgba(255,255,255,.2)',
+    '--perigo': '#ff7b72',
+    '--vidro': 'rgba(7,9,9,.72)', '--vidro-forte': 'rgba(8,9,10,.95)',
+    '--fundo': '#080b0b',
+    '--esp-1': '4px', '--esp-2': '8px', '--esp-3': '12px', '--esp-4': '16px', '--esp-5': '24px', '--esp-6': '32px',
+    '--tipo-11': '11px', '--tipo-12': '12px', '--tipo-13': '13px', '--tipo-14': '14px', '--tipo-16': '16px', '--tipo-20': '20px', '--tipo-26': '26px', '--tipo-34': '34px',
+    '--raio-p': '2px', '--raio-m': '3px', '--raio-g': '6px',
+    '--tempo-rapido': '120ms', '--tempo-medio': '220ms', '--tempo-lento': '380ms', '--curva': 'cubic-bezier(.16,1,.3,1)',
+    '--sombra': '0 18px 48px rgba(0,0,0,.6)',
+};
+export const tokensDaPlataforma = () => ({ ...TOKENS_DA_PLATAFORMA });
+/** `--fundo-arte`: `url(...)` na arte; `none` no liso ou quando não há URL. */
+export function tokensDoFundo(fundo, urlDaArte) {
+    return { '--fundo-arte': fundo === 'arte' && urlDaArte ? `url(${JSON.stringify(urlDaArte)})` : 'none' };
+}
 /** `padrao` vale quando nada foi escolhido ainda: cada aplicativo pode ter a sua cor de partida (o Atlas, turquesa; a Mesa, violeta). */
 export function lerTema(armazenamento, padrao = TEMA_PADRAO) {
     try {

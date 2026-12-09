@@ -3,6 +3,7 @@ import {
     buildPresetBackgroundFilename,
     resolveActiveBackground
 } from './preset-background.mjs';
+import { ehEmbutidoNaCasca } from './vendor/mesa-core/index.js';
 
 const STORAGE_KEY = 'jukeboxSettings';
 
@@ -93,7 +94,8 @@ function applyBackgroundImage() {
         presetBackgroundUrl: getEffectivePresetBackgroundUrl(),
         globalBackgroundUrl: settings.backgroundImage
     });
-    document.body.style.backgroundImage = activeUrl ? formatCssUrl(activeUrl) : '';
+    // Dentro da casca da Mesa, o fundo é o dos Ajustes da Mesa; a configuração fica guardada para o modo avulso.
+    document.body.style.backgroundImage = activeUrl && !ehEmbutidoNaCasca() ? formatCssUrl(activeUrl) : '';
 }
 
 export function setActivePresetBackground({

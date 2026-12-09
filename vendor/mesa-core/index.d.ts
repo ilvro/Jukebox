@@ -1,5 +1,6 @@
 export * from './refs.ts';
 export * from './eventos.ts';
+export * from './casca.ts';
 export * from './campanha.ts';
 export * from './manifesto.ts';
 export * from './tema.ts';

@@ -362,10 +362,8 @@ function deleteScene(scene) {
 }
 
 function getCurrentHotkeyMode() {
-    const text = document.getElementById('hotkey-mode-button')?.textContent?.toLowerCase() || '';
-    if (text.includes('cut')) return 'cut';
-    if (text.includes('insert')) return 'insert';
-    return 'fade';
+    const mode = document.getElementById('hotkey-mode-button')?.dataset?.mode;
+    return mode === 'cut' || mode === 'insert' ? mode : 'fade';
 }
 
 /** Quem está tocando: a cena ativa (ou `null`). */

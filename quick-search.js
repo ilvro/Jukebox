@@ -2,6 +2,7 @@ import { getOrderedSongStates } from './song-state.mjs';
 import { playSong, fadeTo, cutTo } from './player.js';
 import { getScenesSnapshot, getActiveSceneId, activateSceneById } from './scenes.js';
 import { rankQuickSearchItems } from './quick-search-logic.mjs';
+import { avisarAtalhoDaCasca, ehEmbutidoNaCasca } from './vendor/mesa-core/index.js';
 
 let overlay = null;
 let input = null;
@@ -310,6 +311,8 @@ document.addEventListener('keydown', event => {
     if (isCtrlK) {
         event.preventDefault();
         event.stopPropagation();
+        // Dentro da casca da Mesa, o Ctrl K é a busca global da casca; a `/` segue abrindo a busca de faixas e cenas.
+        if (ehEmbutidoNaCasca() && avisarAtalhoDaCasca('busca')) return;
         if (isOpen) closeQuickSearch();
         else openQuickSearch();
         return;

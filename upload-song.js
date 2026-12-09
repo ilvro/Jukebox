@@ -84,6 +84,7 @@ const showHotkeysBtn = document.getElementById('show-hotkeys-button');
 function updateHotkeyModeLabel() {
     if (hotkeyModeBtn) {
         hotkeyModeBtn.textContent = HOTKEY_MODE_LABELS[hotkeyMode];
+        hotkeyModeBtn.dataset.mode = hotkeyMode;
         hotkeyModeBtn.title = hotkeyMode === 'insert'
             ? 'Starts the assigned song without stopping or fading other songs'
             : `Hotkey mode: ${hotkeyMode}`;
@@ -209,7 +210,7 @@ function toggleHotkeyPanel() {
     if (!hotkeyPanel) return;
     hotkeyPanel.classList.toggle('active');
     if (showHotkeysBtn) {
-        showHotkeysBtn.textContent = showHotkeysBtn.textContent === 'Show Hotkeys' ? 'Hide Hotkeys' : 'Show Hotkeys';
+        showHotkeysBtn.textContent = hotkeyPanel.classList.contains('active') ? 'Hide Hotkeys' : 'Show Hotkeys';
     }
     renderHotkeyPanel();
     if (hotkeyPanel.classList.contains('active')) {

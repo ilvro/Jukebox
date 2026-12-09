@@ -39,6 +39,17 @@ export declare const escurecer: (hex: string, t: number) => string;
 export type Tokens = Record<`--${string}`, string>;
 /** Os tokens CSS de um tema. Puro: serve ao runtime, aos testes e a quem não tem DOM. */
 export declare function tokensDoTema(tema: Tema): Tokens;
+/**
+ * Tokens da casca unificada da plataforma (prancha Z1). Valores iguais ao `:root` de `Mesa/public/prancha-z.html`.
+ * Ficam fora de `tokensDoTema`: o Atlas e a Mesa já definem `--texto`, `--apagado`, `--linha-forte`, `--vidro` e `--perigo`
+ * no CSS deles com outros valores, e aplicá-los agora mudaria o visual antes da hora.
+ */
+export declare const TOKENS_DA_PLATAFORMA: Readonly<Tokens>;
+export declare const tokensDaPlataforma: () => Tokens;
+/** Fundo da plataforma: a arte da campanha ou um liso. Ajuste do usuário, por isso `--fundo-arte` não é token fixo. */
+export type FundoDaPlataforma = 'arte' | 'liso';
+/** `--fundo-arte`: `url(...)` na arte; `none` no liso ou quando não há URL. */
+export declare function tokensDoFundo(fundo: FundoDaPlataforma, urlDaArte?: string): Tokens;
 /** `padrao` vale quando nada foi escolhido ainda: cada aplicativo pode ter a sua cor de partida (o Atlas, turquesa; a Mesa, violeta). */
 export declare function lerTema(armazenamento: Pick<Storage, 'getItem'>, padrao?: Tema): Tema;
 export declare function gravarTema(armazenamento: Pick<Storage, 'setItem'>, tema: Tema): void;
