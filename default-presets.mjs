@@ -9,18 +9,18 @@ import { buildSampleAssetUrls } from './playback-guards.mjs';
 export const DEFAULT_PRESETS = Object.freeze([
     Object.freeze({
         id: 'sample',
-        name: 'Sample Preset',
-        description: 'General RPG ambience, suspense, exploration, and combat tracks.',
+        name: 'Preset de exemplo',
+        description: 'Faixas gerais de RPG: ambiência, suspense, exploração e combate.',
         folder: 'sample',
         folderName: 'sample',
         trackCount: 30,
         coverTitle: 'DARK%20FOREST%20Ambience%20and%20Music%20-%20sounds%20of%20dark%20misty%20forest%20with%20ambient%20music',
-        tags: Object.freeze(['RPG', 'General', 'Ambience'])
+        tags: Object.freeze(['RPG', 'Geral', 'Ambiência'])
     }),
     Object.freeze({
         id: 'vigilia',
         name: 'A Vigília (OST)',
-        description: 'Original soundtrack for A Vigília.',
+        description: 'Trilha sonora original de A Vigília.',
         folder: 'presets/vigilia',
         folderName: 'A Vigília',
         trackCount: 29,

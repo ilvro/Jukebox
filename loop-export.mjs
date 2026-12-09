@@ -28,7 +28,7 @@ export function planExtendedLoop(options = {}) {
     const rawEnd = Number(options.regionEnd);
 
     if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd) || rawEnd <= rawStart) {
-        throw new Error('Invalid loop region.');
+        throw new Error('Região de loop inválida.');
     }
 
     const maxBound = Number.isFinite(audioDuration) && audioDuration > 0
@@ -38,7 +38,7 @@ export function planExtendedLoop(options = {}) {
     const regionEnd = clampNumber(rawEnd, regionStart, maxBound, maxBound);
     const regionDuration = regionEnd - regionStart;
     if (regionDuration < 0.25) {
-        throw new Error('Loop region must be at least 0.25 seconds long.');
+        throw new Error('A região de loop precisa ter ao menos 0,25 segundo.');
     }
 
     const includeIntro = Boolean(options.includeIntro);
@@ -52,7 +52,7 @@ export function planExtendedLoop(options = {}) {
     const crossfade = roundSeconds(clampNumber(options.crossfade ?? 0, 0, maxCrossfade, 0));
     const effectiveStep = regionDuration - crossfade;
     if (effectiveStep <= 0.05) {
-        throw new Error('Crossfade is too long for the selected region.');
+        throw new Error('A fusão é longa demais para a região selecionada.');
     }
 
     let repetitions;

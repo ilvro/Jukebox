@@ -80,7 +80,7 @@ function saveScenes() {
         localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify(scenes));
     } catch (error) {
         console.error('Could not save scenes:', error);
-        showSceneToast('Scenes work for this session, but could not be saved.', true);
+        showSceneToast('As cenas funcionam nesta sessão, mas não puderam ser salvas.', true);
     }
 }
 
@@ -111,7 +111,7 @@ export function importPresetScenes(incomingScenes) {
 
     saveScenes();
     renderScenes();
-    showSceneToast(`Loaded ${importedCount} ${importedCount === 1 ? 'scene' : 'scenes'} from preset.`);
+    showSceneToast(`${importedCount} ${importedCount === 1 ? 'cena carregada' : 'cenas carregadas'} do preset.`);
     return importedCount;
 }
 
@@ -124,7 +124,7 @@ function getSongIdentity(state) {
     const titleInput = state.element?.querySelector('.title-input');
     return {
         songId: state.id,
-        title: titleInput?.value?.trim() || 'Unknown',
+        title: titleInput?.value?.trim() || 'Desconhecida',
         originalTitle: titleInput?.defaultValue?.trim() || '',
         sourceName: state.audioSource?.name || '',
         presetTitle: state.element?.dataset?.presetTitle || '',
@@ -173,7 +173,7 @@ export function createSoundScene({ name, tracks, replace = false }) {
     else scenes.push(scene);
     saveScenes();
     renderScenes();
-    showSceneToast(`Scene “${scene.name}” saved.`);
+    showSceneToast(`Cena “${scene.name}” salva.`);
     return { ok: true, id: scene.id, nome: scene.name, faixas: scene.tracks.map(t => ({ titulo: t.title, volume: t.volume })), substituida: index !== -1 };
 }
 
@@ -247,13 +247,13 @@ function showSceneToast(message, isError = false) {
 function openScenePanel() {
     scenePanel.classList.add('active');
     scenePanel.setAttribute('aria-hidden', 'false');
-    showScenesButton.textContent = 'Hide Scenes';
+    showScenesButton.textContent = 'Ocultar cenas';
     showScenesButton.setAttribute('aria-expanded', 'true');
 
     const hotkeyPanel = document.getElementById('hotkey-panel');
     const hotkeyButton = document.getElementById('show-hotkeys-button');
     hotkeyPanel?.classList.remove('active');
-    if (hotkeyButton) hotkeyButton.textContent = 'Show Hotkeys';
+    if (hotkeyButton) hotkeyButton.textContent = 'Atalhos';
 
     document.dispatchEvent(new CustomEvent('jukeboxPanelOpened', { detail: 'scenes' }));
     renderScenes();
@@ -262,7 +262,7 @@ function openScenePanel() {
 function closeScenePanel() {
     scenePanel.classList.remove('active');
     scenePanel.setAttribute('aria-hidden', 'true');
-    showScenesButton.textContent = 'Scenes';
+    showScenesButton.textContent = 'Cenas';
     showScenesButton.setAttribute('aria-expanded', 'false');
 }
 
@@ -276,7 +276,7 @@ function closeDialog() {
     pendingDialogAction = null;
 }
 
-export function openDialog({ title, description, confirmText, name = '', placeholder = 'Scene name', destructive = false, showInput = true, onConfirm }) {
+export function openDialog({ title, description, confirmText, name = '', placeholder = 'Nome da cena', destructive = false, showInput = true, onConfirm }) {
     dialogTitle.textContent = title;
     dialogDescription.textContent = description;
     dialogConfirm.textContent = confirmText;
@@ -300,14 +300,14 @@ export function openDialog({ title, description, confirmText, name = '', placeho
 function createScene() {
     const tracks = captureCurrentMix();
     if (tracks.length === 0) {
-        showSceneToast('Cannot save scene: no songs are playing or in Now Playing.', true);
+        showSceneToast('Não dá para salvar a cena: nenhuma música está tocando nem em Tocando agora.', true);
         return;
     }
     openDialog({
-        title: 'Save Current Mix',
-        description: `This scene will remember ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}, including volumes, positions and effects.`,
-        confirmText: 'Save Scene',
-        name: `Scene ${scenes.length + 1}`,
+        title: 'Salvar mix atual',
+        description: `Esta cena vai lembrar ${tracks.length} ${tracks.length === 1 ? 'música' : 'músicas'}, com volumes, posições e efeitos.`,
+        confirmText: 'Salvar cena',
+        name: `Cena ${scenes.length + 1}`,
         onConfirm: name => {
             scenes.push({
                 id: createSceneId(),
@@ -318,7 +318,7 @@ function createScene() {
             });
             saveScenes();
             renderScenes();
-            showSceneToast(`Scene “${name}” saved.`);
+            showSceneToast(`Cena “${name}” salva.`);
         }
     });
 }
@@ -326,13 +326,13 @@ function createScene() {
 function updateScene(scene) {
     const tracks = captureCurrentMix();
     if (tracks.length === 0) {
-        showSceneToast(`Cannot update “${scene.name}”: no songs are currently playing or in Now Playing.`, true);
+        showSceneToast(`Não dá para atualizar “${scene.name}”: nenhuma música está tocando nem em Tocando agora.`, true);
         return;
     }
     openDialog({
-        title: `Update “${scene.name}”?`,
-        description: `Replace it with the current mix of ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}?`,
-        confirmText: 'Update Scene',
+        title: `Atualizar “${scene.name}”?`,
+        description: `Trocar pela mistura atual de ${tracks.length} ${tracks.length === 1 ? 'música' : 'músicas'}?`,
+        confirmText: 'Atualizar cena',
         showInput: false,
         onConfirm: () => {
             scene.tracks = tracks;
@@ -340,16 +340,16 @@ function updateScene(scene) {
             scene.updatedAt = Date.now();
             saveScenes();
             renderScenes();
-            showSceneToast(`Scene “${scene.name}” updated.`);
+            showSceneToast(`Cena “${scene.name}” atualizada.`);
         }
     });
 }
 
 function deleteScene(scene) {
     openDialog({
-        title: `Delete “${scene.name}”?`,
-        description: 'The songs themselves will not be deleted.',
-        confirmText: 'Delete Scene',
+        title: `Excluir “${scene.name}”?`,
+        description: 'As músicas em si não serão excluídas.',
+        confirmText: 'Excluir cena',
         destructive: true,
         showInput: false,
         onConfirm: () => {
@@ -436,7 +436,7 @@ function deactivateCurrentScene() {
     renderScenes();
     announceActiveScene();
     if (previousScene) {
-        showSceneToast(`Scene “${previousScene.name}” stopped.`);
+        showSceneToast(`Cena “${previousScene.name}” parada.`);
     }
 }
 
@@ -447,7 +447,7 @@ function activateScene(scene) {
     }
 
     if (!scene.tracks || scene.tracks.length === 0) {
-        showSceneToast(`Scene “${scene.name}” has no songs saved.`, true);
+        showSceneToast(`A cena “${scene.name}” não tem músicas salvas.`, true);
         return;
     }
 
@@ -474,8 +474,8 @@ function activateScene(scene) {
     const missing = scene.tracks.length - resolvedTracks.length;
     showSceneToast(
         missing > 0
-            ? `Scene activated. ${missing} ${missing === 1 ? 'song was' : 'songs were'} not found.`
-            : `Scene “${scene.name}” activated.`,
+            ? `Cena ativada. ${missing} ${missing === 1 ? 'música não foi encontrada' : 'músicas não foram encontradas'}.`
+            : `Cena “${scene.name}” ativada.`,
         missing > 0
     );
 }
@@ -486,7 +486,7 @@ function renderScenes() {
     if (scenes.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'scene-empty';
-        empty.textContent = 'No scenes saved yet. Start a mix, adjust it, then save it here.';
+        empty.textContent = 'Nenhuma cena salva ainda. Monte uma mistura, ajuste e salve aqui.';
         sceneList.appendChild(empty);
         return;
     }
@@ -503,7 +503,7 @@ function renderScenes() {
         nameInput.className = 'scene-name';
         nameInput.value = scene.name;
         nameInput.maxLength = 60;
-        nameInput.setAttribute('aria-label', 'Scene name');
+        nameInput.setAttribute('aria-label', 'Nome da cena');
         nameInput.addEventListener('keydown', event => {
             if (event.key === 'Enter') nameInput.blur();
             if (event.key === 'Escape') {
@@ -525,8 +525,8 @@ function renderScenes() {
         const summary = document.createElement('span');
         summary.className = 'scene-summary';
         summary.textContent = scene.tracks.length === 0
-            ? 'Silence · fades out all songs'
-            : `${scene.tracks.length} ${scene.tracks.length === 1 ? 'song' : 'songs'}${missing ? ` · ${missing} missing` : ''}`;
+            ? 'Silêncio · esmaece todas as músicas'
+            : `${scene.tracks.length} ${scene.tracks.length === 1 ? 'música' : 'músicas'}${missing ? ` · ${missing} ausente${missing === 1 ? '' : 's'}` : ''}`;
         summary.classList.toggle('has-missing', missing > 0);
         details.append(nameInput, summary);
 
@@ -536,21 +536,21 @@ function renderScenes() {
         const activateButton = document.createElement('button');
         activateButton.type = 'button';
         activateButton.className = 'scene-activate';
-        activateButton.textContent = scene.id === activeSceneId ? 'Active' : 'Activate';
+        activateButton.textContent = scene.id === activeSceneId ? 'Ativa' : 'Ativar';
         activateButton.addEventListener('click', () => activateScene(scene));
 
         const updateButton = document.createElement('button');
         updateButton.type = 'button';
-        updateButton.textContent = 'Update';
-        updateButton.title = 'Replace this scene with the current mix';
+        updateButton.textContent = 'Atualizar';
+        updateButton.title = 'Troca esta cena pela mistura atual';
         updateButton.addEventListener('click', () => updateScene(scene));
 
         const deleteButton = document.createElement('button');
         deleteButton.type = 'button';
         deleteButton.className = 'scene-delete';
         deleteButton.textContent = '×';
-        deleteButton.title = 'Delete scene';
-        deleteButton.setAttribute('aria-label', `Delete ${scene.name}`);
+        deleteButton.title = 'Excluir cena';
+        deleteButton.setAttribute('aria-label', `Excluir ${scene.name}`);
         deleteButton.addEventListener('click', () => deleteScene(scene));
 
         actions.append(activateButton, updateButton, deleteButton);

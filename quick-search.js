@@ -2,6 +2,7 @@ import { getOrderedSongStates } from './song-state.mjs';
 import { playSong, fadeTo, cutTo } from './player.js';
 import { getScenesSnapshot, getActiveSceneId, activateSceneById } from './scenes.js';
 import { rankQuickSearchItems } from './quick-search-logic.mjs';
+import { rotuloDoGenero } from './rotulos.mjs';
 import { avisarAtalhoDaCasca, ehEmbutidoNaCasca } from './vendor/mesa-core/index.js';
 
 let overlay = null;
@@ -43,7 +44,7 @@ function collectSearchableItems() {
             type: 'scene',
             id: scene.id,
             title: scene.name,
-            subtitle: `${trackCount} ${trackCount === 1 ? 'track' : 'tracks'}`,
+            subtitle: `${trackCount} ${trackCount === 1 ? 'faixa' : 'faixas'}`,
             tags: trackTitles,
             active: scene.id === activeSceneId
         });
@@ -60,7 +61,7 @@ function collectSearchableItems() {
         const playing = state.status === 'playing' && Boolean(state.audio) && !state.audio.paused;
         const metaParts = [];
         if (folder) metaParts.push(folder);
-        if (tags.length > 0) metaParts.push(tags.slice(0, 3).join(', '));
+        if (tags.length > 0) metaParts.push(tags.slice(0, 3).map(rotuloDoGenero).join(', '));
 
         items.push({
             type: 'song',
@@ -84,13 +85,13 @@ function ensureOverlay() {
     overlay.className = 'quick-search-overlay';
     overlay.hidden = true;
     overlay.innerHTML = `
-        <div class="quick-search-dialog" role="dialog" aria-modal="true" aria-label="Quick Search">
+        <div class="quick-search-dialog" role="dialog" aria-modal="true" aria-label="Busca rápida">
             <div class="quick-search-input-wrap">
                 <input
                     type="text"
                     id="quick-search-input"
                     class="quick-search-input"
-                    placeholder="Search songs, scenes, folders, tags..."
+                    placeholder="Buscar músicas, cenas, pastas, tags…"
                     autocomplete="off"
                     spellcheck="false"
                 >
@@ -98,10 +99,10 @@ function ensureOverlay() {
             </div>
             <div class="quick-search-results" id="quick-search-results" role="listbox"></div>
             <div class="quick-search-footer">
-                <span><kbd>Enter</kbd> Play / Scene</span>
-                <span><kbd>Shift+Enter</kbd> Fade To</span>
-                <span><kbd>Alt+Enter</kbd> Cut To</span>
-                <span><kbd>↑↓</kbd> Navigate</span>
+                <span><kbd>Enter</kbd> Tocar / Cena</span>
+                <span><kbd>Shift+Enter</kbd> Esmaecer para</span>
+                <span><kbd>Alt+Enter</kbd> Cortar para</span>
+                <span><kbd>↑↓</kbd> Navegar</span>
             </div>
         </div>
     `;
@@ -196,8 +197,8 @@ function renderResults() {
         const empty = document.createElement('div');
         empty.className = 'quick-search-empty';
         empty.textContent = allItems.length === 0
-            ? 'No songs or scenes loaded yet.'
-            : 'No matching songs or scenes.';
+            ? 'Nenhuma música ou cena carregada ainda.'
+            : 'Nenhuma música ou cena encontrada.';
         resultsList.appendChild(empty);
         return;
     }
@@ -217,8 +218,8 @@ function renderResults() {
         const badge = document.createElement('span');
         badge.className = `quick-search-badge ${item.type === 'scene' ? 'badge-scene' : item.playing ? 'badge-playing' : 'badge-song'}`;
         badge.textContent = item.type === 'scene'
-            ? (item.active ? 'Scene · Live' : 'Scene')
-            : (item.playing ? 'Playing' : 'Song');
+            ? (item.active ? 'Cena · Ativa' : 'Cena')
+            : (item.playing ? 'Tocando' : 'Faixa');
 
         const textWrap = document.createElement('div');
         textWrap.className = 'quick-search-item-text';
@@ -245,7 +246,7 @@ function renderResults() {
             const fadeBtn = document.createElement('button');
             fadeBtn.type = 'button';
             fadeBtn.className = 'quick-search-action-btn';
-            fadeBtn.textContent = 'Fade To';
+            fadeBtn.textContent = 'Esmaecer para';
             fadeBtn.addEventListener('click', event => {
                 event.stopPropagation();
                 triggerItem(item, 'fade');
@@ -254,7 +255,7 @@ function renderResults() {
             const cutBtn = document.createElement('button');
             cutBtn.type = 'button';
             cutBtn.className = 'quick-search-action-btn';
-            cutBtn.textContent = 'Cut';
+            cutBtn.textContent = 'Cortar';
             cutBtn.addEventListener('click', event => {
                 event.stopPropagation();
                 triggerItem(item, 'cut');

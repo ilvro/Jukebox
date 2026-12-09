@@ -142,7 +142,7 @@ export function createEchoChain(audioContext, options = {}) {
 
 export class ReverbEffect extends AudioEffect {
     constructor(options = {}) {
-        super('Reverb');
+        super('Reverberação');
         this.options = {
             preDelay: options.preDelay ?? 0.024,
             duration: options.duration ?? 2.8,
@@ -202,7 +202,7 @@ export class ReverbEffect extends AudioEffect {
 
 export class TremoloEffect extends AudioEffect {
     constructor(options = {}) {
-        super('Tremolo');
+        super('Trêmolo');
         this.options = {
             frequency: options.frequency ?? 4.0,
             depth: options.depth ?? 0.5,
@@ -249,7 +249,7 @@ export class TremoloEffect extends AudioEffect {
 
 export class EchoEffect extends AudioEffect {
     constructor(options = {}) {
-        super('Echo');
+        super('Eco');
         this.options = {
             delayTime: options.delayTime ?? 0.34,
             feedback: options.feedback ?? 0.42,

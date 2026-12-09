@@ -21,7 +21,7 @@ test('DEFAULT_PRESETS exposes unique entries including sample and vigilia', () =
     assert.ok(ids.includes('sample'));
     assert.ok(ids.includes('vigilia'));
 
-    assert.equal(getDefaultPresetById('sample')?.name, 'Sample Preset');
+    assert.equal(getDefaultPresetById('sample')?.name, 'Preset de exemplo');
     assert.equal(getDefaultPresetById('vigilia')?.name, 'A Vigília (OST)');
     assert.equal(getDefaultPresetById('missing'), null);
 });

@@ -1,3 +1,4 @@
+import { rotuloDoGenero } from './rotulos.mjs';
 import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong, hasActiveLoopRegion, exportSongLoopRegion } from "./player.js";
 import { buildSampleAssetUrls } from "./playback-guards.mjs";
 import {
@@ -54,11 +55,11 @@ const songGrid = document.getElementById('song-grid');
 
 // ---------------- song hotkeys (1-9) ----------------
 const HOTKEY_EFFECT_CATEGORIES = [
-    ['Playback', [['loop', 'Loop'], ['smoothLoop', 'Smooth Loop'], ['reverse', 'Reverse']]],
-    ['Speed & Pitch', [['speed075', 'Speed 0.75x'], ['speed090', 'Speed 0.90x'], ['speed110', 'Speed 1.10x'], ['speed125', 'Speed 1.25x'], ['pitchShift', 'Pitch Shift']]],
-    ['Effects', [['echo', 'Echo'], ['reverb', 'Reverb'], ['tremolo', 'Tremolo']]],
-    ['Filters', [['highpass', 'Highpass'], ['lowpass', 'Lowpass']]],
-    ['Presets', [['nightcore', 'Nightcore'], ['hell', 'Hell']]]
+    ['Reprodução', [['loop', 'Repetir'], ['smoothLoop', 'Repetir suave'], ['reverse', 'Reverso']]],
+    ['Velocidade e tom', [['speed075', 'Velocidade 0,75x'], ['speed090', 'Velocidade 0,90x'], ['speed110', 'Velocidade 1,10x'], ['speed125', 'Velocidade 1,25x'], ['pitchShift', 'Mudança de tom']]],
+    ['Efeitos', [['echo', 'Eco'], ['reverb', 'Reverberação'], ['tremolo', 'Trêmolo']]],
+    ['Filtros', [['highpass', 'Passa-altas'], ['lowpass', 'Passa-baixas']]],
+    ['Presets', [['nightcore', 'Nightcore'], ['hell', 'Inferno']]]
 ];
 const VALID_HOTKEY_EFFECTS = new Set(
     HOTKEY_EFFECT_CATEGORIES.flatMap(([, effects]) => effects.map(([key]) => key))
@@ -66,9 +67,9 @@ const VALID_HOTKEY_EFFECTS = new Set(
 let expandedHotkeyEffectsSongId = null;
 const HOTKEY_MODES = ['fade', 'cut', 'insert'];
 const HOTKEY_MODE_LABELS = {
-    fade: 'Hotkeys: Fade',
-    cut: 'Hotkeys: Cut',
-    insert: 'Hotkeys: Insert'
+    fade: 'Atalhos: Esmaecer',
+    cut: 'Atalhos: Cortar',
+    insert: 'Atalhos: Inserir'
 };
 let hotkeyMode = 'fade';
 
@@ -86,8 +87,8 @@ function updateHotkeyModeLabel() {
         hotkeyModeBtn.textContent = HOTKEY_MODE_LABELS[hotkeyMode];
         hotkeyModeBtn.dataset.mode = hotkeyMode;
         hotkeyModeBtn.title = hotkeyMode === 'insert'
-            ? 'Starts the assigned song without stopping or fading other songs'
-            : `Hotkey mode: ${hotkeyMode}`;
+            ? 'Toca a música atribuída sem parar nem esmaecer as outras'
+            : `Modo de atalho: ${{ fade: 'esmaecer', cut: 'cortar', insert: 'inserir' }[hotkeyMode] ?? hotkeyMode}`;
     }
 }
 
@@ -110,7 +111,7 @@ function renderHotkeyPanel() {
     if (sortedKeys.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'hotkey-panel-empty';
-        empty.textContent = 'No hotkeys assigned yet. Right-click a song to set one.';
+        empty.textContent = 'Nenhum atalho atribuído ainda. Clique com o botão direito em uma música para definir um.';
         hotkeyPanelList.appendChild(empty);
         return;
     }
@@ -135,14 +136,14 @@ function renderHotkeyPanel() {
 
         const label = document.createElement('span');
         label.className = 'hotkey-panel-title';
-        label.textContent = songItem.querySelector('.title-input')?.value || 'Unknown';
+        label.textContent = songItem.querySelector('.title-input')?.value || 'Desconhecida';
 
         const configuredEffects = getSongState(songId)?.hotkey.effects || [];
         const effectsButton = document.createElement('button');
         effectsButton.type = 'button';
         effectsButton.className = 'hotkey-panel-effects-button';
         effectsButton.textContent = configuredEffects.length > 0 ? `FX ${configuredEffects.length}` : 'FX';
-        effectsButton.title = 'Choose effects applied when this hotkey starts the song';
+        effectsButton.title = 'Escolha os efeitos aplicados quando este atalho iniciar a música';
         effectsButton.addEventListener('click', () => {
             expandedHotkeyEffectsSongId = expandedHotkeyEffectsSongId === songId ? null : songId;
             renderHotkeyPanel();
@@ -151,7 +152,7 @@ function renderHotkeyPanel() {
         const clearBtn = document.createElement('span');
         clearBtn.className = 'hotkey-panel-clear';
         clearBtn.textContent = '×';
-        clearBtn.title = 'Clear hotkey';
+        clearBtn.title = 'Limpar atalho';
         clearBtn.addEventListener('click', () => clearHotkey(songId));
 
         row.appendChild(badge);
@@ -166,7 +167,7 @@ function renderHotkeyPanel() {
 
             const help = document.createElement('div');
             help.className = 'hotkey-effects-help';
-            help.textContent = 'Applied to almost the entire song before playback.';
+            help.textContent = 'Aplicado em quase toda a música antes de tocar.';
             effectsMenu.appendChild(help);
 
             HOTKEY_EFFECT_CATEGORIES.forEach(([categoryName, effects]) => {
@@ -210,7 +211,7 @@ function toggleHotkeyPanel() {
     if (!hotkeyPanel) return;
     hotkeyPanel.classList.toggle('active');
     if (showHotkeysBtn) {
-        showHotkeysBtn.textContent = hotkeyPanel.classList.contains('active') ? 'Hide Hotkeys' : 'Show Hotkeys';
+        showHotkeysBtn.textContent = hotkeyPanel.classList.contains('active') ? 'Ocultar atalhos' : 'Atalhos';
     }
     renderHotkeyPanel();
     if (hotkeyPanel.classList.contains('active')) {
@@ -222,7 +223,7 @@ window.toggleHotkeyPanel = toggleHotkeyPanel;
 document.addEventListener('jukeboxPanelOpened', event => {
     if (event.detail === 'hotkeys' || !hotkeyPanel?.classList.contains('active')) return;
     hotkeyPanel.classList.remove('active');
-    if (showHotkeysBtn) showHotkeysBtn.textContent = 'Show Hotkeys';
+    if (showHotkeysBtn) showHotkeysBtn.textContent = 'Atalhos';
 });
 
 // keep the panel's titles fresh if it's open while someone renames a song
@@ -288,7 +289,7 @@ function assignHotkey(key, songItem, effectKeys) {
 function startHotkeyAssignment(songItem) {
     const hint = document.createElement('div');
     hint.className = 'hotkey-assign-hint';
-    hint.textContent = 'Press 1-9 to assign a hotkey (Esc to cancel)';
+    hint.textContent = 'Pressione 1–9 para atribuir um atalho (Esc cancela)';
     document.body.appendChild(hint);
 
     const cleanup = () => {
@@ -381,8 +382,8 @@ function updateRecordingStatus(current, duration, phase) {
     const statusEl = document.getElementById('recording-status');
     const titleEl = document.querySelector('#recording-indicator > div:first-child');
     if (phase === 'encoding') {
-        if (titleEl) titleEl.textContent = 'Converting to mp3...';
-        if (statusEl) statusEl.textContent = 'Almost done';
+        if (titleEl) titleEl.textContent = 'Convertendo para mp3…';
+        if (statusEl) statusEl.textContent = 'Quase pronto';
         return;
     }
     if (statusEl) {
@@ -444,7 +445,7 @@ async function downloadVideo(youtubeLink) {
     const loadingIndicator = createLoadingIndicator();
     
     try {
-        updateLoadingStatus('Fetching audio...');
+        updateLoadingStatus('Buscando o áudio…');
         
         const audioPromise = fetch(`${API_URL}/download/youtube/audio`, {
             method: 'POST',
@@ -452,7 +453,7 @@ async function downloadVideo(youtubeLink) {
             body: JSON.stringify({ message: youtubeLink })
         });
 
-        updateLoadingStatus('Fetching thumbnail...');
+        updateLoadingStatus('Buscando a miniatura…');
         const thumbnailPromise = fetch(`${API_URL}/download/youtube/thumbnail`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -471,7 +472,7 @@ async function downloadVideo(youtubeLink) {
             throw new Error(`audio download failed: ${audioResponse.statusText} - ${errorText}`);
         }
         
-        updateLoadingStatus('Processing audio...');
+        updateLoadingStatus('Processando o áudio…');
         const contentDisposition = audioResponse.headers.get('Content-Disposition');
         if (!contentDisposition) {
             throw new Error('missing Content-Disposition header in audio response');
@@ -504,7 +505,7 @@ async function downloadVideo(youtubeLink) {
         const audioFile = new File([audioBlob], `${videoTitle}.mp3`, { type: 'audio/mpeg' });
 
         // handle thumbnail response
-        updateLoadingStatus('Processing thumbnail...');
+        updateLoadingStatus('Processando a miniatura…');
         if (!thumbnailResponse.ok) {
             const errorText = await thumbnailResponse.text();
             console.error('Thumbnail response error:', errorText);
@@ -524,7 +525,7 @@ async function downloadVideo(youtubeLink) {
         thumbnailDataTransfer.items.add(thumbnailFile);
         thumbnailFileInput.files = thumbnailDataTransfer.files;
 
-        updateLoadingStatus('Download complete! ✓');
+        updateLoadingStatus('Download concluído! ✓');
         setTimeout(() => {
             removeLoadingIndicator();
             isDownloading = false;
@@ -536,7 +537,7 @@ async function downloadVideo(youtubeLink) {
     } catch (error) {
         console.error('download failed:', error);
         console.error('Error stack:', error.stack);
-        updateLoadingStatus(`Error: ${error.message}`);
+        updateLoadingStatus(`Erro: ${error.message}`);
         setTimeout(() => {
             removeLoadingIndicator();
             isDownloading = false;
@@ -547,7 +548,7 @@ async function downloadVideo(youtubeLink) {
 
 async function writeAudioResponseToFile(audioResponse, audioFileHandle) {
     if (!audioResponse.ok) {
-        throw new Error(`Could not read edited audio (${audioResponse.status})`);
+        throw new Error(`Não foi possível ler o áudio editado (${audioResponse.status})`);
     }
 
     const writable = await audioFileHandle.createWritable();
@@ -575,10 +576,10 @@ async function getSongAudioBlob(songItem) {
         return source;
     }
     const url = state?.audioStaticUrl || songItem.dataset.audioUrl;
-    if (!url) throw new Error('No audio source available for song');
+    if (!url) throw new Error('Esta música não tem fonte de áudio');
     const response = await fetch(url);
     if (!response.ok) {
-        throw new Error(`Could not read edited audio (${response.status})`);
+        throw new Error(`Não foi possível ler o áudio editado (${response.status})`);
     }
     return await response.blob();
 }
@@ -590,9 +591,9 @@ async function getSongImageBlob(songItem) {
         return source;
     }
     const url = state?.thumbnailStaticUrl || songItem.querySelector('img')?.src;
-    if (!url) throw new Error('No image source available for song');
+    if (!url) throw new Error('Esta música não tem fonte de imagem');
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`Could not read song image (${response.status})`);
+    if (!response.ok) throw new Error(`Não foi possível ler a imagem da música (${response.status})`);
     return await response.blob();
 }
 
@@ -604,7 +605,7 @@ async function writeSongAudioToFile(songItem, fileHandle) {
         return;
     }
     const url = state?.audioStaticUrl || songItem.dataset.audioUrl;
-    if (!url) throw new Error('No audio source available for song');
+    if (!url) throw new Error('Esta música não tem fonte de áudio');
     const response = await fetch(url);
     await writeAudioResponseToFile(response, fileHandle);
 }
@@ -617,9 +618,9 @@ async function writeSongImageToFile(songItem, fileHandle) {
         return;
     }
     const url = state?.thumbnailStaticUrl || songItem.querySelector('img')?.src;
-    if (!url) throw new Error('No image source available for song');
+    if (!url) throw new Error('Esta música não tem fonte de imagem');
     const response = await fetch(url);
-    if (!response.ok) throw new Error(`Could not read song image (${response.status})`);
+    if (!response.ok) throw new Error(`Não foi possível ler a imagem da música (${response.status})`);
     await writeBlobToFile(await response.blob(), fileHandle);
 }
 
@@ -648,7 +649,7 @@ let loadedPresetFileNames = new Set();
 let loadedPresetFolderName = 'preset';
 let tituloNaAbertura = new Set();
 
-function createNotFoundError(message = 'File not found') {
+function createNotFoundError(message = 'Arquivo não encontrado') {
     const err = new Error(message);
     err.name = 'NotFoundError';
     return err;
@@ -669,8 +670,8 @@ function createServerDirectoryHandle({ token, directoryName, files }) {
                         'X-Preset-Filename': filename
                     }
                 });
-                if (response.status === 404) throw createNotFoundError(`File not found: ${filename}`);
-                if (!response.ok) throw new Error(`Could not read "${filename}" (${response.status})`);
+                if (response.status === 404) throw createNotFoundError(`Arquivo não encontrado: ${filename}`);
+                if (!response.ok) throw new Error(`Não foi possível ler "${filename}" (${response.status})`);
                 const blob = await response.blob();
                 return new File([blob], filename, { type: blob.type });
             },
@@ -692,7 +693,7 @@ function createServerDirectoryHandle({ token, directoryName, files }) {
                             body
                         });
                         if (!response.ok) {
-                            throw new Error(`Could not write "${filename}" (${response.status})`);
+                            throw new Error(`Não foi possível gravar "${filename}" (${response.status})`);
                         }
                         knownFiles.add(filename);
                     }
@@ -706,7 +707,7 @@ function createServerDirectoryHandle({ token, directoryName, files }) {
         name: directoryName || 'preset',
         async getFileHandle(filename, options = {}) {
             if (!options.create && !knownFiles.has(filename)) {
-                throw createNotFoundError(`File not found: ${filename}`);
+                throw createNotFoundError(`Arquivo não encontrado: ${filename}`);
             }
             return createServerFileHandle(filename);
         },
@@ -719,8 +720,8 @@ function createServerDirectoryHandle({ token, directoryName, files }) {
                 }
             });
             knownFiles.delete(filename);
-            if (response.status === 404) throw createNotFoundError(`File not found: ${filename}`);
-            if (!response.ok) throw new Error(`Could not delete "${filename}" (${response.status})`);
+            if (response.status === 404) throw createNotFoundError(`Arquivo não encontrado: ${filename}`);
+            if (!response.ok) throw new Error(`Não foi possível excluir "${filename}" (${response.status})`);
         },
         async copyEntry(sourceName, targetName) {
             const response = await fetch(`${API_URL}/preset/copy`, {
@@ -728,8 +729,8 @@ function createServerDirectoryHandle({ token, directoryName, files }) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ token, sourceName, targetName })
             });
-            if (response.status === 404) throw createNotFoundError(`File not found: ${sourceName}`);
-            if (!response.ok) throw new Error(`Could not copy "${sourceName}" to "${targetName}" (${response.status})`);
+            if (response.status === 404) throw createNotFoundError(`Arquivo não encontrado: ${sourceName}`);
+            if (!response.ok) throw new Error(`Não foi possível copiar "${sourceName}" para "${targetName}" (${response.status})`);
             knownFiles.add(targetName);
         },
         async *entries() {
@@ -874,15 +875,15 @@ async function savePresetBrowserFallback(songItems) {
     const desiredTitles = new Set();
     for (const songItem of songItems) {
         const readableTitle = songItem.querySelector('.title-input')?.value.trim();
-        if (!readableTitle) throw new Error('Every song needs a title before saving.');
+        if (!readableTitle) throw new Error('Toda música precisa de um título antes de salvar.');
         const encodedTitle = encodeURIComponent(readableTitle);
         if (desiredTitles.has(encodedTitle)) {
-            throw new Error(`Two songs have the same title: ${readableTitle}`);
+            throw new Error(`Duas músicas têm o mesmo título: ${readableTitle}`);
         }
         desiredTitles.add(encodedTitle);
     }
 
-    const indicator = createPresetLoadIndicator(songItems.length, 'Saving preset…');
+    const indicator = createPresetLoadIndicator(songItems.length, 'Salvando preset…');
     try {
         const updatedData = [];
         const filesToExport = [];
@@ -929,7 +930,7 @@ async function savePresetBrowserFallback(songItems) {
             let resultingFileTitle = (!userChangedTitle && persistedFileTitle) ? persistedFileTitle : currentTitle;
 
             if (isNewSong || shouldOverwriteAudio || userChangedTitle || !hasAudioInFolder) {
-                const audioBlob = await runPresetSaveStep(currentTitle, 'prepare the audio file', () =>
+                const audioBlob = await runPresetSaveStep(currentTitle, 'preparar o arquivo de áudio', () =>
                     getSongAudioBlob(songItem)
                 );
                 filesToExport.push({ name: `${currentTitle}.mp3`, blob: audioBlob });
@@ -937,7 +938,7 @@ async function savePresetBrowserFallback(songItems) {
             }
 
             if (isNewSong || userChangedTitle || !hasImageInFolder) {
-                const imageBlob = await runPresetSaveStep(currentTitle, 'prepare the image file', () =>
+                const imageBlob = await runPresetSaveStep(currentTitle, 'preparar o arquivo de imagem', () =>
                     getSongImageBlob(songItem)
                 );
                 filesToExport.push({ name: `${currentTitle}.jpg`, blob: imageBlob });
@@ -948,7 +949,7 @@ async function savePresetBrowserFallback(songItems) {
             processed++;
             const label = indicator.querySelector('.preset-load-label');
             const progressFill = indicator.querySelector('.preset-load-progress-fill');
-            if (label) label.textContent = `Saving preset… ${processed} / ${songItems.length}`;
+            if (label) label.textContent = `Salvando preset… ${processed} / ${songItems.length}`;
             if (progressFill) progressFill.style.width = `${songItems.length > 0 ? (processed / songItems.length) * 100 : 100}%`;
         }
 
@@ -965,7 +966,7 @@ async function savePresetBrowserFallback(songItems) {
             triggerBlobDownload(metadataBlob, 'preset_metadata.json');
         } else {
             const label = indicator.querySelector('.preset-load-label');
-            if (label) label.textContent = 'Packaging preset files (.zip)…';
+            if (label) label.textContent = 'Empacotando os arquivos do preset (.zip)…';
             const zipBlob = await createStoredZipBlob([
                 { name: 'preset_metadata.json', blob: metadataBlob },
                 ...filesToExport
@@ -1009,7 +1010,7 @@ async function runPresetSaveStep(title, step, callback) {
         const readableTitle = (() => {
             try { return decodeURIComponent(title); } catch { return title; }
         })();
-        const wrappedError = new Error(`Could not ${step} for "${readableTitle}": ${error.message}`);
+        const wrappedError = new Error(`Não foi possível ${step} de "${readableTitle}": ${error.message}`);
         wrappedError.cause = error;
         throw wrappedError;
     }
@@ -1073,10 +1074,10 @@ async function savePreset() {
         const desiredTitles = new Set();
         for (const songItem of songItems) {
             const readableTitle = songItem.querySelector('.title-input')?.value.trim();
-            if (!readableTitle) throw new Error('Every song needs a title before saving.');
+            if (!readableTitle) throw new Error('Toda música precisa de um título antes de salvar.');
             const encodedTitle = encodeURIComponent(readableTitle);
             if (desiredTitles.has(encodedTitle)) {
-                throw new Error(`Two songs have the same title: ${readableTitle}`);
+                throw new Error(`Duas músicas têm o mesmo título: ${readableTitle}`);
             }
             desiredTitles.add(encodedTitle);
         }
@@ -1128,11 +1129,11 @@ async function savePreset() {
             const shouldOverwriteAudio = songItem.dataset.audioEdited === 'true';
             const isNewSong = !persistedPresetTitle;
             const titleChanged = Boolean(persistedFileTitle && persistedFileTitle !== currentTitle);
-            const audioExists = await runPresetSaveStep(currentTitle, 'check the audio file', () =>
+            const audioExists = await runPresetSaveStep(currentTitle, 'verificar o arquivo de áudio', () =>
                 presetFileExists(directoryHandle, `${currentTitle}.mp3`)
             );
             if (isNewSong || shouldOverwriteAudio || titleChanged || !audioExists) {
-                await runPresetSaveStep(currentTitle, 'save the audio file', async () => {
+                await runPresetSaveStep(currentTitle, 'salvar o arquivo de áudio', async () => {
                     const audioFileHandle = await directoryHandle.getFileHandle(`${currentTitle}.mp3`, { create: true });
                     try {
                         await writeSongAudioToFile(songItem, audioFileHandle);
@@ -1147,11 +1148,11 @@ async function savePreset() {
                 });
             }
 
-            const imageExists = await runPresetSaveStep(currentTitle, 'check the image file', () =>
+            const imageExists = await runPresetSaveStep(currentTitle, 'verificar o arquivo de imagem', () =>
                 presetFileExists(directoryHandle, `${currentTitle}.jpg`)
             );
             if (isNewSong || titleChanged || !imageExists) {
-                await runPresetSaveStep(currentTitle, 'save the image file', async () => {
+                await runPresetSaveStep(currentTitle, 'salvar o arquivo de imagem', async () => {
                     const imageFileHandle = await directoryHandle.getFileHandle(`${currentTitle}.jpg`, { create: true });
                     try {
                         await writeSongImageToFile(songItem, imageFileHandle);
@@ -1198,7 +1199,7 @@ async function savePreset() {
             }
         }
 
-        await runPresetSaveStep('preset_metadata.json', 'save the preset metadata', async () => {
+        await runPresetSaveStep('preset_metadata.json', 'salvar os metadados do preset', async () => {
             const presetMetadataHandle = await directoryHandle.getFileHandle('preset_metadata.json', { create: true });
             const presetMetadataWritable = await presetMetadataHandle.createWritable();
             await presetMetadataWritable.write(JSON.stringify(dadosFinais, null, 2));
@@ -1209,7 +1210,7 @@ async function savePreset() {
         if (bgSave.action === 'write' && bgSave.blob) {
             const bgExists = await presetFileExists(directoryHandle, bgSave.fileName);
             if (bgSave.dirty || !bgExists) {
-                await runPresetSaveStep(bgSave.fileName, 'save the preset background', async () => {
+                await runPresetSaveStep(bgSave.fileName, 'salvar o fundo do preset', async () => {
                     const bgHandle = await directoryHandle.getFileHandle(bgSave.fileName, { create: true });
                     const bgWritable = await bgHandle.createWritable();
                     await bgWritable.write(bgSave.blob);
@@ -1271,14 +1272,14 @@ async function savePreset() {
     } catch (error) {
         if (error?.name !== 'AbortError') {
             console.error('error saving preset:', error);
-            alert(error.message || 'Could not save preset.');
+            alert(error.message || 'Não foi possível salvar o preset.');
         }
     } finally {
         window.__isSavingPreset = false;
     }
 }
 
-function createPresetLoadIndicator(totalSongs = null, initialLabel = 'Loading preset…') {
+function createPresetLoadIndicator(totalSongs = null, initialLabel = 'Carregando preset…') {
     document.querySelector('.preset-load-indicator')?.remove();
     const hasKnownTotal = Number.isFinite(totalSongs);
 
@@ -1291,7 +1292,7 @@ function createPresetLoadIndicator(totalSongs = null, initialLabel = 'Loading pr
     const label = document.createElement('div');
     label.className = 'preset-load-label';
     label.textContent = hasKnownTotal
-        ? `Loading songs… 0 / ${totalSongs}`
+        ? `Carregando músicas… 0 / ${totalSongs}`
         : initialLabel;
 
     const progress = document.createElement('div');
@@ -1309,7 +1310,7 @@ function createPresetLoadIndicator(totalSongs = null, initialLabel = 'Loading pr
 function updatePresetLoadIndicator(indicator, loaded, total) {
     const label = indicator.querySelector('.preset-load-label');
     const progressFill = indicator.querySelector('.preset-load-progress-fill');
-    if (label) label.textContent = `Loading songs… ${loaded} / ${total}`;
+    if (label) label.textContent = `Carregando músicas… ${loaded} / ${total}`;
     progressFill?.parentElement?.classList.remove('indeterminate');
     if (progressFill) progressFill.style.width = `${total > 0 ? (loaded / total) * 100 : 100}%`;
 }
@@ -1317,7 +1318,7 @@ function updatePresetLoadIndicator(indicator, loaded, total) {
 async function indexPresetFiles(directoryHandle, indicator) {
     const fileHandles = new Map();
     const label = indicator.querySelector('.preset-load-label');
-    if (label) label.textContent = 'Indexing playlist files…';
+    if (label) label.textContent = 'Indexando os arquivos da playlist…';
 
     for await (const [name, handle] of directoryHandle.entries()) {
         if (handle.kind === 'file') fileHandles.set(name, handle);
@@ -1335,7 +1336,7 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
     const loadPair = async fileTitle => {
         const audioEntry = fileHandles.get(`${fileTitle}.mp3`);
         const thumbnailEntry = fileHandles.get(`${fileTitle}.jpg`);
-        if (!audioEntry || !thumbnailEntry) throw new Error('Audio or thumbnail is missing');
+        if (!audioEntry || !thumbnailEntry) throw new Error('Falta o áudio ou a miniatura');
         const [audioFile, thumbnailFile] = await Promise.all([
             audioEntry.getFile(),
             thumbnailEntry.getFile()
@@ -1359,7 +1360,7 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
         ].find(candidate =>
             fileHandles.has(`${candidate}.mp3`) && fileHandles.has(`${candidate}.jpg`)
         );
-        if (!fileTitle) throw new Error('Audio or thumbnail is missing');
+        if (!fileTitle) throw new Error('Falta o áudio ou a miniatura');
         const files = await loadPair(fileTitle);
 
         return {
@@ -1404,7 +1405,7 @@ function createPresetSongItem(song) {
 
     const metadata = document.createElement('p');
     metadata.textContent =
-        `${song.tags.join(' + ')}${song.genres.length > 0 ? ' | ' + song.genres.join(' + ') : ''}`;
+        `${song.tags.map(rotuloDoGenero).join(' + ')}${song.genres.length > 0 ? ' | ' + song.genres.map(rotuloDoGenero).join(' + ') : ''}`;
 
     const thumbnail = document.createElement('img');
     thumbnail.loading = 'lazy';
@@ -1736,7 +1737,7 @@ function renderDefaultPresetsList() {
         if (isCurrent) card.classList.add('is-loaded');
 
         const coverUrl = getPresetCoverUrl(preset);
-        const trackLabel = preset.trackCount === 1 ? '1 track' : `${preset.trackCount} tracks`;
+        const trackLabel = preset.trackCount === 1 ? '1 faixa' : `${preset.trackCount} faixas`;
 
         const coverWrapper = document.createElement('div');
         coverWrapper.className = 'default-preset-cover';
@@ -1751,7 +1752,7 @@ function renderDefaultPresetsList() {
 
         const badge = document.createElement('span');
         badge.className = 'default-preset-count';
-        badge.textContent = isCurrent ? `${trackLabel} • Loaded` : trackLabel;
+        badge.textContent = isCurrent ? `${trackLabel} • Carregado` : trackLabel;
         coverWrapper.appendChild(badge);
 
         const body = document.createElement('div');
@@ -1775,7 +1776,7 @@ function renderDefaultPresetsList() {
             preset.tags.forEach((tag) => {
                 const tagEl = document.createElement('span');
                 tagEl.className = 'default-preset-tag';
-                tagEl.textContent = tag;
+                tagEl.textContent = rotuloDoGenero(tag);
                 tagsRow.appendChild(tagEl);
             });
             body.appendChild(tagsRow);
@@ -1900,14 +1901,14 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
 
     window.__isLoadingPreset = true;
     const buttonLabel = loadSampleBtn.querySelector('label');
-    const originalButtonLabel = buttonLabel?.textContent || 'Load Default Preset';
-    const loadIndicator = createPresetLoadIndicator(null, `Loading ${preset.name}…`);
+    const originalButtonLabel = buttonLabel?.textContent || 'Presets padrão';
+    const loadIndicator = createPresetLoadIndicator(null, `Carregando ${preset.name}…`);
     let keepErrorVisible = false;
 
     loadSampleBtn.classList.add('is-loading');
     loadSampleBtn.setAttribute('aria-disabled', 'true');
     loadSampleBtn.setAttribute('aria-busy', 'true');
-    if (buttonLabel) buttonLabel.textContent = 'Loading…';
+    if (buttonLabel) buttonLabel.textContent = 'Carregando…';
 
     try {
         console.log(`Loading default preset: ${preset.id}...`);
@@ -1915,7 +1916,7 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
         const presetFolderPath = getPresetFolderPath(preset);
         const metadataResponse = await fetch(getPresetMetadataUrl(preset));
         if (!metadataResponse.ok) {
-            throw new Error(`Failed to fetch preset metadata (${preset.id}): ${metadataResponse.status}`);
+            throw new Error(`Falha ao buscar os metadados do preset (${preset.id}): ${metadataResponse.status}`);
         }
         
         const presetMetadata = await metadataResponse.json();
@@ -1956,7 +1957,7 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
             songItem.setAttribute('data-tags', tags.join(','));
             songItem.innerHTML = `
                 <input spellcheck='false' class='title-input' value="${decodedTitle}"></input>
-                <p>${tags.join(' + ')}${updatedGenres.length > 0 ? ' | ' + updatedGenres.join(' + ') : ''}</p>
+                <p>${tags.map(rotuloDoGenero).join(' + ')}${updatedGenres.length > 0 ? ' | ' + updatedGenres.map(rotuloDoGenero).join(' + ') : ''}</p>
                 <img alt="${decodedTitle}" loading="lazy" decoding="async" fetchpriority="low">
             `;
 
@@ -1999,7 +2000,7 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
         const label = loadIndicator.querySelector('.preset-load-label');
         const progress = loadIndicator.querySelector('.preset-load-progress');
         const progressFill = loadIndicator.querySelector('.preset-load-progress-fill');
-        if (label) label.textContent = `Could not load ${preset.name}.`;
+        if (label) label.textContent = `Não foi possível carregar ${preset.name}.`;
         progress?.classList.remove('indeterminate');
         if (progressFill) progressFill.style.width = '100%';
         setTimeout(() => loadIndicator.remove(), 4000);
@@ -2033,7 +2034,7 @@ async function handleFilesFallback(files) {
 
     const metadataHandle = fileHandles.get('preset_metadata.json');
     if (!metadataHandle) {
-        alert('preset_metadata.json is missing');
+        alert('Falta o preset_metadata.json');
         return;
     }
 
@@ -2125,7 +2126,7 @@ uploadSubmit.addEventListener('click', () => {
     const audio = songFileInput.files[0];
     
     if (!thumbnail || !audio) {
-        alert('Please select both an audio file and a thumbnail!');
+        alert('Escolha um arquivo de áudio e uma miniatura!');
         return;
     }
     
@@ -2158,7 +2159,7 @@ uploadSubmit.addEventListener('click', () => {
     });
 
     const metadata = document.createElement('p');
-    metadata.textContent = `${tags.join(' + ')}${genres.length > 0 ? ' | ' + genres.join(' + ') : ''}`;
+    metadata.textContent = `${tags.map(rotuloDoGenero).join(' + ')}${genres.length > 0 ? ' | ' + genres.map(rotuloDoGenero).join(' + ') : ''}`;
 
     const image = document.createElement('img');
     image.alt = title;
@@ -2277,30 +2278,30 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // adding options in order
-    contextMenu.appendChild(createOption('Fade In', (item) => {
+    contextMenu.appendChild(createOption('Esmaecer entrada', (item) => {
         fadeIn(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Fade To', (item) => {
+    contextMenu.appendChild(createOption('Esmaecer para', (item) => {
         fadeTo(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Cut To', (item) => {
+    contextMenu.appendChild(createOption('Cortar para', (item) => {
         cutTo(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Fade Out', (item) => {
+    contextMenu.appendChild(createOption('Esmaecer saída', (item) => {
         fadeOut(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Download', async (item) => {
+    contextMenu.appendChild(createOption('Baixar', async (item) => {
         const songId = item.dataset.songId;
         if (hasActiveLoopRegion(songId)) {
             try {
                 await exportSongLoopRegion(songId);
             } catch (error) {
                 console.error('Error exporting looped region:', error);
-                alert(error.message || 'Could not export the extended loop.');
+                alert(error.message || 'Não foi possível exportar o loop estendido.');
             }
             return;
         }
@@ -2311,25 +2312,25 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         } catch (error) {
             console.error('Error downloading song:', error);
-            alert(error.message || 'Something went wrong while recording the download.');
+            alert(error.message || 'Algo deu errado ao gravar o download.');
         } finally {
             indicator.remove();
         }
     }));
 
-    contextMenu.appendChild(createOption('Reset', (item) => {
+    contextMenu.appendChild(createOption('Restaurar', (item) => {
         resetSong(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Edit Genres', (item) => {
+    contextMenu.appendChild(createOption('Editar gêneros', (item) => {
         showEditGenresPopup(item);
     }));
 
-    contextMenu.appendChild(createOption('Move to Folder', (item) => {
+    contextMenu.appendChild(createOption('Mover para pasta', (item) => {
         showFolderPicker(item);
     }));
 
-    contextMenu.appendChild(createOption('Delete', (item) => {
+    contextMenu.appendChild(createOption('Excluir', (item) => {
         const songId = item.dataset.songId;
         // A song that has never been saved has no files to delete. Using its
         // suggested/default title here could remove another song that merely
@@ -2348,11 +2349,11 @@ document.addEventListener('DOMContentLoaded', () => {
         document.dispatchEvent(new Event('songsUpdated'));
     }));
 
-    contextMenu.appendChild(createOption('Set Hotkey (1-9)', (item) => {
+    contextMenu.appendChild(createOption('Definir atalho (1–9)', (item) => {
         startHotkeyAssignment(item);
     }));
 
-    contextMenu.appendChild(createOption('Clear Hotkey', (item) => {
+    contextMenu.appendChild(createOption('Limpar atalho', (item) => {
         clearHotkey(item.dataset.songId);
     }));
 
@@ -2388,7 +2389,7 @@ function showEditGenresPopup(songItem) {
     const title = document.createElement('h1');
     title.id = 'edit-genres-title';
     title.className = 'settings-popup-title';
-    title.textContent = 'EDIT GENRES';
+    title.textContent = 'EDITAR GÊNEROS';
 
     const buttonsContainer = document.createElement('div');
     buttonsContainer.className = 'upload-end-btns';
@@ -2398,7 +2399,7 @@ function showEditGenresPopup(songItem) {
     cancelButton.type = 'button';
     cancelButton.className = 'red-button';
     cancelButton.textContent = 'X';
-    cancelButton.setAttribute('aria-label', 'Close edit genres');
+    cancelButton.setAttribute('aria-label', 'Fechar edição de gêneros');
 
     buttonsContainer.appendChild(cancelButton);
     header.append(title, buttonsContainer);
@@ -2428,7 +2429,7 @@ function showEditGenresPopup(songItem) {
     tagsSection.className = 'settings-group';
     const tagsHeading = document.createElement('div');
     tagsHeading.className = 'settings-section-label';
-    tagsHeading.textContent = 'Context';
+    tagsHeading.textContent = 'Contexto';
     tagsSection.appendChild(tagsHeading);
 
     const tagCheckboxes = document.createElement('div');
@@ -2446,7 +2447,7 @@ function showEditGenresPopup(songItem) {
         const checkboxLabel = document.createElement('label');
         checkboxLabel.htmlFor = `edit-tag-${tag}`;
         checkboxLabel.className = 'genre-btn';
-        checkboxLabel.textContent = tag;
+        checkboxLabel.textContent = rotuloDoGenero(tag);
 
         tagCheckboxes.appendChild(checkbox);
         tagCheckboxes.appendChild(checkboxLabel);
@@ -2457,7 +2458,7 @@ function showEditGenresPopup(songItem) {
     genresSection.className = 'settings-group';
     const genresHeading = document.createElement('div');
     genresHeading.className = 'settings-section-label';
-    genresHeading.textContent = 'Mood & Type';
+    genresHeading.textContent = 'Clima e tipo';
     genresSection.appendChild(genresHeading);
 
     const genreCheckboxes = document.createElement('div');
@@ -2475,7 +2476,7 @@ function showEditGenresPopup(songItem) {
         const checkboxLabel = document.createElement('label');
         checkboxLabel.htmlFor = `edit-genre-${genre}`;
         checkboxLabel.className = 'genre-btn';
-        checkboxLabel.textContent = genre;
+        checkboxLabel.textContent = rotuloDoGenero(genre);
 
         genreCheckboxes.appendChild(checkbox);
         genreCheckboxes.appendChild(checkboxLabel);
@@ -2492,7 +2493,7 @@ function showEditGenresPopup(songItem) {
     saveButton.id = 'edit-submit';
     saveButton.type = 'button';
     saveButton.className = 'button';
-    saveButton.textContent = 'Save';
+    saveButton.textContent = 'Salvar';
 
     footer.appendChild(saveButton);
     popup.appendChild(footer);

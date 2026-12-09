@@ -3,7 +3,7 @@ import { getSelectedRegions, isTimeInSelectedRegions, getEffectivePlaybackTime }
 export class AudioEffect {
     constructor(name, category) {
         this.name = name;
-        this.category = category || 'Misc';
+        this.category = category || 'Outros';
         this.active = false;
         this.nodes = null;
         this.cleanup = null;
@@ -128,13 +128,13 @@ export class RegionBasedEffect extends AudioEffect {
 
 export class PlaybackEffect extends AudioEffect {
     constructor(name) {
-        super(name, 'Playback');
+        super(name, 'Reprodução');
     }
 }
 
 export class FilterEffect extends RegionBasedEffect {
     constructor(name, type) {
-        super(name, 'Filters');
+        super(name, 'Filtros');
         this.filterType = type;
     }
 }

@@ -60,7 +60,7 @@ export async function loadDecodedAudioBuffer(src) {
 
 export class LoopEffect extends AudioEffect {
     constructor() {
-        super('Loop');
+        super('Repetir');
     }
 
     setupNodes(audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode) {
@@ -100,7 +100,7 @@ export function clampSmoothLoopCrossfade(value, fallback = DEFAULT_SMOOTH_LOOP_C
 
 export class SmoothLoopEffect extends AudioEffect {
     constructor(crossfadeDuration = DEFAULT_SMOOTH_LOOP_CROSSFADE) {
-        super('Smooth Loop');
+        super('Repetir suave');
         this.crossfading = false;
         this.crossfadeAudio = null;
         this.crossfadeSource = null;
@@ -448,7 +448,7 @@ export class SmoothLoopEffect extends AudioEffect {
 
         try {
             const region = getRuntimeEffectRegion(progressBar, 'smoothLoop') || this.currentRegion;
-            if (!region) throw new Error('Smooth Loop region is no longer available');
+            if (!region) throw new Error('A região do Repetir suave não está mais disponível');
             this.currentRegion = region;
             secondaryAudio.currentTime = region.start;
             if (secondaryAudio.seeking) {
@@ -650,7 +650,7 @@ const REVERSE_MONITOR_INTERVAL_MS = 25;
 
 export class ReverseEffect extends AudioEffect {
     constructor() {
-        super('Reverse');
+        super('Reverso');
         this.audioBuffer = null;
         this.audioBufferSrc = null;
         this.bufferSourceNode = null;
@@ -1089,7 +1089,7 @@ export class ReverseEffect extends AudioEffect {
 
 export class PlaybackSpeedEffect extends AudioEffect {
     constructor(speedFactor) {
-        super(`Speed ${speedFactor}x`);
+        super(`Velocidade ${speedFactor}x`);
         this.speedFactor = Math.max(0.5, Math.min(2, Number(speedFactor) || 1));
         this.applyPlaybackRate = null;
         this.speedTimeUpdateHandler = null;
@@ -1126,7 +1126,7 @@ export class PlaybackSpeedEffect extends AudioEffect {
 
     setSpeedFactor(value) {
         this.speedFactor = Math.max(0.5, Math.min(2, Number(value) || this.speedFactor));
-        this.name = `Speed ${this.speedFactor.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}x`;
+        this.name = `Velocidade ${this.speedFactor.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}x`;
         this.applyPlaybackRate?.();
         return this.speedFactor;
     }
@@ -1189,7 +1189,7 @@ export class PlaybackSpeedEffect extends AudioEffect {
 
 export class PitchShiftEffect extends AudioEffect {
     constructor() {
-        super('Pitch Shift');
+        super('Mudança de tom');
     }
 
     setupNodes(audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode) {

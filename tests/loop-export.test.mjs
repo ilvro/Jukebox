@@ -68,8 +68,8 @@ test('planExtendedLoop clamps crossfade to 40% of region duration', () => {
 });
 
 test('planExtendedLoop rejects invalid or too-short regions', () => {
-    assert.throws(() => planExtendedLoop({ regionStart: 10, regionEnd: 10 }), /Invalid loop region/);
-    assert.throws(() => planExtendedLoop({ regionStart: 10, regionEnd: 10.1 }), /at least 0.25/);
+    assert.throws(() => planExtendedLoop({ regionStart: 10, regionEnd: 10 }), /Região de loop inválida/);
+    assert.throws(() => planExtendedLoop({ regionStart: 10, regionEnd: 10.1 }), /ao menos 0,25/);
 });
 
 test('buildLoopFilterComplex executes cleanly in FFmpeg for hard, crossfade, and intro+crossfade loops', async () => {

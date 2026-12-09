@@ -362,7 +362,7 @@ export async function performSmoothSkip(audio, targetTime, progressBar, audioEff
         audioContext = mainContext.audioContext;
         mainAudioGainNode = mainContext.sourceGainNode || mainContext.dryGainNode;
         if (!audioContext || !mainAudioGainNode) {
-            throw new Error('Smooth Skip audio graph is unavailable.');
+            throw new Error('O grafo de áudio do Salto suave não está disponível.');
         }
 
         const currentGain = mainAudioGainNode.gain.value;
@@ -527,7 +527,7 @@ export async function performSmoothSkip(audio, targetTime, progressBar, audioEff
         const secondaryContext = getAudioContext(fallbackAudio);
         crossfadeGainNode = secondaryContext.sourceGainNode || secondaryContext.dryGainNode;
         if (!crossfadeGainNode) {
-            throw new Error('Smooth Skip fallback audio graph is unavailable.');
+            throw new Error('O grafo de áudio reserva do Salto suave não está disponível.');
         }
         crossfadeGainNode.gain.cancelScheduledValues(audioContext.currentTime);
         crossfadeGainNode.gain.setValueAtTime(0, audioContext.currentTime);
@@ -540,7 +540,7 @@ export async function performSmoothSkip(audio, targetTime, progressBar, audioEff
         );
         if (aborted) return;
         if (!metadataReady || !Number.isFinite(fallbackAudio.duration)) {
-            throw new Error('Smooth Skip could not load the destination audio.');
+            throw new Error('O Salto suave não conseguiu carregar o áudio de destino.');
         }
 
         const safeTarget = Math.max(0, Math.min(targetTime, fallbackAudio.duration - 0.01));
@@ -563,7 +563,7 @@ export async function performSmoothSkip(audio, targetTime, progressBar, audioEff
         fallbackAudio.currentTime = safeTarget;
         const seekReady = await waitForMediaState(fallbackAudio, 'seeked', () => !fallbackAudio.seeking, 3000);
         if (aborted) return;
-        if (!seekReady) throw new Error('Smooth Skip could not prepare the destination position.');
+        if (!seekReady) throw new Error('O Salto suave não conseguiu preparar a posição de destino.');
 
         const haveFutureData = typeof HTMLMediaElement !== 'undefined' ? HTMLMediaElement.HAVE_FUTURE_DATA : 3;
         await waitForMediaState(fallbackAudio, 'canplay', () => fallbackAudio.readyState >= haveFutureData, 5000);

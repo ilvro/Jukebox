@@ -3,18 +3,18 @@ const FILTER_CONTROL_CONFIG = {
         min: 40,
         max: 4000,
         presets: [
-            ['Subtle', 180, 0.7],
-            ['Thin', 500, 0.9],
-            ['Tiny', 1400, 1.1]
+            ['Sutil', 180, 0.7],
+            ['Fino', 500, 0.9],
+            ['Minúsculo', 1400, 1.1]
         ]
     },
     lowpass: {
         min: 250,
         max: 16000,
         presets: [
-            ['Warm', 5000, 0.5],
-            ['Wall', 1500, 0.8],
-            ['Underwater', 650, 1.1]
+            ['Quente', 5000, 0.5],
+            ['Parede', 1500, 0.8],
+            ['Submerso', 650, 1.1]
         ]
     }
 };
@@ -93,8 +93,8 @@ function createRegionColorControls(initialColor, defaultColor, onChange, reposit
     const swatch = document.createElement('button');
     swatch.type = 'button';
     swatch.className = 'marker-color-swatch';
-    swatch.title = 'Choose region color';
-    swatch.setAttribute('aria-label', 'Choose region color');
+    swatch.title = 'Escolher a cor da região';
+    swatch.setAttribute('aria-label', 'Escolher a cor da região');
     swatch.setAttribute('aria-expanded', 'false');
 
     const valueLabel = document.createElement('span');
@@ -103,7 +103,7 @@ function createRegionColorControls(initialColor, defaultColor, onChange, reposit
     const resetButton = document.createElement('button');
     resetButton.type = 'button';
     resetButton.className = 'marker-color-reset';
-    resetButton.textContent = 'Default';
+    resetButton.textContent = 'Padrão';
 
     const picker = document.createElement('div');
     picker.className = 'marker-color-picker region-color-picker';
@@ -125,10 +125,10 @@ function createRegionColorControls(initialColor, defaultColor, onChange, reposit
         return slider;
     };
 
-    const hueSlider = createSlider('Hue', 0, 359);
+    const hueSlider = createSlider('Matiz', 0, 359);
     hueSlider.classList.add('marker-color-hue');
-    const saturationSlider = createSlider('Saturation', 0, 100);
-    const lightnessSlider = createSlider('Lightness', 0, 100);
+    const saturationSlider = createSlider('Saturação', 0, 100);
+    const lightnessSlider = createSlider('Luminosidade', 0, 100);
 
     const hexRow = document.createElement('label');
     hexRow.className = 'marker-color-hex-row';
@@ -218,7 +218,7 @@ function createFilterControls(effect, key, repositionMenu, onChange) {
     const cutoffHeader = document.createElement('span');
     cutoffHeader.className = 'filter-control-header';
     const cutoffName = document.createElement('span');
-    cutoffName.textContent = 'Cutoff';
+    cutoffName.textContent = 'Frequência de corte';
     const cutoffValue = document.createElement('output');
     const cutoffSlider = document.createElement('input');
     cutoffSlider.type = 'range';
@@ -233,7 +233,7 @@ function createFilterControls(effect, key, repositionMenu, onChange) {
     const resonanceHeader = document.createElement('span');
     resonanceHeader.className = 'filter-control-header';
     const resonanceName = document.createElement('span');
-    resonanceName.textContent = 'Resonance';
+    resonanceName.textContent = 'Ressonância';
     const resonanceValue = document.createElement('output');
     const resonanceSlider = document.createElement('input');
     resonanceSlider.type = 'range';
@@ -293,7 +293,7 @@ function createSpeedControls(effect, repositionMenu, onChange) {
     const speedHeader = document.createElement('span');
     speedHeader.className = 'filter-control-header';
     const speedName = document.createElement('span');
-    speedName.textContent = 'Playback speed';
+    speedName.textContent = 'Velocidade de reprodução';
     const speedValue = document.createElement('output');
     const speedSlider = document.createElement('input');
     speedSlider.type = 'range';
@@ -346,7 +346,7 @@ function createSmoothLoopControls(effect, repositionMenu, onChange, actions = {}
     const fadeHeader = document.createElement('span');
     fadeHeader.className = 'filter-control-header';
     const fadeName = document.createElement('span');
-    fadeName.textContent = 'Crossfade';
+    fadeName.textContent = 'Fusão (crossfade)';
     const fadeValue = document.createElement('output');
     const fadeSlider = document.createElement('input');
     fadeSlider.type = 'range';
@@ -401,7 +401,7 @@ function createSmoothLoopControls(effect, repositionMenu, onChange, actions = {}
             const previewBtn = document.createElement('button');
             previewBtn.type = 'button';
             previewBtn.textContent = '▶ Preview Seam';
-            previewBtn.title = 'Jump near the end of the region to audition the crossfade live';
+            previewBtn.title = 'Pula para perto do fim da região para ouvir a fusão ao vivo';
             previewBtn.addEventListener('click', event => {
                 event.stopPropagation();
                 actions.previewLoopSeam(true);
@@ -413,12 +413,12 @@ function createSmoothLoopControls(effect, repositionMenu, onChange, actions = {}
             const refineBtn = document.createElement('button');
             refineBtn.type = 'button';
             refineBtn.textContent = '✦ Refine Seam';
-            refineBtn.title = 'Find the closest matching end point near the current boundary';
+            refineBtn.title = 'Procura o ponto final mais parecido perto do limite atual';
             refineBtn.addEventListener('click', async event => {
                 event.stopPropagation();
                 const originalText = refineBtn.textContent;
                 refineBtn.disabled = true;
-                refineBtn.textContent = 'Refining…';
+                refineBtn.textContent = 'Refinando…';
                 try {
                     const result = await actions.refineLoopSeam({ preview: true });
                     if (result && Number.isFinite(result.delta)) {
@@ -482,7 +482,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
 
     if (typeof actions.togglePlayAndFadeOut === 'function') {
         const categoryHeader = document.createElement('div');
-        categoryHeader.textContent = 'Selection';
+        categoryHeader.textContent = 'Seleção';
         categoryHeader.style.color = '#2bdba0';
         categoryHeader.style.fontSize = '0.8em';
         categoryHeader.style.textTransform = 'uppercase';
@@ -493,7 +493,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         playAndFadeItem.className = 'context-menu-item';
         const updatePlayAndFadeLabel = () => {
             const active = Boolean(actions.isPlayAndFadeOutActive?.());
-            playAndFadeItem.textContent = `${active ? '✓ ' : ''}Play & Fade Out`;
+            playAndFadeItem.textContent = `${active ? '✓ ' : ''}Tocar e esmaecer saída`;
             playAndFadeItem.style.color = active ? '#2bdba0' : '#fff';
         };
         Object.assign(playAndFadeItem.style, {
@@ -527,7 +527,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             playAndStopItem.className = 'context-menu-item';
             const updatePlayAndStopLabel = () => {
                 const active = Boolean(actions.isPlayAndStopActive?.());
-                playAndStopItem.textContent = `${active ? '✓ ' : ''}Play & Stop`;
+                playAndStopItem.textContent = `${active ? '✓ ' : ''}Tocar e parar`;
                 playAndStopItem.style.color = active ? '#2bdba0' : '#fff';
             };
             Object.assign(playAndStopItem.style, {
@@ -563,7 +563,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         if (typeof actions.previewLoopSeam === 'function' && hasLoopOnRegion) {
             const previewSeamItem = document.createElement('div');
             previewSeamItem.className = 'context-menu-item';
-            previewSeamItem.textContent = 'Preview Loop Seam';
+            previewSeamItem.textContent = 'Ouvir a emenda do loop';
             Object.assign(previewSeamItem.style, {
                 cursor: 'default',
                 padding: '5px 5px 5px 15px',
@@ -589,7 +589,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         if (typeof actions.refineLoopSeam === 'function' && hasLoopOnRegion) {
             const refineSeamItem = document.createElement('div');
             refineSeamItem.className = 'context-menu-item';
-            refineSeamItem.textContent = 'Refine Loop Seam';
+            refineSeamItem.textContent = 'Refinar a emenda do loop';
             Object.assign(refineSeamItem.style, {
                 cursor: 'default',
                 padding: '5px 5px 5px 15px',
@@ -615,7 +615,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         if (typeof actions.removeSelectedRegion === 'function') {
             const removeSelectionItem = document.createElement('div');
             removeSelectionItem.className = 'context-menu-item';
-            removeSelectionItem.textContent = 'Remove This Selection';
+            removeSelectionItem.textContent = 'Remover esta seleção';
             Object.assign(removeSelectionItem.style, {
                 cursor: 'default',
                 padding: '5px 5px 5px 15px',
@@ -671,7 +671,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             arrow.style.fontSize = '0.85em';
 
             const label = document.createElement('span');
-            label.textContent = 'Audio Edit & Export';
+            label.textContent = 'Edição e exportação de áudio';
             editDropdownToggle.append(arrow, label);
 
             const editDropdownContent = document.createElement('div');
@@ -704,7 +704,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             if (typeof actions.exportExtendedLoop === 'function') {
                 const exportLoopItem = document.createElement('div');
                 exportLoopItem.className = 'context-menu-item';
-                exportLoopItem.textContent = 'Export Extended Loop…';
+                exportLoopItem.textContent = 'Exportar loop estendido…';
                 Object.assign(exportLoopItem.style, {
                     cursor: 'default',
                     padding: '5px 5px 5px 12px',
@@ -730,7 +730,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             if (typeof actions.deleteSelectedRegion === 'function') {
                 const deleteRegionItem = document.createElement('div');
                 deleteRegionItem.className = 'context-menu-item';
-                deleteRegionItem.textContent = 'Delete Selected Region…';
+                deleteRegionItem.textContent = 'Excluir região selecionada…';
                 Object.assign(deleteRegionItem.style, {
                     cursor: 'default',
                     padding: '5px 5px 5px 12px',
@@ -759,7 +759,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
 
     if (typeof actions.setRegionColor === 'function') {
         const colorHeader = document.createElement('div');
-        colorHeader.textContent = 'Region color';
+        colorHeader.textContent = 'Cor da região';
         colorHeader.className = 'marker-option-header';
         const { control, picker } = createRegionColorControls(
             actions.getRegionColor?.(),

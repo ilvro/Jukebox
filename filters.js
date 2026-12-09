@@ -134,10 +134,10 @@ function setCompactView(enabled, { persist = true } = {}) {
     rowHeight = enabled ? getCompactRowHeight() : FALLBACK_ROW_HEIGHT;
 
     if (viewModeButton) {
-        viewModeButton.textContent = enabled ? 'Grid View' : 'Compact View';
+        viewModeButton.textContent = enabled ? 'Grade' : 'Lista compacta';
         viewModeButton.title = enabled
-            ? 'Show songs using large artwork cards'
-            : 'Show more songs using a compact list';
+            ? 'Mostra as músicas em cartões grandes com a arte'
+            : 'Mostra mais músicas em uma lista compacta';
         viewModeButton.setAttribute('aria-pressed', String(enabled));
     }
 
@@ -405,12 +405,12 @@ function setActiveFolder(folder) {
 function askFolderName(options, onConfirm) {
     openDialog({
         description: '',
-        placeholder: 'Folder name',
+        placeholder: 'Nome da pasta',
         ...options,
         onConfirm: name => {
             if (name === options.name) return;
             if (folders.includes(name)) {
-                askFolderName({ ...options, description: `A folder named “${name}” already exists.` }, onConfirm);
+                askFolderName({ ...options, description: `Já existe uma pasta chamada “${name}”.` }, onConfirm);
                 return;
             }
             onConfirm(name);
@@ -419,14 +419,14 @@ function askFolderName(options, onConfirm) {
 }
 
 function createFolder(onCreate) {
-    askFolderName({ title: 'New Folder', confirmText: 'Create Folder' }, name => {
+    askFolderName({ title: 'Nova pasta', confirmText: 'Criar pasta' }, name => {
         folders.push(name);
         onCreate(name);
     });
 }
 
 function renameFolder(folder) {
-    askFolderName({ title: `Rename “${folder}”`, confirmText: 'Rename Folder', name: folder }, name => {
+    askFolderName({ title: `Renomear “${folder}”`, confirmText: 'Renomear pasta', name: folder }, name => {
         folders[folders.indexOf(folder)] = name;
         allSongs.forEach(song => {
             if (song.dataset.folder === folder) song.dataset.folder = name;
@@ -451,9 +451,9 @@ function deleteFolder(folder) {
         return;
     }
     openDialog({
-        title: `Delete “${folder}”?`,
-        description: 'The songs themselves will not be deleted.',
-        confirmText: 'Delete Folder',
+        title: `Excluir “${folder}”?`,
+        description: 'As músicas em si não serão excluídas.',
+        confirmText: 'Excluir pasta',
         destructive: true,
         showInput: false,
         onConfirm: removeFolder
@@ -497,9 +497,9 @@ function renderFolderMenu() {
 
     const header = document.createElement('div');
     header.className = 'filter-category-header';
-    header.textContent = 'Folders';
+    header.textContent = 'Pastas';
 
-    const items = [header, createFolderOption('Show All', null, () => setActiveFolder(null))];
+    const items = [header, createFolderOption('Mostrar tudo', null, () => setActiveFolder(null))];
     folders.forEach(folder => {
         const option = createFolderOption(
             `${folder} (${counts.get(folder) || 0})`,
@@ -509,16 +509,16 @@ function renderFolderMenu() {
         const actions = document.createElement('span');
         actions.className = 'folder-option-actions';
         actions.append(
-            createFolderAction('✎', 'Rename folder', () => renameFolder(folder)),
-            createFolderAction('×', 'Delete folder', () => deleteFolder(folder))
+            createFolderAction('✎', 'Renomear pasta', () => renameFolder(folder)),
+            createFolderAction('×', 'Excluir pasta', () => deleteFolder(folder))
         );
         option.appendChild(actions);
         items.push(option);
     });
-    items.push(createFolderOption('+ New Folder', null, () => createFolder(setActiveFolder)));
+    items.push(createFolderOption('+ Nova pasta', null, () => createFolder(setActiveFolder)));
     folderList.replaceChildren(...items);
 
-    folderButton.textContent = `${activeFolder ?? 'Folders'}  ▼`;
+    folderButton.textContent = `${activeFolder ?? 'Pastas'}  ▼`;
     folderButton.classList.toggle('selected', activeFolder !== null);
 }
 
@@ -547,11 +547,11 @@ export function showFolderPicker(song) {
         picker.appendChild(option);
     };
 
-    if (currentFolder) addOption('Remove from folder', () => setSongFolder(song, null));
+    if (currentFolder) addOption('Tirar da pasta', () => setSongFolder(song, null));
     folders.forEach(folder => {
         addOption(`${folder === currentFolder ? '✓ ' : ''}${folder}`, () => setSongFolder(song, folder));
     });
-    addOption('+ New Folder', () => createFolder(name => setSongFolder(song, name)));
+    addOption('+ Nova pasta', () => createFolder(name => setSongFolder(song, name)));
 
     document.body.appendChild(picker);
     folderPicker = picker;

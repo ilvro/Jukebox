@@ -2,7 +2,7 @@ import { planExtendedLoop } from '../loop-export.mjs';
 import { formatTime } from '../playback-guards.mjs';
 
 const DURATION_PRESETS = [
-    { label: '1x (Clip)', mode: 'reps', value: 1 },
+    { label: '1x (trecho)', mode: 'reps', value: 1 },
     { label: '5 min', mode: 'duration', value: 300 },
     { label: '10 min', mode: 'duration', value: 600 },
     { label: '12 min', mode: 'duration', value: 720 },
@@ -11,9 +11,9 @@ const DURATION_PRESETS = [
 ];
 
 const CROSSFADE_PRESETS = [
-    { label: '0s (Hard)', value: 0 },
+    { label: '0s (seco)', value: 0 },
     { label: '1s', value: 1 },
-    { label: '2s (Smooth)', value: 2 }
+    { label: '2s (suave)', value: 2 }
 ];
 
 function normalizeMarkersBefore(markers, limitSeconds) {
@@ -26,7 +26,7 @@ function normalizeMarkersBefore(markers, limitSeconds) {
 }
 
 export function promptExtendedLoopExport({
-    songTitle = 'Track',
+    songTitle = 'Faixa',
     audioDuration = 0,
     region,
     markers = [],
@@ -43,7 +43,7 @@ export function promptExtendedLoopExport({
         const maxCrossfade = Math.min(5, Math.round(regionDuration * 0.4 * 10) / 10);
 
         const state = {
-            title: `${songTitle} (Extended - Loop)`,
+            title: `${songTitle} (Estendido - Loop)`,
             mode: 'duration',
             targetDuration: 720, // 12 min default (Fungi Link sweet spot)
             repetitions: 1,
@@ -67,18 +67,18 @@ export function promptExtendedLoopExport({
 
         const heading = document.createElement('h2');
         heading.id = 'export-loop-title';
-        heading.textContent = 'Export Extended Loop';
+        heading.textContent = 'Exportar loop estendido';
 
         const subtitle = document.createElement('p');
         subtitle.className = 'jukebox-loop-export-subtitle';
-        subtitle.textContent = `Region ${formatTime(regionStart)} → ${formatTime(regionEnd)} (${formatTime(regionDuration)})`;
+        subtitle.textContent = `Região ${formatTime(regionStart)} → ${formatTime(regionEnd)} (${formatTime(regionDuration)})`;
 
         // Title field
         const titleField = document.createElement('div');
         titleField.className = 'jukebox-loop-export-field';
         const titleLabel = document.createElement('label');
         titleLabel.htmlFor = 'loop-export-title-input';
-        titleLabel.textContent = 'Output filename';
+        titleLabel.textContent = 'Nome do arquivo de saída';
         const titleInput = document.createElement('input');
         titleInput.id = 'loop-export-title-input';
         titleInput.type = 'text';
@@ -107,8 +107,8 @@ export function promptExtendedLoopExport({
         customMinutesInput.className = 'jukebox-loop-export-input';
         customMinutesInput.style.width = '78px';
         customMinutesInput.style.padding = '4px 8px';
-        customMinutesInput.title = 'Custom duration in minutes';
-        customMinutesInput.setAttribute('aria-label', 'Custom duration in minutes');
+        customMinutesInput.title = 'Duração própria, em minutos';
+        customMinutesInput.setAttribute('aria-label', 'Duração própria, em minutos');
 
         const durationPresetButtons = DURATION_PRESETS.map(preset => {
             const btn = document.createElement('button');
@@ -154,7 +154,7 @@ export function promptExtendedLoopExport({
         const crossfadeLabel = document.createElement('div');
         crossfadeLabel.className = 'jukebox-loop-export-label';
         const crossfadeTitle = document.createElement('span');
-        crossfadeTitle.textContent = 'Loop seam crossfade';
+        crossfadeTitle.textContent = 'Fusão da emenda do loop';
         const crossfadeReadout = document.createElement('span');
         crossfadeLabel.append(crossfadeTitle, crossfadeReadout);
 
@@ -198,8 +198,8 @@ export function promptExtendedLoopExport({
         introCheckbox.disabled = regionStart <= 0.2;
         const introText = document.createElement('span');
         introText.textContent = regionStart <= 0.2
-            ? 'Include intro before loop (region already starts at 0:00)'
-            : 'Include intro before entering the loop';
+            ? 'Incluir a introdução antes do loop (a região já começa em 0:00)'
+            : 'Incluir a introdução antes de entrar no loop';
         introCheckboxLabel.append(introCheckbox, introText);
 
         const introSelect = document.createElement('select');
@@ -207,14 +207,14 @@ export function promptExtendedLoopExport({
         introSelect.hidden = true;
         const startOpt = document.createElement('option');
         startOpt.value = '0';
-        startOpt.textContent = `From track start (0:00 → ${formatTime(regionStart)})`;
+        startOpt.textContent = `Do início da faixa (0:00 → ${formatTime(regionStart)})`;
         introSelect.appendChild(startOpt);
 
         normalizeMarkersBefore(markers, regionStart).forEach(marker => {
             const opt = document.createElement('option');
             opt.value = String(marker.time);
-            const label = marker.text ? `${marker.text} (${formatTime(marker.time)})` : `Marker at ${formatTime(marker.time)}`;
-            opt.textContent = `From ${label}`;
+            const label = marker.text ? `${marker.text} (${formatTime(marker.time)})` : `Marcador em ${formatTime(marker.time)}`;
+            opt.textContent = `De ${label}`;
             introSelect.appendChild(opt);
         });
 
@@ -237,7 +237,7 @@ export function promptExtendedLoopExport({
         fadeInField.className = 'jukebox-loop-export-field';
         const fadeInLabel = document.createElement('label');
         fadeInLabel.htmlFor = 'loop-export-fadein';
-        fadeInLabel.textContent = 'Fade in (s)';
+        fadeInLabel.textContent = 'Esmaecer entrada (s)';
         const fadeInInput = document.createElement('input');
         fadeInInput.id = 'loop-export-fadein';
         fadeInInput.type = 'number';
@@ -256,7 +256,7 @@ export function promptExtendedLoopExport({
         fadeOutField.className = 'jukebox-loop-export-field';
         const fadeOutLabel = document.createElement('label');
         fadeOutLabel.htmlFor = 'loop-export-fadeout';
-        fadeOutLabel.textContent = 'Fade out (s)';
+        fadeOutLabel.textContent = 'Esmaecer saída (s)';
         const fadeOutInput = document.createElement('input');
         fadeOutInput.id = 'loop-export-fadeout';
         fadeOutInput.type = 'number';
@@ -278,13 +278,13 @@ export function promptExtendedLoopExport({
         formatField.className = 'jukebox-loop-export-field';
         const formatLabel = document.createElement('div');
         formatLabel.className = 'jukebox-loop-export-label';
-        formatLabel.textContent = 'Format';
+        formatLabel.textContent = 'Formato';
         const formatChips = document.createElement('div');
         formatChips.className = 'jukebox-loop-export-chips';
 
         const formatButtons = [
-            { value: 'mp3', label: 'MP3 (Audio · Discord / Jukebox)' },
-            { value: 'mp4', label: 'MP4 (Video + Cover · YouTube)' }
+            { value: 'mp3', label: 'MP3 (áudio · Discord / Jukebox)' },
+            { value: 'mp4', label: 'MP4 (vídeo + capa · YouTube)' }
         ].map(fmt => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -312,7 +312,7 @@ export function promptExtendedLoopExport({
 
         const previewBtn = document.createElement('button');
         previewBtn.type = 'button';
-        previewBtn.textContent = 'Preview Seam';
+        previewBtn.textContent = 'Ouvir a emenda';
         if (typeof onPreviewSeam === 'function') {
             previewBtn.addEventListener('click', () => {
                 onPreviewSeam(state.crossfade > 0.05);
@@ -327,12 +327,12 @@ export function promptExtendedLoopExport({
         const cancelButton = document.createElement('button');
         cancelButton.type = 'button';
         cancelButton.className = 'jukebox-confirm-cancel';
-        cancelButton.textContent = 'Cancel';
+        cancelButton.textContent = 'Cancelar';
 
         const exportButton = document.createElement('button');
         exportButton.type = 'button';
         exportButton.className = 'jukebox-confirm-primary';
-        exportButton.textContent = 'Export';
+        exportButton.textContent = 'Exportar';
 
         rightActions.append(cancelButton, exportButton);
         actions.append(previewBtn, rightActions);
@@ -363,7 +363,7 @@ export function promptExtendedLoopExport({
             });
 
             crossfadeReadout.textContent = state.crossfade <= 0.01
-                ? '0s (Hard cut)'
+                ? '0s (corte seco)'
                 : `${state.crossfade.toFixed(1)}s`;
             crossfadePresetButtons.forEach(({ preset, btn }) => {
                 btn.classList.toggle('active', Math.abs(preset.value - state.crossfade) < 0.05);
@@ -376,16 +376,16 @@ export function promptExtendedLoopExport({
             try {
                 const plan = planExtendedLoop(buildOptions());
                 const parts = [];
-                if (plan.includeIntro) parts.push(`Intro ${formatTime(plan.introDuration)}`);
-                parts.push(`${plan.repetitions} ${plan.repetitions === 1 ? 'pass' : 'loops'}`);
+                if (plan.includeIntro) parts.push(`Introdução ${formatTime(plan.introDuration)}`);
+                parts.push(`${plan.repetitions} ${plan.repetitions === 1 ? 'passada' : 'loops'}`);
                 if (plan.crossfade > 0 && plan.repetitions > 1) {
-                    parts.push(`${plan.crossfade.toFixed(1)}s crossfade`);
+                    parts.push(`${plan.crossfade.toFixed(1)}s de fusão`);
                 }
                 summaryLeft.textContent = parts.join(' · ');
                 summaryRight.textContent = `Total ${formatTime(plan.totalDuration)} (.${plan.format})`;
                 exportButton.disabled = false;
             } catch (error) {
-                summaryLeft.textContent = error.message || 'Invalid settings';
+                summaryLeft.textContent = error.message || 'Configurações inválidas';
                 summaryRight.textContent = '';
                 exportButton.disabled = true;
             }
@@ -408,7 +408,7 @@ export function promptExtendedLoopExport({
         cancelButton.addEventListener('click', () => finish(null));
         exportButton.addEventListener('click', () => {
             finish({
-                title: (state.title || `${songTitle} (Extended - Loop)`).trim(),
+                title: (state.title || `${songTitle} (Estendido - Loop)`).trim(),
                 options: buildOptions()
             });
         });
@@ -464,17 +464,17 @@ export async function exportExtendedLoopViaServer({
     options,
     onStatus
 }) {
-    onStatus?.('Checking local FFmpeg server…');
+    onStatus?.('Verificando o servidor FFmpeg local…');
     try {
         const statusResponse = await fetch(`${apiUrl}/edit/audio/status`);
-        if (!statusResponse.ok) throw new Error('Audio edit endpoint is unavailable');
+        if (!statusResponse.ok) throw new Error('O serviço de edição de áudio não está disponível');
         const status = await statusResponse.json();
         if (!status.loopExportVersion || status.loopExportVersion < 1) {
-            throw new Error('Server needs restart');
+            throw new Error('O servidor precisa ser reiniciado');
         }
     } catch {
         throw new Error(
-            'Extended loop export needs the updated local Jukebox server. Restart it with "node server.js" and try again.'
+            'Exportar o loop estendido exige o servidor local do Jukebox atualizado. Reinicie com "node server.js" e tente de novo.'
         );
     }
 
@@ -488,17 +488,17 @@ export async function exportExtendedLoopViaServer({
     } else if (sourceFile instanceof Blob) {
         sourceBlob = sourceFile;
     } else if (audioUrl) {
-        onStatus?.('Loading source audio…');
+        onStatus?.('Carregando o áudio de origem…');
         const audioRes = await fetch(audioUrl);
-        if (!audioRes.ok) throw new Error('Could not read the source audio for export.');
+        if (!audioRes.ok) throw new Error('Não foi possível ler o áudio de origem para exportar.');
         sourceBlob = await audioRes.blob();
     } else {
-        throw new Error('The source audio file is unavailable.');
+        throw new Error('O arquivo de áudio de origem não está disponível.');
     }
 
     let coverToken = '';
     if (options.format === 'mp4') {
-        onStatus?.('Uploading cover art for MP4…');
+        onStatus?.('Enviando a capa para o MP4…');
         const coverBlob = await resolveCoverBlob(songState);
         if (coverBlob) {
             const coverRes = await fetch(`${apiUrl}/edit/audio/upload-cover`, {
@@ -515,8 +515,8 @@ export async function exportExtendedLoopViaServer({
 
     onStatus?.(
         options.format === 'mp4'
-            ? 'Rendering extended MP4 video with FFmpeg…'
-            : 'Rendering extended MP3 loop with FFmpeg…'
+            ? 'Renderizando o vídeo MP4 estendido com o FFmpeg…'
+            : 'Renderizando o loop MP3 estendido com o FFmpeg…'
     );
 
     let response;
@@ -534,19 +534,19 @@ export async function exportExtendedLoopViaServer({
         });
     } catch {
         throw new Error(
-            'The local FFmpeg export was interrupted. Make sure the Jukebox server is still running and try again.'
+            'A exportação local com FFmpeg foi interrompida. Confirme que o servidor do Jukebox continua rodando e tente de novo.'
         );
     }
 
     if (!response.ok) {
         const message = await response.text();
-        throw new Error(message || `FFmpeg loop export failed (${response.status})`);
+        throw new Error(message || `A exportação do loop com FFmpeg falhou (${response.status})`);
     }
 
     const result = await response.json();
-    if (!result.url) throw new Error('FFmpeg did not return an exported file URL.');
+    if (!result.url) throw new Error('O FFmpeg não devolveu o endereço do arquivo exportado.');
 
-    onStatus?.('Starting download…');
+    onStatus?.('Iniciando o download…');
     const link = document.createElement('a');
     link.href = result.url;
     link.download = result.filename || `${title || 'extended-loop'}.${options.format || 'mp3'}`;

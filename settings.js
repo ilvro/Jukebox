@@ -126,7 +126,7 @@ export function setActivePresetBackground({
 
     activePresetBg = {
         presetKey,
-        presetName: presetName || 'Current preset',
+        presetName: presetName || 'Preset atual',
         defaultUrl: defaultUrl || null,
         defaultFileName: defaultFileName || null,
         defaultBlob: defaultBlob || null,
@@ -155,7 +155,7 @@ export function clearActivePresetBackground() {
 async function dataUrlOrUrlToBlob(url) {
     const response = await fetch(url);
     if (!response.ok) {
-        throw new Error(`Could not read preset background (${response.status})`);
+        throw new Error(`Não foi possível ler o fundo do preset (${response.status})`);
     }
     return response.blob();
 }
@@ -260,10 +260,10 @@ function updatePresetBackgroundUI() {
 
     if (!activePresetBg) {
         if (presetBackgroundLabel) {
-            presetBackgroundLabel.textContent = 'Preset background:';
+            presetBackgroundLabel.textContent = 'Fundo do preset:';
         }
         if (presetBackgroundStatus) {
-            presetBackgroundStatus.textContent = 'Load a preset to customize its background.';
+            presetBackgroundStatus.textContent = 'Carregue um preset para personalizar o fundo dele.';
         }
         if (presetBackgroundActions) {
             presetBackgroundActions.hidden = true;
@@ -272,7 +272,7 @@ function updatePresetBackgroundUI() {
     }
 
     if (presetBackgroundLabel) {
-        presetBackgroundLabel.textContent = `Preset background (${activePresetBg.presetName}):`;
+        presetBackgroundLabel.textContent = `Fundo do preset (${activePresetBg.presetName}):`;
     }
     if (presetBackgroundActions) {
         presetBackgroundActions.hidden = false;
@@ -283,17 +283,17 @@ function updatePresetBackgroundUI() {
 
     if (presetBackgroundStatus) {
         if (!enabled) {
-            presetBackgroundStatus.textContent = 'Disabled — using default background.';
+            presetBackgroundStatus.textContent = 'Desativado — usando o fundo padrão.';
         } else if (activePresetBg.mode === 'custom') {
             presetBackgroundStatus.textContent = activePresetBg.isDefaultPreset
-                ? 'Using your custom image for this preset.'
-                : 'Using custom image (will be saved with Save Preset).';
+                ? 'Usando a sua imagem neste preset.'
+                : 'Usando imagem própria (será salva com Salvar preset).';
         } else if (activePresetBg.mode === 'none') {
-            presetBackgroundStatus.textContent = 'Removed — using default background.';
+            presetBackgroundStatus.textContent = 'Removido — usando o fundo padrão.';
         } else if (hasDefaultBg) {
-            presetBackgroundStatus.textContent = 'Using preset background.';
+            presetBackgroundStatus.textContent = 'Usando o fundo do preset.';
         } else {
-            presetBackgroundStatus.textContent = 'This preset has no background — using default background.';
+            presetBackgroundStatus.textContent = 'Este preset não tem fundo — usando o fundo padrão.';
         }
     }
 

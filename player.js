@@ -93,7 +93,7 @@ const waveformGenerationControllers = new Map();
 const MAX_WAVEFORM_WIDTH = 500;
 const MARKER_EVENT_TYPES = new Set(['fadeOut', 'stop', 'jump', 'smoothJump']);
 const MARKER_JUMP_EVENT_TYPES = new Set(['jump', 'smoothJump']);
-const MARKER_EVENT_LABELS = { fadeOut: 'Fade Out', stop: 'Stop', jump: 'Skip To', smoothJump: 'Fade To' };
+const MARKER_EVENT_LABELS = { fadeOut: 'Esmaecer saída', stop: 'Parar', jump: 'Pular para', smoothJump: 'Esmaecer para' };
 
 const MAX_WAVEFORM_WIDTH_LONG = 150;
 const MAX_CONCURRENT_GENERATIONS = 1;
@@ -119,7 +119,7 @@ function updateDuckButtonUI() {
     if (!duckBtn) return;
     duckBtn.classList.toggle('is-ducked', isDucked);
     duckBtn.setAttribute('aria-pressed', String(isDucked));
-    duckBtn.textContent = isDucked ? 'Ducked' : 'Duck';
+    duckBtn.textContent = isDucked ? 'Abafado' : 'Abafar';
 }
 
 function animateMasterVolumeTo(targetVolume, durationMs = DUCK_TRANSITION_MS) {
@@ -288,7 +288,7 @@ function createAudioElement(audioUrl, songId, songItem) {
             songId,
             src: audio.currentSrc || audio.src,
             code: mediaError?.code ?? null,
-            message: mediaError?.message || 'Unknown media error'
+            message: mediaError?.message || 'Erro de mídia desconhecido'
         });
         const state = getSongState(songId);
         if (state) {
@@ -759,13 +759,13 @@ function confirmRegionDeletion(selectedDuration, formatTime) {
 
         const title = document.createElement('h2');
         title.id = 'delete-region-title';
-        title.textContent = 'Delete selected region?';
+        title.textContent = 'Excluir a região selecionada?';
 
         const description = document.createElement('p');
         description.id = 'delete-region-description';
         description.textContent =
-            `This will remove ${formatTime(selectedDuration)} from the song and join the audio before and after it. ` +
-            'This cannot be undone inside Jukebox, and long songs may take a while to process.';
+            `Isto remove ${formatTime(selectedDuration)} da música e une o áudio de antes e de depois. ` +
+            'Não dá para desfazer dentro do Jukebox, e músicas longas podem demorar para processar.';
 
         const actions = document.createElement('div');
         actions.className = 'jukebox-confirm-actions';
@@ -773,12 +773,12 @@ function confirmRegionDeletion(selectedDuration, formatTime) {
         const cancelButton = document.createElement('button');
         cancelButton.type = 'button';
         cancelButton.className = 'jukebox-confirm-cancel';
-        cancelButton.textContent = 'Cancel';
+        cancelButton.textContent = 'Cancelar';
 
         const deleteButton = document.createElement('button');
         deleteButton.type = 'button';
         deleteButton.className = 'jukebox-confirm-delete';
-        deleteButton.textContent = 'Delete region';
+        deleteButton.textContent = 'Excluir região';
 
         let settled = false;
         const finish = confirmed => {
@@ -814,15 +814,15 @@ function confirmRegionDeletion(selectedDuration, formatTime) {
 }
 
 async function encodeAudioWithoutRegionViaServer(audioUrl, startTime, endTime, duration, onStatus, sourceFile) {
-    onStatus?.('Checking local FFmpeg server…');
+    onStatus?.('Verificando o servidor FFmpeg local…');
     try {
         const statusResponse = await fetch(`${AUDIO_EDIT_API_URL}/edit/audio/status`);
-        if (!statusResponse.ok) throw new Error('Audio edit endpoint is unavailable');
+        if (!statusResponse.ok) throw new Error('O serviço de edição de áudio não está disponível');
         const status = await statusResponse.json();
-        if (status.editVersion !== 3) throw new Error('Audio edit server is outdated');
+        if (status.editVersion !== 3) throw new Error('O servidor de edição de áudio está desatualizado');
     } catch (error) {
         throw new Error(
-            'Long audio editing needs the updated local Jukebox server. Restart it with "node server.js" and try again.'
+            'Editar áudio longo exige o servidor local do Jukebox atualizado. Reinicie com "node server.js" e tente de novo.'
         );
     }
 
@@ -833,9 +833,9 @@ async function encodeAudioWithoutRegionViaServer(audioUrl, startTime, endTime, d
     if (isExistingServerResult) {
         sourceResult = decodeURIComponent(new URL(audioUrl).pathname.split('/').pop());
     } else {
-        onStatus?.('Preparing long audio for FFmpeg…');
+        onStatus?.('Preparando o áudio longo para o FFmpeg…');
         if (!(sourceFile instanceof Blob)) {
-            throw new Error('The original audio file is unavailable. Reload the preset and try again.');
+            throw new Error('O arquivo de áudio original não está disponível. Recarregue o preset e tente de novo.');
         }
         // A File/Blob request body is streamed from its backing storage. Do
         // not fetch(blobUrl).blob() here: that can duplicate a multi-hour
@@ -843,7 +843,7 @@ async function encodeAudioWithoutRegionViaServer(audioUrl, startTime, endTime, d
         sourceBlob = sourceFile;
     }
 
-    onStatus?.('Copying and editing long audio on disk with FFmpeg…');
+    onStatus?.('Copiando e editando o áudio longo em disco com o FFmpeg…');
     let response;
     try {
         response = await fetch(`${AUDIO_EDIT_API_URL}/edit/audio/delete-region`, {
@@ -859,18 +859,18 @@ async function encodeAudioWithoutRegionViaServer(audioUrl, startTime, endTime, d
         });
     } catch (error) {
         throw new Error(
-            'The local FFmpeg edit was interrupted. Make sure the Jukebox server is still running and try again.'
+            'A edição local com FFmpeg foi interrompida. Confirme que o servidor do Jukebox continua rodando e tente de novo.'
         );
     }
 
     if (!response.ok) {
         const message = await response.text();
-        throw new Error(message || `FFmpeg edit failed (${response.status})`);
+        throw new Error(message || `A edição com FFmpeg falhou (${response.status})`);
     }
 
-    onStatus?.('Loading edited audio…');
+    onStatus?.('Carregando o áudio editado…');
     const result = await response.json();
-    if (!result.url) throw new Error('FFmpeg did not return an edited audio URL.');
+    if (!result.url) throw new Error('O FFmpeg não devolveu o endereço do áudio editado.');
 
     const start = Math.max(0, Math.min(startTime, duration));
     const end = Math.max(start, Math.min(endTime, duration));
@@ -895,13 +895,13 @@ async function encodeAudioWithoutRegion(audioUrl, startTime, endTime, onStatus, 
         );
     }
 
-    onStatus?.('Decoding audio…');
+    onStatus?.('Decodificando o áudio…');
     if (!sharedAudioContext) {
         sharedAudioContext = new (window.AudioContext || window.webkitAudioContext)();
     }
 
     const response = await fetch(audioUrl);
-    if (!response.ok) throw new Error(`Could not read audio (${response.status})`);
+    if (!response.ok) throw new Error(`Não foi possível ler o áudio (${response.status})`);
     const sourceBuffer = await sharedAudioContext.decodeAudioData(await response.arrayBuffer());
 
     const start = Math.max(0, Math.min(startTime, sourceBuffer.duration));
@@ -910,10 +910,10 @@ async function encodeAudioWithoutRegion(audioUrl, startTime, endTime, onStatus, 
     const endFrame = Math.floor(end * sourceBuffer.sampleRate);
     const outputFrames = sourceBuffer.length - (endFrame - startFrame);
     if (outputFrames < sourceBuffer.sampleRate * 0.05) {
-        throw new Error('The selection would delete the entire song. Leave at least a small part outside the selection.');
+        throw new Error('A seleção apagaria a música inteira. Deixe ao menos um trecho pequeno fora dela.');
     }
 
-    onStatus?.('Removing selected region…');
+    onStatus?.('Removendo a região selecionada…');
     const editedBuffer = sharedAudioContext.createBuffer(
         sourceBuffer.numberOfChannels,
         outputFrames,
@@ -927,11 +927,11 @@ async function encodeAudioWithoutRegion(audioUrl, startTime, endTime, onStatus, 
     }
 
     if (!window.lamejs) {
-        throw new Error('The MP3 encoder is unavailable. Reload the page while connected to the internet and try again.');
+        throw new Error('O codificador de MP3 não está disponível. Recarregue a página com a internet ligada e tente de novo.');
     }
 
     // Let the progress message paint before the synchronous MP3 encoder runs.
-    onStatus?.('Encoding edited MP3…');
+    onStatus?.('Codificando o MP3 editado…');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return {
         blob: encodeMp3(editedBuffer),
@@ -954,7 +954,7 @@ function waitForAudioMetadata(audio) {
         };
         const handleError = () => {
             cleanup();
-            reject(new Error('The edited audio could not be loaded.'));
+            reject(new Error('Não foi possível carregar o áudio editado.'));
         };
         audio.addEventListener('loadedmetadata', handleLoaded);
         audio.addEventListener('error', handleError);
@@ -1036,7 +1036,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     const formatTime = (timeInSeconds) => formatSafeTime(timeInSeconds, { fallback: '--:--' });
     
     const header = document.createElement('div');
-    header.textContent = `Marker at ${formatTime(markerTime)}`;
+    header.textContent = `Marcador em ${formatTime(markerTime)}`;
     header.style.color = '#2bdba0';
     header.style.fontSize = '0.8em';
     header.style.textTransform = 'uppercase';
@@ -1046,7 +1046,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     
     const smoothSkipItem = document.createElement('div');
     smoothSkipItem.className = 'context-menu-item';
-    smoothSkipItem.textContent = 'Smooth Skip';
+    smoothSkipItem.textContent = 'Salto suave';
     Object.assign(smoothSkipItem.style, {
         cursor: 'default',
         padding: '5px 5px 5px 15px',
@@ -1077,7 +1077,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
 
     const cutToItem = document.createElement('div');
     cutToItem.className = 'context-menu-item';
-    cutToItem.textContent = 'Cut To';
+    cutToItem.textContent = 'Cortar para';
     Object.assign(cutToItem.style, {
         cursor: 'default',
         padding: '5px 5px 5px 15px',
@@ -1109,7 +1109,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     menu.appendChild(cutToItem);
 
     const labelHeader = document.createElement('div');
-    labelHeader.textContent = 'Marker text';
+    labelHeader.textContent = 'Texto do marcador';
     labelHeader.style.color = '#2bdba0';
     labelHeader.style.fontSize = '0.8em';
     labelHeader.style.textTransform = 'uppercase';
@@ -1119,7 +1119,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     const labelInput = document.createElement('input');
     labelInput.type = 'text';
     labelInput.className = 'marker-label-input';
-    labelInput.placeholder = 'Add a note...';
+    labelInput.placeholder = 'Adicione uma nota…';
     labelInput.maxLength = 80;
     labelInput.value = songMarkerLabels[songId]?.[markerLabelKey(markerTime)] || '';
     labelInput.addEventListener('input', () => {
@@ -1139,7 +1139,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     menu.appendChild(labelInput);
 
     const colorHeader = document.createElement('div');
-    colorHeader.textContent = 'Marker color';
+    colorHeader.textContent = 'Cor do marcador';
     colorHeader.className = 'marker-option-header';
     menu.appendChild(colorHeader);
 
@@ -1150,8 +1150,8 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     const colorButton = document.createElement('button');
     colorButton.type = 'button';
     colorButton.className = 'marker-color-swatch';
-    colorButton.title = 'Choose marker color';
-    colorButton.setAttribute('aria-label', 'Choose marker color');
+    colorButton.title = 'Escolher a cor do marcador';
+    colorButton.setAttribute('aria-label', 'Escolher a cor do marcador');
     colorButton.setAttribute('aria-expanded', 'false');
     colorButton.style.backgroundColor = initialColor;
 
@@ -1162,7 +1162,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     const resetColorButton = document.createElement('button');
     resetColorButton.type = 'button';
     resetColorButton.className = 'marker-color-reset';
-    resetColorButton.textContent = 'Default';
+    resetColorButton.textContent = 'Padrão';
 
     const colorPicker = document.createElement('div');
     colorPicker.className = 'marker-color-picker';
@@ -1184,10 +1184,10 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
         return slider;
     };
 
-    const hueSlider = createColorSlider('Hue', 0, 359);
+    const hueSlider = createColorSlider('Matiz', 0, 359);
     hueSlider.classList.add('marker-color-hue');
-    const saturationSlider = createColorSlider('Saturation', 0, 100);
-    const lightnessSlider = createColorSlider('Lightness', 0, 100);
+    const saturationSlider = createColorSlider('Saturação', 0, 100);
+    const lightnessSlider = createColorSlider('Luminosidade', 0, 100);
 
     const hexRow = document.createElement('label');
     hexRow.className = 'marker-color-hex-row';
@@ -1272,7 +1272,7 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     colorControl.append(colorButton, colorValue, resetColorButton);
     menu.append(colorControl, colorPicker);
     const eventHeader = document.createElement('div');
-    eventHeader.textContent = 'Marker event';
+    eventHeader.textContent = 'Evento do marcador';
     eventHeader.className = 'marker-option-header';
 
     const eventPanel = document.createElement('div');
@@ -1377,19 +1377,19 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
 
     const eventTypeLabel = document.createElement('div');
     eventTypeLabel.className = 'marker-event-field';
-    eventTypeLabel.append('When reached');
+    eventTypeLabel.append('Ao chegar');
     const eventTypeSelect = createMarkerEventDropdown([
-        ['', 'Do nothing'],
-        ['fadeOut', 'Fade Out'],
-        ['stop', 'Stop'],
-        ['jump', 'Skip To'],
-        ['smoothJump', 'Fade To']
-    ], savedMarkerEvent?.type || '', 'Marker event');
+        ['', 'Não fazer nada'],
+        ['fadeOut', 'Esmaecer saída'],
+        ['stop', 'Parar'],
+        ['jump', 'Pular para'],
+        ['smoothJump', 'Esmaecer para']
+    ], savedMarkerEvent?.type || '', 'Evento do marcador');
     eventTypeLabel.appendChild(eventTypeSelect);
 
     const targetLabel = document.createElement('div');
     targetLabel.className = 'marker-event-field';
-    targetLabel.append('Destination');
+    targetLabel.append('Destino');
     const targetChoices = (songMarkers[songId] || [])
         .filter(time => Math.abs(time - markerTime) > MARKER_TIME_EPSILON)
         .map(time => [String(time), getMarkerDisplayName(songId, time)]);
@@ -1397,9 +1397,9 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
         ? String(findMarkerAtTime(songId, savedMarkerEvent.targetTime) ?? '')
         : '';
     const targetSelect = createMarkerEventDropdown(
-        targetChoices.length ? targetChoices : [['', 'No other markers']],
+        targetChoices.length ? targetChoices : [['', 'Nenhum outro marcador']],
         savedTarget,
-        'Destination marker'
+        'Marcador de destino'
     );
     targetLabel.appendChild(targetSelect);
 
@@ -1414,8 +1414,8 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
         label.append(input, document.createTextNode(text));
         return { label, input };
     };
-    const enabledControl = createEventCheckbox('Enabled', savedMarkerEvent?.enabled !== false);
-    const onceControl = createEventCheckbox('Once per play', savedMarkerEvent?.once !== false);
+    const enabledControl = createEventCheckbox('Ativado', savedMarkerEvent?.enabled !== false);
+    const onceControl = createEventCheckbox('Uma vez por reprodução', savedMarkerEvent?.once !== false);
     toggleRow.append(enabledControl.label, onceControl.label);
 
     const eventWarning = document.createElement('div');
@@ -1441,13 +1441,13 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
                 const targetTime = Number(targetSelect.value);
                 if (targetSelect.value === '' || !Number.isFinite(targetTime)) {
                     setMarkerEvent(songId, markerTime, null);
-                    eventWarning.textContent = 'Add another marker to use as the destination.';
+                    eventWarning.textContent = 'Adicione outro marcador para usar como destino.';
                     eventWarning.hidden = false;
                     updateWaveformProgress(audio, progressBar.previousElementSibling, progressBar);
                     return;
                 }
                 if (wouldCreateMarkerEventCycle(songId, markerTime, targetTime)) {
-                    eventWarning.textContent = 'This jump would create a marker cycle.';
+                    eventWarning.textContent = 'Este salto criaria um ciclo entre marcadores.';
                     eventWarning.hidden = false;
                     if (Number.isFinite(lastValidTarget)) targetSelect.value = String(lastValidTarget);
                     return;
@@ -1550,9 +1550,9 @@ function updateShowPlayerButtonLabel(activeCount = renderedTracks.size) {
     const isOpen = playerContainer.classList.contains('active');
     showPlayerBtn.setAttribute('aria-expanded', String(isOpen));
     if (isOpen) {
-        showPlayerBtn.textContent = activeCount > 0 ? `Hide Player (${activeCount})` : 'Hide Player';
+        showPlayerBtn.textContent = activeCount > 0 ? `Ocultar player (${activeCount})` : 'Ocultar player';
     } else {
-        showPlayerBtn.textContent = activeCount > 0 ? `Player (${activeCount})` : 'Show Player';
+        showPlayerBtn.textContent = activeCount > 0 ? `Player (${activeCount})` : 'Mostrar player';
     }
 }
 
@@ -1740,7 +1740,7 @@ function createTrackUI(songId, audio, playerContainer) {
             ? formatPlaybackTime(audio.duration)
             : '--:--';
         timeDisplay.textContent = `${currentTime} / ${totalTime}`;
-        timeDisplay.setAttribute('aria-label', `${currentTime} of ${totalTime}`);
+        timeDisplay.setAttribute('aria-label', `${currentTime} de ${totalTime}`);
     };
     updateTimeDisplay();
     titleContainer.appendChild(timeDisplay);
@@ -1760,8 +1760,8 @@ function createTrackUI(songId, audio, playerContainer) {
     pauseButton.type = 'button';
     pauseButton.className = 'track-pause-button';
     pauseButton.textContent = '⏸';
-    pauseButton.title = 'Pause';
-    pauseButton.setAttribute('aria-label', `Pause ${getSongTitle()}`);
+    pauseButton.title = 'Pausar';
+    pauseButton.setAttribute('aria-label', `Pausar ${getSongTitle()}`);
     pauseButton.addEventListener('click', event => {
         event.stopPropagation();
         const state = getSongState(songId);
@@ -1788,8 +1788,8 @@ function createTrackUI(songId, audio, playerContainer) {
     const updatePauseButton = () => {
         const paused = audio.paused;
         pauseButton.textContent = paused ? '▶' : '⏸';
-        pauseButton.title = paused ? 'Resume' : 'Pause';
-        pauseButton.setAttribute('aria-label', `${paused ? 'Resume' : 'Pause'} ${getSongTitle()}`);
+        pauseButton.title = paused ? 'Retomar' : 'Pausar';
+        pauseButton.setAttribute('aria-label', `${paused ? 'Retomar' : 'Pausar'} ${getSongTitle()}`);
         pauseButton.classList.toggle('paused', paused);
     };
     updatePauseButton();
@@ -1804,9 +1804,9 @@ function createTrackUI(songId, audio, playerContainer) {
         pinButton.classList.toggle('pinned', pinned);
         pinButton.setAttribute('aria-pressed', String(pinned));
         pinButton.title = pinned
-            ? 'Pinned layer: stays playing across scene changes (click to unpin)'
-            : 'Pin layer: keep playing when switching scenes';
-        pinButton.setAttribute('aria-label', `${pinned ? 'Unpin' : 'Pin'} ${getSongTitle()} across scenes`);
+            ? 'Camada fixada: continua tocando ao trocar de cena (clique para soltar)'
+            : 'Fixar camada: continua tocando ao trocar de cena';
+        pinButton.setAttribute('aria-label', `${pinned ? 'Soltar' : 'Fixar'} ${getSongTitle()} entre cenas`);
     };
     pinButton.addEventListener('click', event => {
         event.stopPropagation();
@@ -1845,7 +1845,7 @@ function createTrackUI(songId, audio, playerContainer) {
     const zoomIndicator = document.createElement('button');
     zoomIndicator.type = 'button';
     zoomIndicator.className = 'timeline-zoom-indicator';
-    zoomIndicator.title = 'Click to reset zoom (1×)';
+    zoomIndicator.title = 'Clique para redefinir o zoom (1×)';
     zoomIndicator.hidden = true;
     progressContainer.appendChild(zoomIndicator);
 
@@ -2091,7 +2091,7 @@ function createTrackUI(songId, audio, playerContainer) {
             ? getMarkerEvent(songId, hoveredMarkerTime)
             : null;
         const eventLabel = markerEvent
-            ? `${MARKER_EVENT_LABELS[markerEvent.type]}${markerEvent.enabled ? '' : ' (disabled)'}`
+            ? `${MARKER_EVENT_LABELS[markerEvent.type]}${markerEvent.enabled ? '' : ' (desativado)'}`
             : '';
         const tooltipBase = markerLabel || formatTime(hoveredMarkerTime ?? hoveredTime);
         timeTooltip.textContent = eventLabel ? `${tooltipBase} • ${eventLabel}` : tooltipBase;
@@ -2584,7 +2584,7 @@ function createTrackUI(songId, audio, playerContainer) {
         if (!confirmed) return;
 
         isEditingAudio = true;
-        const indicator = createAudioEditIndicator('Preparing audio edit…');
+        const indicator = createAudioEditIndicator('Preparando a edição de áudio…');
         const oldAudioUrl = audio.src;
         let replacementUrl = null;
         let oldUrlRevoked = false;
@@ -2621,7 +2621,7 @@ function createTrackUI(songId, audio, playerContainer) {
             pauseAudioImmediately(audio);
             updatePlayerUI();
 
-            indicator.textContent = 'Loading edited audio…';
+            indicator.textContent = 'Carregando o áudio editado…';
             replacementUrl = edit.audioUrl || URL.createObjectURL(edit.blob);
             if (edit.audioUrl) audio.crossOrigin = 'anonymous';
             audio.src = replacementUrl;
@@ -2703,7 +2703,7 @@ function createTrackUI(songId, audio, playerContainer) {
                 oldUrlRevoked = true;
             }
 
-            indicator.textContent = 'Selected region deleted ✓';
+            indicator.textContent = 'Região selecionada excluída ✓';
             setTimeout(() => indicator.remove(), 1800);
         } catch (error) {
             console.error('Could not delete selected audio region:', error);
@@ -2716,9 +2716,9 @@ function createTrackUI(songId, audio, playerContainer) {
             }
 
             indicator.classList.add('error');
-            indicator.textContent = 'Audio edit failed';
+            indicator.textContent = 'A edição de áudio falhou';
             setTimeout(() => indicator.remove(), 3000);
-            window.alert(error.message || 'Could not edit this audio.');
+            window.alert(error.message || 'Não foi possível editar este áudio.');
         } finally {
             isEditingAudio = false;
         }
@@ -2771,7 +2771,7 @@ function createTrackUI(songId, audio, playerContainer) {
                 arrayBuffer = await state.audioSource.arrayBuffer();
             } else if (audio.src) {
                 const response = await fetch(audio.src);
-                if (!response.ok) throw new Error('Could not read audio for seam refinement.');
+                if (!response.ok) throw new Error('Não foi possível ler o áudio para refinar a emenda.');
                 arrayBuffer = await response.arrayBuffer();
             }
             if (!arrayBuffer) return null;
@@ -2806,7 +2806,7 @@ function createTrackUI(songId, audio, playerContainer) {
         if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
             return;
         }
-        const songTitle = songElement?.querySelector('.title-input')?.value?.trim() || 'Track';
+        const songTitle = songElement?.querySelector('.title-input')?.value?.trim() || 'Faixa';
         const regionEffects = getRegionEffectKeys(progressBar, region);
         const defaultCrossfade = regionEffects.includes('smoothLoop')
             ? (Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2)
@@ -2823,7 +2823,7 @@ function createTrackUI(songId, audio, playerContainer) {
         if (!choice) return;
 
         isEditingAudio = true;
-        const indicator = createAudioEditIndicator('Preparing extended loop export…');
+        const indicator = createAudioEditIndicator('Preparando a exportação do loop estendido…');
         try {
             await exportExtendedLoopViaServer({
                 apiUrl: AUDIO_EDIT_API_URL,
@@ -2836,7 +2836,7 @@ function createTrackUI(songId, audio, playerContainer) {
             });
         } catch (error) {
             console.error('Error exporting extended loop:', error);
-            alert(error.message || 'Could not export the extended loop.');
+            alert(error.message || 'Não foi possível exportar o loop estendido.');
         } finally {
             indicator.remove();
             isEditingAudio = false;
@@ -4698,20 +4698,20 @@ export async function exportSongLoopRegion(songId) {
 
     const region = findActiveLoopRegionForSong(songId);
     if (!region) {
-        throw new Error('No looped region is selected on this track.');
+        throw new Error('Nenhuma região em loop está selecionada nesta faixa.');
     }
 
     const state = getSongState(songId);
     const audio = ensureSongAudio(songId);
     if (!state || !audio) {
-        throw new Error(`No audio found for song ${songId}`);
+        throw new Error(`Nenhum áudio encontrado para a música ${songId}`);
     }
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) {
         await waitForAudioMetadata(audio);
     }
 
     const songItem = getSongElement(songId);
-    const songTitle = songItem?.querySelector('.title-input')?.value?.trim() || 'Track';
+    const songTitle = songItem?.querySelector('.title-input')?.value?.trim() || 'Faixa';
     const defaultCrossfade = region.effects.includes('smoothLoop')
         ? (Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2)
         : 0;
@@ -4725,7 +4725,7 @@ export async function exportSongLoopRegion(songId) {
     });
     if (!choice) return;
 
-    const indicator = createAudioEditIndicator('Preparing extended loop export…');
+    const indicator = createAudioEditIndicator('Preparando a exportação do loop estendido…');
     try {
         await exportExtendedLoopViaServer({
             apiUrl: AUDIO_EDIT_API_URL,
@@ -4753,13 +4753,13 @@ export async function exportSongLoopRegion(songId) {
 // recording so the caller can show a progress indicator.
 export async function downloadSong(songId, onProgress) {
     if (typeof MediaRecorder === 'undefined') {
-        throw new Error('Your browser doesn\'t support MediaRecorder, so recording a download isn\'t possible here. Try Chrome or Firefox.');
+        throw new Error('Seu navegador não tem MediaRecorder, então não dá para gravar o download aqui. Tente o Chrome ou o Firefox.');
     }
 
     const state = getSongState(songId);
     const audio = ensureSongAudio(songId);
     if (!state || !audio) {
-        throw new Error(`No audio found for song ${songId}`);
+        throw new Error(`Nenhum áudio encontrado para a música ${songId}`);
     }
 
     const songItem = getSongElement(songId);
