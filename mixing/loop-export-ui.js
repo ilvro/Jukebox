@@ -60,14 +60,28 @@ export function promptExtendedLoopExport({
         overlay.setAttribute('role', 'presentation');
 
         const dialog = document.createElement('div');
-        dialog.className = 'jukebox-confirm-dialog jukebox-loop-export-dialog';
+        dialog.className = 'jukebox-confirm-dialog jukebox-loop-export-dialog mc-dialogo';
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
         dialog.setAttribute('aria-labelledby', 'export-loop-title');
 
+        const header = document.createElement('header');
+        header.className = 'mc-dialogo__cab';
+
         const heading = document.createElement('h2');
         heading.id = 'export-loop-title';
+        heading.className = 'mc-dialogo__titulo';
         heading.textContent = 'Exportar loop estendido';
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'mc-dialogo__fechar';
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', 'Fechar');
+        header.append(heading, closeBtn);
+
+        const body = document.createElement('div');
+        body.className = 'mc-dialogo__corpo mc-rolagem';
 
         const subtitle = document.createElement('p');
         subtitle.className = 'jukebox-loop-export-subtitle';
@@ -82,7 +96,7 @@ export function promptExtendedLoopExport({
         const titleInput = document.createElement('input');
         titleInput.id = 'loop-export-title-input';
         titleInput.type = 'text';
-        titleInput.className = 'jukebox-loop-export-input';
+        titleInput.className = 'jukebox-loop-export-input mc-campo';
         titleInput.value = state.title;
         titleInput.addEventListener('input', () => {
             state.title = titleInput.value;
@@ -94,7 +108,7 @@ export function promptExtendedLoopExport({
         durationField.className = 'jukebox-loop-export-field';
         const durationLabel = document.createElement('div');
         durationLabel.className = 'jukebox-loop-export-label';
-        durationLabel.innerHTML = '<span>Target length</span>';
+        durationLabel.innerHTML = '<span>Duração desejada</span>';
         const durationChips = document.createElement('div');
         durationChips.className = 'jukebox-loop-export-chips';
 
@@ -104,9 +118,7 @@ export function promptExtendedLoopExport({
         customMinutesInput.max = '60';
         customMinutesInput.step = '1';
         customMinutesInput.value = String(Math.round(state.targetDuration / 60));
-        customMinutesInput.className = 'jukebox-loop-export-input';
-        customMinutesInput.style.width = '78px';
-        customMinutesInput.style.padding = '4px 8px';
+        customMinutesInput.className = 'jukebox-loop-export-input mc-campo jukebox-loop-export-custom-min';
         customMinutesInput.title = 'Duração própria, em minutos';
         customMinutesInput.setAttribute('aria-label', 'Duração própria, em minutos');
 
@@ -245,7 +257,7 @@ export function promptExtendedLoopExport({
         fadeInInput.max = '15';
         fadeInInput.step = '0.5';
         fadeInInput.value = String(state.fadeIn);
-        fadeInInput.className = 'jukebox-loop-export-input';
+        fadeInInput.className = 'jukebox-loop-export-input mc-campo';
         fadeInInput.addEventListener('input', () => {
             state.fadeIn = Math.max(0, Number(fadeInInput.value) || 0);
             syncUI();
@@ -264,7 +276,7 @@ export function promptExtendedLoopExport({
         fadeOutInput.max = '20';
         fadeOutInput.step = '0.5';
         fadeOutInput.value = String(state.fadeOut);
-        fadeOutInput.className = 'jukebox-loop-export-input';
+        fadeOutInput.className = 'jukebox-loop-export-input mc-campo';
         fadeOutInput.addEventListener('input', () => {
             state.fadeOut = Math.max(0, Number(fadeOutInput.value) || 0);
             syncUI();
@@ -308,10 +320,11 @@ export function promptExtendedLoopExport({
 
         // Footer actions
         const actions = document.createElement('div');
-        actions.className = 'jukebox-confirm-actions jukebox-loop-export-actions';
+        actions.className = 'jukebox-confirm-actions jukebox-loop-export-actions mc-dialogo__acoes';
 
         const previewBtn = document.createElement('button');
         previewBtn.type = 'button';
+        previewBtn.className = 'mc-botao-leve';
         previewBtn.textContent = 'Ouvir a emenda';
         if (typeof onPreviewSeam === 'function') {
             previewBtn.addEventListener('click', () => {
@@ -326,12 +339,12 @@ export function promptExtendedLoopExport({
 
         const cancelButton = document.createElement('button');
         cancelButton.type = 'button';
-        cancelButton.className = 'jukebox-confirm-cancel';
+        cancelButton.className = 'jukebox-confirm-cancel mc-botao-leve';
         cancelButton.textContent = 'Cancelar';
 
         const exportButton = document.createElement('button');
         exportButton.type = 'button';
-        exportButton.className = 'jukebox-confirm-primary';
+        exportButton.className = 'jukebox-confirm-primary mc-botao mc-botao--cheio';
         exportButton.textContent = 'Exportar';
 
         rightActions.append(cancelButton, exportButton);
@@ -405,6 +418,7 @@ export function promptExtendedLoopExport({
             if (event.key === 'Escape') finish(null);
         };
 
+        closeBtn.addEventListener('click', () => finish(null));
         cancelButton.addEventListener('click', () => finish(null));
         exportButton.addEventListener('click', () => {
             finish({
@@ -418,8 +432,7 @@ export function promptExtendedLoopExport({
         dialog.addEventListener('mousedown', event => event.stopPropagation());
         document.addEventListener('keydown', handleKeydown);
 
-        dialog.append(
-            heading,
+        body.append(
             subtitle,
             titleField,
             durationField,
@@ -430,6 +443,7 @@ export function promptExtendedLoopExport({
             summary,
             actions
         );
+        dialog.append(header, body);
         overlay.appendChild(dialog);
         document.body.appendChild(overlay);
         syncUI();

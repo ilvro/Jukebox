@@ -751,33 +751,48 @@ function confirmRegionDeletion(selectedDuration, formatTime) {
         overlay.setAttribute('role', 'presentation');
 
         const dialog = document.createElement('div');
-        dialog.className = 'jukebox-confirm-dialog';
+        dialog.className = 'jukebox-confirm-dialog mc-dialogo';
         dialog.setAttribute('role', 'alertdialog');
         dialog.setAttribute('aria-modal', 'true');
         dialog.setAttribute('aria-labelledby', 'delete-region-title');
         dialog.setAttribute('aria-describedby', 'delete-region-description');
 
+        const header = document.createElement('header');
+        header.className = 'mc-dialogo__cab';
+
         const title = document.createElement('h2');
         title.id = 'delete-region-title';
+        title.className = 'mc-dialogo__titulo';
         title.textContent = 'Excluir a região selecionada?';
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'mc-dialogo__fechar';
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', 'Fechar');
+        header.append(title, closeBtn);
+
+        const body = document.createElement('div');
+        body.className = 'mc-dialogo__corpo';
 
         const description = document.createElement('p');
         description.id = 'delete-region-description';
+        description.className = 'mc-dialogo__texto';
         description.textContent =
             `Isto remove ${formatTime(selectedDuration)} da música e une o áudio de antes e de depois. ` +
             'Não dá para desfazer dentro do Jukebox, e músicas longas podem demorar para processar.';
 
         const actions = document.createElement('div');
-        actions.className = 'jukebox-confirm-actions';
+        actions.className = 'jukebox-confirm-actions mc-dialogo__acoes';
 
         const cancelButton = document.createElement('button');
         cancelButton.type = 'button';
-        cancelButton.className = 'jukebox-confirm-cancel';
+        cancelButton.className = 'jukebox-confirm-cancel mc-botao-leve';
         cancelButton.textContent = 'Cancelar';
 
         const deleteButton = document.createElement('button');
         deleteButton.type = 'button';
-        deleteButton.className = 'jukebox-confirm-delete';
+        deleteButton.className = 'jukebox-confirm-delete mc-botao mc-botao--perigo';
         deleteButton.textContent = 'Excluir região';
 
         let settled = false;
@@ -794,6 +809,7 @@ function confirmRegionDeletion(selectedDuration, formatTime) {
             if (event.key === 'Escape') finish(false);
         };
 
+        closeBtn.addEventListener('click', () => finish(false));
         cancelButton.addEventListener('click', () => finish(false));
         deleteButton.addEventListener('click', () => finish(true));
         overlay.addEventListener('mousedown', event => {
@@ -803,7 +819,8 @@ function confirmRegionDeletion(selectedDuration, formatTime) {
         document.addEventListener('keydown', handleKeydown);
 
         actions.append(cancelButton, deleteButton);
-        dialog.append(title, description, actions);
+        body.append(description, actions);
+        dialog.append(header, body);
         overlay.appendChild(dialog);
         document.body.appendChild(overlay);
         requestAnimationFrame(() => {
@@ -1019,106 +1036,56 @@ function createMarkerContextMenu(x, y, songId, markerTime, audio, progressBar, a
     }
     
     const menu = document.createElement('div');
-    menu.className = 'marker-context-menu';
-    Object.assign(menu.style, {
-        position: 'fixed',
-        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-        borderRadius: '5px',
-        padding: '10px',
-        zIndex: '1001',
-        opacity: '0',
-        visibility: 'hidden',
-        transform: 'translateY(-10px)',
-        transition: 'opacity 0.3s ease, transform 0.5s ease, visibility 0.3s',
-        minWidth: '150px'
-    });
+    menu.className = 'marker-context-menu mc-menu mc-rolagem';
+    menu.setAttribute('role', 'menu');
     
     const formatTime = (timeInSeconds) => formatSafeTime(timeInSeconds, { fallback: '--:--' });
     
     const header = document.createElement('div');
+    header.className = 'context-menu-section-header';
     header.textContent = `Marcador em ${formatTime(markerTime)}`;
-    header.style.color = '#2bdba0';
-    header.style.fontSize = '0.8em';
-    header.style.textTransform = 'uppercase';
-    header.style.padding = '5px';
-    header.style.marginBottom = '5px';
     menu.appendChild(header);
     
-    const smoothSkipItem = document.createElement('div');
-    smoothSkipItem.className = 'context-menu-item';
+    const smoothSkipItem = document.createElement('button');
+    smoothSkipItem.type = 'button';
+    smoothSkipItem.className = 'context-menu-item mc-menu__item';
     smoothSkipItem.textContent = 'Salto suave';
-    Object.assign(smoothSkipItem.style, {
-        cursor: 'default',
-        padding: '5px 5px 5px 15px',
-        transition: 'all 0.3s ease',
-        borderLeft: '2px solid transparent',
-        color: '#fff'
-    });
-    
-    smoothSkipItem.addEventListener('mouseover', () => {
-        smoothSkipItem.style.borderLeft = '2px solid #2bdba0';
-        smoothSkipItem.style.backgroundColor = 'rgba(43, 219, 160, 0.1)';
-    });
-    
-    smoothSkipItem.addEventListener('mouseout', () => {
-        smoothSkipItem.style.borderLeft = '2px solid transparent';
-        smoothSkipItem.style.backgroundColor = 'transparent';
-    });
     
     smoothSkipItem.addEventListener('click', () => {
         smoothSkipToMarker(audio, markerTime, progressBar, audioEffects);
         menu.style.opacity = '0';
-        menu.style.transform = 'translateY(-10px)';
+        menu.style.transform = 'translateY(-6px)';
         menu.style.visibility = 'hidden';
-        setTimeout(() => destroyMenu(), 300);
+        setTimeout(() => destroyMenu(), 220);
     });
     
     menu.appendChild(smoothSkipItem);
 
-    const cutToItem = document.createElement('div');
-    cutToItem.className = 'context-menu-item';
+    const cutToItem = document.createElement('button');
+    cutToItem.type = 'button';
+    cutToItem.className = 'context-menu-item mc-menu__item';
     cutToItem.textContent = 'Cortar para';
-    Object.assign(cutToItem.style, {
-        cursor: 'default',
-        padding: '5px 5px 5px 15px',
-        transition: 'all 0.3s ease',
-        borderLeft: '2px solid transparent',
-        color: '#fff'
-    });
-    
-    cutToItem.addEventListener('mouseover', () => {
-        cutToItem.style.borderLeft = '2px solid #2bdba0';
-        cutToItem.style.backgroundColor = 'rgba(43, 219, 160, 0.1)';
-    });
-    
-    cutToItem.addEventListener('mouseout', () => {
-        cutToItem.style.borderLeft = '2px solid transparent';
-        cutToItem.style.backgroundColor = 'transparent';
-    });
     
     cutToItem.addEventListener('click', () => {
         clearStaleLoopRegionsForTarget(progressBar, markerTime);
         audio.currentTime = markerTime;
         progressBar?._syncRegionAudioEffects?.(true);
         menu.style.opacity = '0';
-        menu.style.transform = 'translateY(-10px)';
+        menu.style.transform = 'translateY(-6px)';
         menu.style.visibility = 'hidden';
-        setTimeout(() => destroyMenu(), 300);
+        setTimeout(() => destroyMenu(), 220);
     });
     
     menu.appendChild(cutToItem);
 
     const labelHeader = document.createElement('div');
+    labelHeader.className = 'context-menu-section-header';
     labelHeader.textContent = 'Texto do marcador';
-    labelHeader.style.color = '#2bdba0';
-    labelHeader.style.fontSize = '0.8em';
-    labelHeader.style.textTransform = 'uppercase';
-    labelHeader.style.padding = '10px 5px 5px';
     menu.appendChild(labelHeader);
 
     const labelInput = document.createElement('input');
     labelInput.type = 'text';
-    labelInput.className = 'marker-label-input';
+    labelInput.className = 'marker-label-input mc-campo';
     labelInput.placeholder = 'Adicione uma nota…';
     labelInput.maxLength = 80;
     labelInput.value = songMarkerLabels[songId]?.[markerLabelKey(markerTime)] || '';
@@ -1750,7 +1717,7 @@ function createTrackUI(songId, audio, playerContainer) {
         const tagsSpan = document.createElement('span');
         tagsSpan.textContent = tags.split(',').join(' + ');
         tagsSpan.style.fontSize = '0.7em';
-        tagsSpan.style.color = '#888';
+        tagsSpan.style.color = 'var(--apagado)';
         titleContainer.appendChild(tagsSpan);
     }
     
@@ -3978,11 +3945,11 @@ function updateWaveformProgress(audio, canvas, progressBar, hoveredBar = -1, hov
                 (validDuration && hoveredTime >= 0 && 
                  barTime <= hoveredTime && 
                  barTime + (totalBarWidth / width * duration) >= hoveredTime)) {
-                mainColor = '#4affdb';
-                peakColor = '#2affdb';
+                mainColor = '#5ccfc9';
+                peakColor = '#5ccfc9';
             } else if (x <= progressPixel) {
-                mainColor = '#2bdbb0';
-                peakColor = '#1a9977';
+                mainColor = '#14b3ae';
+                peakColor = '#0d7b77';
             } else {
                 const matchingRegions = selectedRegionPixels.filter(region =>
                     x >= region.startPixel && x <= region.endPixel
@@ -4061,12 +4028,8 @@ function updateVolumeSlider(slider) {
     const min = slider.min || 0;
     const max = slider.max || 100;
     const percentage = ((value - min) / (max - min)) * 100;
-    
-    slider.style.background = `linear-gradient(to right, 
-        rgb(43, 219, 160) 0%, 
-        rgb(43, 219, 160) ${percentage}%, 
-        rgba(255, 255, 255, 0.2) ${percentage}%, 
-        rgba(255, 255, 255, 0.2) 100%)`;
+
+    slider.style.setProperty('--v', `${percentage}%`);
 }
 
 // smoothly animates volume using a curve that matches how we perceive loudness

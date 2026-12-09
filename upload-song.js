@@ -2193,14 +2193,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentSongItem = null;
 
     contextMenu.id = 'custom-context-menu';
-    contextMenu.style.position = 'fixed';
+    contextMenu.className = 'mc-menu mc-rolagem';
+    contextMenu.setAttribute('role', 'menu');
     contextMenu.style.display = 'none';
-    contextMenu.style.backgroundColor = 'rgba(0, 0, 0, 0.8)'; // darker as requested
-    contextMenu.style.color = '#fff';
-    contextMenu.style.padding = '10px';
-    contextMenu.style.borderRadius = '5px';
-    contextMenu.style.zIndex = '10000'; // high z-index to stay on top
-    contextMenu.style.cursor = 'default';
 
     let menuAnchor = null;
     const positionSongContextMenu = (setViewportAdjustment = false) => {
@@ -2256,15 +2251,13 @@ document.addEventListener('DOMContentLoaded', () => {
         positionSongContextMenu(true);
     });
 
-    // helper to create menu options with the visual style you liked
-    const createOption = (text, callback) => {
-        const opt = document.createElement('div');
+    const createOption = (text, callback, { danger = false } = {}) => {
+        const opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = danger ? 'mc-menu__item mc-menu__item--perigo' : 'mc-menu__item';
+        opt.setAttribute('role', 'menuitem');
         opt.textContent = text;
-        opt.style.padding = '5px 10px';
-        opt.style.cursor = 'pointer';
-        opt.onmouseover = () => opt.style.backgroundColor = '#444';
-        opt.onmouseout = () => opt.style.backgroundColor = 'transparent';
-        
+
         // use mousedown to execute BEFORE the global click listener closes the menu
         opt.addEventListener('mousedown', (e) => {
             e.preventDefault();
@@ -2275,6 +2268,12 @@ document.addEventListener('DOMContentLoaded', () => {
             contextMenu.style.display = 'none';
         });
         return opt;
+    };
+
+    const addSeparator = () => {
+        const sep = document.createElement('hr');
+        sep.className = 'mc-menu__sep';
+        contextMenu.appendChild(sep);
     };
 
     // adding options in order
@@ -2293,6 +2292,8 @@ document.addEventListener('DOMContentLoaded', () => {
     contextMenu.appendChild(createOption('Esmaecer saída', (item) => {
         fadeOut(item.dataset.songId);
     }));
+
+    addSeparator();
 
     contextMenu.appendChild(createOption('Baixar', async (item) => {
         const songId = item.dataset.songId;
@@ -2330,6 +2331,18 @@ document.addEventListener('DOMContentLoaded', () => {
         showFolderPicker(item);
     }));
 
+    addSeparator();
+
+    contextMenu.appendChild(createOption('Definir atalho (1–9)', (item) => {
+        startHotkeyAssignment(item);
+    }));
+
+    contextMenu.appendChild(createOption('Limpar atalho', (item) => {
+        clearHotkey(item.dataset.songId);
+    }));
+
+    addSeparator();
+
     contextMenu.appendChild(createOption('Excluir', (item) => {
         const songId = item.dataset.songId;
         // A song that has never been saved has no files to delete. Using its
@@ -2347,15 +2360,7 @@ document.addEventListener('DOMContentLoaded', () => {
         removeSongAudio(songId); // Releases all state, audio nodes and blob URLs.
         item.remove();
         document.dispatchEvent(new Event('songsUpdated'));
-    }));
-
-    contextMenu.appendChild(createOption('Definir atalho (1–9)', (item) => {
-        startHotkeyAssignment(item);
-    }));
-
-    contextMenu.appendChild(createOption('Limpar atalho', (item) => {
-        clearHotkey(item.dataset.songId);
-    }));
+    }, { danger: true }));
 
     document.body.appendChild(contextMenu);
 
@@ -2375,7 +2380,7 @@ function showEditGenresPopup(songItem) {
 
     const popup = document.createElement('div');
     popup.id = 'edit-genres-popup';
-    popup.className = 'popup';
+    popup.className = 'popup mc-dialogo';
     popup.setAttribute('role', 'dialog');
     popup.setAttribute('aria-modal', 'true');
     popup.setAttribute('aria-labelledby', 'edit-genres-title');
@@ -2384,12 +2389,12 @@ function showEditGenresPopup(songItem) {
     popup.style.pointerEvents = 'auto';
 
     const header = document.createElement('header');
-    header.className = 'popup-header settings-popup-header';
+    header.className = 'popup-header settings-popup-header mc-dialogo__cab';
 
     const title = document.createElement('h1');
     title.id = 'edit-genres-title';
-    title.className = 'settings-popup-title';
-    title.textContent = 'EDITAR GÊNEROS';
+    title.className = 'settings-popup-title mc-dialogo__titulo';
+    title.textContent = 'Editar gêneros';
 
     const buttonsContainer = document.createElement('div');
     buttonsContainer.className = 'upload-end-btns';
@@ -2397,8 +2402,8 @@ function showEditGenresPopup(songItem) {
     const cancelButton = document.createElement('button');
     cancelButton.id = 'edit-cancel';
     cancelButton.type = 'button';
-    cancelButton.className = 'red-button';
-    cancelButton.textContent = 'X';
+    cancelButton.className = 'mc-dialogo__fechar';
+    cancelButton.textContent = '×';
     cancelButton.setAttribute('aria-label', 'Fechar edição de gêneros');
 
     buttonsContainer.appendChild(cancelButton);
@@ -2406,7 +2411,7 @@ function showEditGenresPopup(songItem) {
     popup.appendChild(header);
 
     const content = document.createElement('div');
-    content.className = 'popup-content edit-genres-content';
+    content.className = 'popup-content edit-genres-content mc-dialogo__corpo mc-rolagem';
 
     const songTitleText = songItem.querySelector('.title-input')?.value?.trim();
     if (songTitleText) {
@@ -2428,7 +2433,7 @@ function showEditGenresPopup(songItem) {
     const tagsSection = document.createElement('section');
     tagsSection.className = 'settings-group';
     const tagsHeading = document.createElement('div');
-    tagsHeading.className = 'settings-section-label';
+    tagsHeading.className = 'settings-section-label mc-rotulo';
     tagsHeading.textContent = 'Contexto';
     tagsSection.appendChild(tagsHeading);
 
@@ -2457,7 +2462,7 @@ function showEditGenresPopup(songItem) {
     const genresSection = document.createElement('section');
     genresSection.className = 'settings-group';
     const genresHeading = document.createElement('div');
-    genresHeading.className = 'settings-section-label';
+    genresHeading.className = 'settings-section-label mc-rotulo';
     genresHeading.textContent = 'Clima e tipo';
     genresSection.appendChild(genresHeading);
 
@@ -2487,12 +2492,12 @@ function showEditGenresPopup(songItem) {
     popup.appendChild(content);
 
     const footer = document.createElement('div');
-    footer.className = 'edit-genres-footer';
+    footer.className = 'edit-genres-footer mc-dialogo__acoes';
 
     const saveButton = document.createElement('button');
     saveButton.id = 'edit-submit';
     saveButton.type = 'button';
-    saveButton.className = 'button';
+    saveButton.className = 'mc-botao mc-botao--cheio';
     saveButton.textContent = 'Salvar';
 
     footer.appendChild(saveButton);

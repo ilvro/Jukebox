@@ -462,97 +462,55 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
     }
 
     const menu = document.createElement('div');
-    menu.className = 'waveform-context-menu';
+    menu.className = 'waveform-context-menu mc-menu mc-rolagem';
     menu.id = 'waveform-context-menu';
-    Object.assign(menu.style, {
-        position: 'fixed',
-        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-        borderRadius: '5px',
-        padding: '10px',
-        zIndex: '1000',
-        opacity: '0',
-        visibility: 'hidden',
-        transform: 'translateY(-10px)',
-        transition: 'opacity 0.3s ease, transform 0.5s ease, visibility 0.3s',
-        minWidth: '150px'
-    });
+    menu.setAttribute('role', 'menu');
 
     const categories = effectsRegistry.getEffectsByCategory();
     let repositionMenu = () => {};
 
     if (typeof actions.togglePlayAndFadeOut === 'function') {
         const categoryHeader = document.createElement('div');
+        categoryHeader.className = 'context-menu-section-header';
         categoryHeader.textContent = 'Seleção';
-        categoryHeader.style.color = '#2bdba0';
-        categoryHeader.style.fontSize = '0.8em';
-        categoryHeader.style.textTransform = 'uppercase';
-        categoryHeader.style.padding = '5px';
         menu.appendChild(categoryHeader);
 
-        const playAndFadeItem = document.createElement('div');
-        playAndFadeItem.className = 'context-menu-item';
+        const playAndFadeItem = document.createElement('button');
+        playAndFadeItem.type = 'button';
+        playAndFadeItem.className = 'context-menu-item mc-menu__item';
         const updatePlayAndFadeLabel = () => {
             const active = Boolean(actions.isPlayAndFadeOutActive?.());
             playAndFadeItem.textContent = `${active ? '✓ ' : ''}Tocar e esmaecer saída`;
-            playAndFadeItem.style.color = active ? '#2bdba0' : '#fff';
+            playAndFadeItem.classList.toggle('is-active', active);
         };
-        Object.assign(playAndFadeItem.style, {
-            cursor: 'default',
-            padding: '5px 5px 5px 15px',
-            transition: 'all 0.3s ease',
-            borderLeft: '2px solid transparent',
-            color: '#fff'
-        });
         updatePlayAndFadeLabel();
-        playAndFadeItem.addEventListener('mouseover', () => {
-            playAndFadeItem.style.borderLeft = '2px solid #2bdba0';
-            playAndFadeItem.style.backgroundColor = 'rgba(43, 219, 160, 0.1)';
-        });
-        playAndFadeItem.addEventListener('mouseout', () => {
-            playAndFadeItem.style.borderLeft = '2px solid transparent';
-            playAndFadeItem.style.backgroundColor = 'transparent';
-        });
         playAndFadeItem.addEventListener('click', () => {
             actions.togglePlayAndFadeOut();
             updatePlayAndFadeLabel();
             menu.style.opacity = '0';
-            menu.style.transform = 'translateY(-10px)';
+            menu.style.transform = 'translateY(-6px)';
             menu.style.visibility = 'hidden';
-            setTimeout(() => destroyMenu(), 300);
+            setTimeout(() => destroyMenu(), 220);
         });
         menu.appendChild(playAndFadeItem);
 
         if (typeof actions.togglePlayAndStop === 'function') {
-            const playAndStopItem = document.createElement('div');
-            playAndStopItem.className = 'context-menu-item';
+            const playAndStopItem = document.createElement('button');
+            playAndStopItem.type = 'button';
+            playAndStopItem.className = 'context-menu-item mc-menu__item';
             const updatePlayAndStopLabel = () => {
                 const active = Boolean(actions.isPlayAndStopActive?.());
                 playAndStopItem.textContent = `${active ? '✓ ' : ''}Tocar e parar`;
-                playAndStopItem.style.color = active ? '#2bdba0' : '#fff';
+                playAndStopItem.classList.toggle('is-active', active);
             };
-            Object.assign(playAndStopItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
-                borderLeft: '2px solid transparent',
-                color: '#fff'
-            });
             updatePlayAndStopLabel();
-            playAndStopItem.addEventListener('mouseover', () => {
-                playAndStopItem.style.borderLeft = '2px solid #2bdba0';
-                playAndStopItem.style.backgroundColor = 'rgba(43, 219, 160, 0.1)';
-            });
-            playAndStopItem.addEventListener('mouseout', () => {
-                playAndStopItem.style.borderLeft = '2px solid transparent';
-                playAndStopItem.style.backgroundColor = 'transparent';
-            });
             playAndStopItem.addEventListener('click', () => {
                 actions.togglePlayAndStop();
                 updatePlayAndStopLabel();
                 menu.style.opacity = '0';
-                menu.style.transform = 'translateY(-10px)';
+                menu.style.transform = 'translateY(-6px)';
                 menu.style.visibility = 'hidden';
-                setTimeout(() => destroyMenu(), 300);
+                setTimeout(() => destroyMenu(), 220);
             });
             menu.appendChild(playAndStopItem);
         }
@@ -561,24 +519,10 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             actions.isRegionEffectActive?.('loop') || actions.isRegionEffectActive?.('smoothLoop')
         );
         if (typeof actions.previewLoopSeam === 'function' && hasLoopOnRegion) {
-            const previewSeamItem = document.createElement('div');
-            previewSeamItem.className = 'context-menu-item';
+            const previewSeamItem = document.createElement('button');
+            previewSeamItem.type = 'button';
+            previewSeamItem.className = 'context-menu-item mc-menu__item';
             previewSeamItem.textContent = 'Ouvir a emenda do loop';
-            Object.assign(previewSeamItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
-                borderLeft: '2px solid transparent',
-                color: '#7ed8ff'
-            });
-            previewSeamItem.addEventListener('mouseover', () => {
-                previewSeamItem.style.borderLeft = '2px solid #4a9eff';
-                previewSeamItem.style.backgroundColor = 'rgba(74, 158, 255, 0.14)';
-            });
-            previewSeamItem.addEventListener('mouseout', () => {
-                previewSeamItem.style.borderLeft = '2px solid transparent';
-                previewSeamItem.style.backgroundColor = 'transparent';
-            });
             previewSeamItem.addEventListener('click', () => {
                 actions.previewLoopSeam();
                 destroyMenu();
@@ -587,24 +531,10 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         }
 
         if (typeof actions.refineLoopSeam === 'function' && hasLoopOnRegion) {
-            const refineSeamItem = document.createElement('div');
-            refineSeamItem.className = 'context-menu-item';
+            const refineSeamItem = document.createElement('button');
+            refineSeamItem.type = 'button';
+            refineSeamItem.className = 'context-menu-item mc-menu__item';
             refineSeamItem.textContent = 'Refinar a emenda do loop';
-            Object.assign(refineSeamItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
-                borderLeft: '2px solid transparent',
-                color: '#7ed8ff'
-            });
-            refineSeamItem.addEventListener('mouseover', () => {
-                refineSeamItem.style.borderLeft = '2px solid #4a9eff';
-                refineSeamItem.style.backgroundColor = 'rgba(74, 158, 255, 0.14)';
-            });
-            refineSeamItem.addEventListener('mouseout', () => {
-                refineSeamItem.style.borderLeft = '2px solid transparent';
-                refineSeamItem.style.backgroundColor = 'transparent';
-            });
             refineSeamItem.addEventListener('click', () => {
                 actions.refineLoopSeam({ preview: true });
                 destroyMenu();
@@ -613,24 +543,10 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         }
 
         if (typeof actions.removeSelectedRegion === 'function') {
-            const removeSelectionItem = document.createElement('div');
-            removeSelectionItem.className = 'context-menu-item';
+            const removeSelectionItem = document.createElement('button');
+            removeSelectionItem.type = 'button';
+            removeSelectionItem.className = 'context-menu-item mc-menu__item';
             removeSelectionItem.textContent = 'Remover esta seleção';
-            Object.assign(removeSelectionItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
-                borderLeft: '2px solid transparent',
-                color: '#ffc46b'
-            });
-            removeSelectionItem.addEventListener('mouseover', () => {
-                removeSelectionItem.style.borderLeft = '2px solid #ffaa00';
-                removeSelectionItem.style.backgroundColor = 'rgba(255, 170, 0, 0.12)';
-            });
-            removeSelectionItem.addEventListener('mouseout', () => {
-                removeSelectionItem.style.borderLeft = '2px solid transparent';
-                removeSelectionItem.style.backgroundColor = 'transparent';
-            });
             removeSelectionItem.addEventListener('click', () => {
                 actions.removeSelectedRegion();
                 destroyMenu();
@@ -644,82 +560,34 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         if (hasPermanentActions) {
             const editDropdownToggle = document.createElement('button');
             editDropdownToggle.type = 'button';
-            editDropdownToggle.className = 'context-menu-item';
+            editDropdownToggle.className = 'context-menu-item mc-menu__item context-menu-subtoggle';
             editDropdownToggle.setAttribute('aria-expanded', 'false');
-            Object.assign(editDropdownToggle.style, {
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                width: '100%',
-                textAlign: 'left',
-                background: 'transparent',
-                border: 'none',
-                borderLeft: '2px solid transparent',
-                font: 'inherit',
-                fontSize: '0.9em',
-                cursor: 'pointer',
-                padding: '5px 8px 5px 15px',
-                marginTop: '2px',
-                transition: 'all 0.2s ease',
-                color: 'rgba(255, 255, 255, 0.68)'
-            });
 
             const arrow = document.createElement('span');
             arrow.textContent = '▸';
-            arrow.style.display = 'inline-block';
-            arrow.style.width = '10px';
-            arrow.style.fontSize = '0.85em';
 
             const label = document.createElement('span');
             label.textContent = 'Edição e exportação de áudio';
             editDropdownToggle.append(arrow, label);
 
             const editDropdownContent = document.createElement('div');
+            editDropdownContent.className = 'context-menu-sublist';
             editDropdownContent.hidden = true;
-            Object.assign(editDropdownContent.style, {
-                marginLeft: '10px',
-                borderLeft: '1px solid rgba(255, 255, 255, 0.14)',
-                paddingLeft: '4px'
-            });
 
-            editDropdownToggle.addEventListener('mouseover', () => {
-                editDropdownToggle.style.color = '#fff';
-                editDropdownToggle.style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
-            });
-            editDropdownToggle.addEventListener('mouseout', () => {
-                const open = !editDropdownContent.hidden;
-                editDropdownToggle.style.color = open ? '#fff' : 'rgba(255, 255, 255, 0.68)';
-                editDropdownToggle.style.backgroundColor = 'transparent';
-            });
             editDropdownToggle.addEventListener('click', event => {
                 event.stopPropagation();
                 const willOpen = editDropdownContent.hidden;
                 editDropdownContent.hidden = !willOpen;
                 arrow.textContent = willOpen ? '▾' : '▸';
                 editDropdownToggle.setAttribute('aria-expanded', String(willOpen));
-                editDropdownToggle.style.color = willOpen ? '#fff' : 'rgba(255, 255, 255, 0.68)';
                 requestAnimationFrame(() => repositionMenu());
             });
 
             if (typeof actions.exportExtendedLoop === 'function') {
-                const exportLoopItem = document.createElement('div');
-                exportLoopItem.className = 'context-menu-item';
+                const exportLoopItem = document.createElement('button');
+                exportLoopItem.type = 'button';
+                exportLoopItem.className = 'context-menu-item mc-menu__item';
                 exportLoopItem.textContent = 'Exportar loop estendido…';
-                Object.assign(exportLoopItem.style, {
-                    cursor: 'default',
-                    padding: '5px 5px 5px 12px',
-                    transition: 'all 0.3s ease',
-                    borderLeft: '2px solid transparent',
-                    color: '#2bdba0'
-                });
-                exportLoopItem.addEventListener('mouseover', () => {
-                    exportLoopItem.style.borderLeft = '2px solid #2bdba0';
-                    exportLoopItem.style.backgroundColor = 'rgba(43, 219, 160, 0.14)';
-                });
-                exportLoopItem.addEventListener('mouseout', () => {
-                    exportLoopItem.style.borderLeft = '2px solid transparent';
-                    exportLoopItem.style.backgroundColor = 'transparent';
-                });
                 exportLoopItem.addEventListener('click', () => {
                     actions.exportExtendedLoop();
                     destroyMenu();
@@ -728,24 +596,10 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
             }
 
             if (typeof actions.deleteSelectedRegion === 'function') {
-                const deleteRegionItem = document.createElement('div');
-                deleteRegionItem.className = 'context-menu-item';
+                const deleteRegionItem = document.createElement('button');
+                deleteRegionItem.type = 'button';
+                deleteRegionItem.className = 'context-menu-item mc-menu__item mc-menu__item--perigo';
                 deleteRegionItem.textContent = 'Excluir região selecionada…';
-                Object.assign(deleteRegionItem.style, {
-                    cursor: 'default',
-                    padding: '5px 5px 5px 12px',
-                    transition: 'all 0.3s ease',
-                    borderLeft: '2px solid transparent',
-                    color: '#ff8a72'
-                });
-                deleteRegionItem.addEventListener('mouseover', () => {
-                    deleteRegionItem.style.borderLeft = '2px solid #ee420e';
-                    deleteRegionItem.style.backgroundColor = 'rgba(238, 66, 14, 0.12)';
-                });
-                deleteRegionItem.addEventListener('mouseout', () => {
-                    deleteRegionItem.style.borderLeft = '2px solid transparent';
-                    deleteRegionItem.style.backgroundColor = 'transparent';
-                });
                 deleteRegionItem.addEventListener('click', () => {
                     actions.deleteSelectedRegion();
                     destroyMenu();
@@ -773,12 +627,8 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
 
     Object.entries(categories).forEach(([categoryName, effectKeys]) => {
         const categoryHeader = document.createElement('div');
+        categoryHeader.className = 'context-menu-section-header';
         categoryHeader.textContent = categoryName;
-        categoryHeader.style.color = '#2bdba0';
-        categoryHeader.style.fontSize = '0.8em';
-        categoryHeader.style.textTransform = 'uppercase';
-        categoryHeader.style.padding = '5px';
-        categoryHeader.style.marginTop = '5px';
         menu.appendChild(categoryHeader);
 
         effectKeys.forEach(key => {
@@ -788,33 +638,18 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                 actions.isRegionEffectActive?.(key) ?? effect.active;
             actions.loadRegionEffectSettings?.(key, effect);
 
-            const menuItem = document.createElement('div');
-            menuItem.className = 'context-menu-item';
+            const menuItem = document.createElement('button');
+            menuItem.type = 'button';
+            menuItem.className = 'context-menu-item mc-menu__item';
             menuItem.dataset.effectKey = key;
             menuItem.textContent = `${isRegionEffectActive() ? '✓ ' : ''}${effect.name}`;
-            Object.assign(menuItem.style, {
-                cursor: 'default',
-                padding: '5px 5px 5px 15px',
-                transition: 'all 0.3s ease',
-                borderLeft: '2px solid transparent',
-                color: isRegionEffectActive() ? '#2bdba0' : '#fff'
-            });
-
-            menuItem.addEventListener('mouseover', () => {
-                menuItem.style.borderLeft = '2px solid #2bdba0';
-                menuItem.style.backgroundColor = 'rgba(43, 219, 160, 0.1)';
-            });
-
-            menuItem.addEventListener('mouseout', () => {
-                menuItem.style.borderLeft = '2px solid transparent';
-                menuItem.style.backgroundColor = 'transparent';
-            });
+            menuItem.classList.toggle('is-active', Boolean(isRegionEffectActive()));
 
             menuItem.addEventListener('click', () => {
                 const isNowActive = actions.toggleRegionEffect
                     ? actions.toggleRegionEffect(key) : effectsRegistry.activateEffect(key);
                 menuItem.textContent = `${isNowActive ? '✓ ' : ''}${effect.name}`;
-                menuItem.style.color = isNowActive ? '#2bdba0' : '#fff';
+                menuItem.classList.toggle('is-active', Boolean(isNowActive));
 
                 if (FILTER_CONTROL_CONFIG[key]) {
                     const oldControls = menuItem.nextElementSibling?.classList.contains('filter-effect-controls')
@@ -836,7 +671,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                         const speedEffect = effectsRegistry.effects[speedKey];
                         const active = actions.isRegionEffectActive?.(speedKey) ?? Boolean(speedEffect?.active);
                         speedItem.textContent = `${active ? '✓ ' : ''}${speedEffect.name}`;
-                        speedItem.style.color = active ? '#2bdba0' : '#fff';
+                        speedItem.classList.toggle('is-active', Boolean(active));
                         if (!active && speedItem.nextElementSibling?.classList.contains('speed-effect-controls')) {
                             speedItem.nextElementSibling.remove();
                         }
@@ -861,7 +696,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
                         if (!loopItem || !loopEffect) return;
                         const active = actions.isRegionEffectActive?.(loopKey) ?? Boolean(loopEffect.active);
                         loopItem.textContent = `${active ? '✓ ' : ''}${loopEffect.name}`;
-                        loopItem.style.color = active ? '#2bdba0' : '#fff';
+                        loopItem.classList.toggle('is-active', Boolean(active));
                         if (loopKey === 'smoothLoop' && !active && loopItem.nextElementSibling?.classList.contains('smooth-loop-controls')) {
                             loopItem.nextElementSibling.remove();
                         }

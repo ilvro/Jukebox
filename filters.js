@@ -475,7 +475,7 @@ function createFolderAction(label, title, callback) {
 
 function createFolderOption(label, folder, onClick) {
     const option = document.createElement('div');
-    option.className = 'filter-option folder-option';
+    option.className = 'filter-option folder-option mc-menu__item';
     const isActive = folder !== null && folder === activeFolder;
     option.classList.toggle('selected', isActive);
 
@@ -518,7 +518,7 @@ function renderFolderMenu() {
     items.push(createFolderOption('+ Nova pasta', null, () => createFolder(setActiveFolder)));
     folderList.replaceChildren(...items);
 
-    folderButton.textContent = `${activeFolder ?? 'Pastas'}  ▼`;
+    folderButton.textContent = activeFolder ?? 'Pastas';
     folderButton.classList.toggle('selected', activeFolder !== null);
 }
 
@@ -533,12 +533,15 @@ function closeFolderPicker() {
 export function showFolderPicker(song) {
     closeFolderPicker();
     const picker = document.createElement('div');
-    picker.className = 'folder-picker';
+    picker.className = 'folder-picker mc-menu mc-rolagem';
+    picker.setAttribute('role', 'menu');
     const currentFolder = song.dataset.folder || null;
 
     const addOption = (label, callback) => {
-        const option = document.createElement('div');
-        option.className = 'folder-picker-option';
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'folder-picker-option mc-menu__item';
+        option.setAttribute('role', 'menuitem');
         option.textContent = label;
         option.addEventListener('click', () => {
             closeFolderPicker();

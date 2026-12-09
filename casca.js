@@ -1,5 +1,6 @@
-// A ligação do Jukebox com a casca da Mesa (`?casca=1`, ver Atlas/docs/PLATAFORMA.md §13): esconde o cabeçalho e o fundo próprios,
-// publica o título e as ações do espaço Som na barra da Mesa, atende `casca.navegar` e repassa o Ctrl K. Avulso, não faz nada.
+// A ligação do Jukebox com a casca da Mesa (`?casca=1`, ver Atlas/docs/PLATAFORMA.md §13): aplica os tokens da plataforma
+// (avulso e embutido) e, quando embutido, esconde o cabeçalho e o fundo próprios, publica título e ações na barra da Mesa,
+// atende `casca.navegar` e repassa o Ctrl K.
 import { conectarACasca, ehEmbutidoNaCasca, tokensDaPlataforma } from './vendor/mesa-core/index.js';
 import { getAllSongStates } from './song-state.mjs';
 import { getActiveSceneId, getScenesSnapshot } from './scenes.js';
@@ -7,6 +8,10 @@ import { pedidoDeCena, pedidoDeEfeito } from './mesa.js';
 import { montarAcoes, montarSubtitulo, atenderAcao, atenderNavegacao } from './casca-estado.mjs';
 
 export const embutido = ehEmbutidoNaCasca();
+
+for (const [nome, valor] of Object.entries(tokensDaPlataforma())) {
+    document.documentElement.style.setProperty(nome, valor);
+}
 
 const aberto = id => document.getElementById(id)?.classList.contains('active') === true;
 const clicar = id => document.getElementById(id)?.click();
@@ -84,11 +89,6 @@ function alternarMenu() {
 
 function iniciar() {
     document.documentElement.dataset.casca = '1';
-    for (const [nome, valor] of Object.entries(tokensDaPlataforma())) document.documentElement.style.setProperty(nome, valor);
-    const estilo = document.createElement('link');
-    estilo.rel = 'stylesheet';
-    estilo.href = './vendor/mesa-core/estilo-base.css';
-    document.head.appendChild(estilo);
 
     const comandos = {
         player: () => window.showPlayer?.(),

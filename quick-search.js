@@ -85,24 +85,24 @@ function ensureOverlay() {
     overlay.className = 'quick-search-overlay';
     overlay.hidden = true;
     overlay.innerHTML = `
-        <div class="quick-search-dialog" role="dialog" aria-modal="true" aria-label="Busca rápida">
+        <div class="quick-search-dialog mc-dialogo" role="dialog" aria-modal="true" aria-label="Busca rápida">
             <div class="quick-search-input-wrap">
                 <input
                     type="text"
                     id="quick-search-input"
-                    class="quick-search-input"
+                    class="quick-search-input mc-campo"
                     placeholder="Buscar músicas, cenas, pastas, tags…"
                     autocomplete="off"
                     spellcheck="false"
                 >
-                <kbd class="quick-search-kbd">Esc</kbd>
+                <kbd class="quick-search-kbd mc-tecla">Esc</kbd>
             </div>
-            <div class="quick-search-results" id="quick-search-results" role="listbox"></div>
+            <div class="quick-search-results mc-rolagem" id="quick-search-results" role="listbox"></div>
             <div class="quick-search-footer">
-                <span><kbd>Enter</kbd> Tocar / Cena</span>
-                <span><kbd>Shift+Enter</kbd> Esmaecer para</span>
-                <span><kbd>Alt+Enter</kbd> Cortar para</span>
-                <span><kbd>↑↓</kbd> Navegar</span>
+                <span><kbd class="mc-tecla">Enter</kbd> Tocar / Cena</span>
+                <span><kbd class="mc-tecla">Shift+Enter</kbd> Esmaecer para</span>
+                <span><kbd class="mc-tecla">Alt+Enter</kbd> Cortar para</span>
+                <span><kbd class="mc-tecla">↑↓</kbd> Navegar</span>
             </div>
         </div>
     `;
@@ -245,7 +245,7 @@ function renderResults() {
 
             const fadeBtn = document.createElement('button');
             fadeBtn.type = 'button';
-            fadeBtn.className = 'quick-search-action-btn';
+            fadeBtn.className = 'quick-search-action-btn mc-botao-leve';
             fadeBtn.textContent = 'Esmaecer para';
             fadeBtn.addEventListener('click', event => {
                 event.stopPropagation();
@@ -254,7 +254,7 @@ function renderResults() {
 
             const cutBtn = document.createElement('button');
             cutBtn.type = 'button';
-            cutBtn.className = 'quick-search-action-btn';
+            cutBtn.className = 'quick-search-action-btn mc-botao-leve';
             cutBtn.textContent = 'Cortar';
             cutBtn.addEventListener('click', event => {
                 event.stopPropagation();
