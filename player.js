@@ -9,6 +9,12 @@ import {
     updateProgressBarGradient,
     updateWaveformProgress
 } from './mixing/waveform.js';
+import {
+    activeFadeTargets,
+    criarFades,
+    redirectFadeTarget,
+    updateVolumeSlider
+} from './mixing/fades.js';
 import { setupAudioEffects } from './mixing/index.js';
 import {
     MARKER_EVENT_TYPES,
@@ -132,77 +138,31 @@ const AUDIO_EDIT_API_URL = 'http://localhost:3000';
 
 const REGION_HANDLE_HIT_RADIUS_PX = 8;
 
-const DUCK_TARGET_RATIO = 0.25;
-const DUCK_TRANSITION_MS = 600;
-let isDucked = false;
-let preDuckMasterVolume = null;
-let duckAnimationToken = 0;
+const {
+    toggleDucking,
+    handleMasterVolumeInput,
+    fadeOut,
+    stopSong,
+    stopAllWithFade,
+    fadeTo,
+    fadeIn,
+    cutTo
+} = criarFades({
+    duckBtn,
+    masterVolumeSlider,
+    mixMudou,
+    getSongElement,
+    pauseAudioImmediately,
+    updatePlayerUI,
+    ensureSongAudio,
+    applyAudioSeek,
+    playAudioSafely
+});
 
-function updateDuckButtonUI() {
-    if (!duckBtn) return;
-    duckBtn.classList.toggle('is-ducked', isDucked);
-    duckBtn.setAttribute('aria-pressed', String(isDucked));
-    duckBtn.textContent = isDucked ? 'Abafado' : 'Abafar';
-}
-
-function animateMasterVolumeTo(targetVolume, durationMs = DUCK_TRANSITION_MS) {
-    const token = ++duckAnimationToken;
-    const startVolume = getMasterVolume();
-    const clampedTarget = Math.max(0, Math.min(1, Number(targetVolume) || 0));
-    if (durationMs <= 0 || Math.abs(clampedTarget - startVolume) < 0.002) {
-        setMasterVolume(clampedTarget);
-        if (masterVolumeSlider) masterVolumeSlider.value = String(clampedTarget);
-        mixMudou('mestre');
-        return;
-    }
-
-    const startTime = performance.now();
-    const step = now => {
-        if (token !== duckAnimationToken) return;
-        const progress = Math.min(1, (now - startTime) / durationMs);
-        // Smooth ease-in-out curve for gentle narration transitions
-        const eased = progress < 0.5
-            ? 2 * progress * progress
-            : 1 - Math.pow(-2 * progress + 2, 2) / 2;
-        const current = startVolume + (clampedTarget - startVolume) * eased;
-        setMasterVolume(current);
-        if (masterVolumeSlider) masterVolumeSlider.value = String(Math.round(current * 100) / 100);
-        mixMudou('mestre');
-        if (progress < 1) {
-            requestAnimationFrame(step);
-        }
-    };
-    requestAnimationFrame(step);
-}
-
-function toggleDucking() {
-    if (!isDucked) {
-        const currentMaster = getMasterVolume();
-        preDuckMasterVolume = currentMaster;
-        isDucked = true;
-        updateDuckButtonUI();
-        const duckTarget = currentMaster > 0 ? Math.max(0.05, currentMaster * DUCK_TARGET_RATIO) : 0;
-        animateMasterVolumeTo(duckTarget, DUCK_TRANSITION_MS);
-    } else {
-        const restoreTarget = Number.isFinite(preDuckMasterVolume) ? preDuckMasterVolume : 1;
-        isDucked = false;
-        preDuckMasterVolume = null;
-        updateDuckButtonUI();
-        animateMasterVolumeTo(restoreTarget, DUCK_TRANSITION_MS);
-    }
-}
+export { fadeOut, fadeIn, fadeTo, cutTo, stopSong, stopAllWithFade };
 
 if (masterVolumeSlider) {
-    masterVolumeSlider.addEventListener('input', () => {
-        duckAnimationToken++;
-        if (isDucked) {
-            isDucked = false;
-            preDuckMasterVolume = null;
-            updateDuckButtonUI();
-        }
-        setMasterVolume(parseFloat(masterVolumeSlider.value));
-        mixMudou('mestre');
-    });
+    masterVolumeSlider.addEventListener('input', handleMasterVolumeInput);
 }
 
 if (duckBtn) {
@@ -3353,369 +3313,6 @@ function createTrackUI(songId, audio, playerContainer) {
             return { audioEffects, progressBar, emFade: Boolean(selectionFadeState) };
         }
     };
-}
-
-function updateVolumeSlider(slider) {
-    const value = slider.value;
-    const min = slider.min || 0;
-    const max = slider.max || 100;
-    const percentage = ((value - min) / (max - min)) * 100;
-
-    slider.style.setProperty('--v', `${percentage}%`);
-}
-
-// smoothly animates volume using a curve that matches how we perceive loudness
-// (loudness is logarithmic, not linear) instead of stepping volume in fixed linear increments.
-// fading in eases in (starts slow, speeds up near the end) and fading out eases out
-// (drops quickly at first, tapers off gently near silence) - this avoids the "sudden jump"
-// feeling you get with a plain linear ramp.
-const activeFadeTargets = new Map();
-
-function animateVolume(audio, startVolume, endVolume, duration, onComplete) {
-    const targetRef = {
-        value: endVolume,
-        startVolume,
-        startedAt: performance.now(),
-        duration: Math.max(0, duration)
-    };
-    activeFadeTargets.set(audio, targetRef);
-
-    let intervalId = null;
-
-    const step = () => {
-        if (activeFadeTargets.get(audio) !== targetRef) {
-            if (intervalId !== null) {
-                clearAccurateInterval(intervalId);
-                intervalId = null;
-            }
-            return;
-        }
-
-        const elapsed = performance.now() - targetRef.startedAt;
-        const progress = targetRef.duration <= 0
-            ? 1
-            : Math.min(elapsed / targetRef.duration, 1);
-        const isFadingIn = targetRef.value > targetRef.startVolume;
-        const eased = isFadingIn
-            ? progress * progress
-            : 1 - Math.pow(1 - progress, 2);
-
-        const currentVol = targetRef.startVolume +
-            (targetRef.value - targetRef.startVolume) * eased;
-        setTrackVolume(audio, currentVol);
-
-        if (progress >= 1) {
-            if (intervalId !== null) {
-                clearAccurateInterval(intervalId);
-                intervalId = null;
-            }
-            setTrackVolume(audio, targetRef.value);
-            if (activeFadeTargets.get(audio) === targetRef) {
-                activeFadeTargets.delete(audio);
-            }
-            onComplete?.();
-        }
-    };
-
-    step();
-    if (activeFadeTargets.get(audio) === targetRef && targetRef.duration > 0) {
-        intervalId = setAccurateInterval(step, 20);
-    }
-}
-
-// Redirect from the volume currently being heard and use only the time left
-// in the original fade. This prevents a late slider change from jumping back
-// onto the old 0 -> 100% curve on the next animation frame.
-function redirectFadeTarget(audio, newVolume) {
-    const targetRef = activeFadeTargets.get(audio);
-    if (!targetRef) return false;
-
-    const now = performance.now();
-    const elapsed = now - targetRef.startedAt;
-    targetRef.startVolume = getTrackVolume(audio);
-    targetRef.startedAt = now;
-    targetRef.duration = Math.max(0, targetRef.duration - elapsed);
-    targetRef.value = newVolume;
-    return true;
-}
-
-export function fadeOut(targetSongId) {
-    const fadeDuration = getFadeDuration();
-    const state = getSongState(targetSongId);
-    const audio = state?.audio;
-    if (!state || state.status !== 'playing' || !audio || audio.paused) return;
-    
-    const startVolume = getTrackVolume(audio);
-
-    animateVolume(audio, startVolume, 0, fadeDuration * 1000, () => {
-        // remember where playback stopped, so fadeTo/cutTo resume here later
-        state.currentTime = audio.currentTime;
-
-        pauseAudioImmediately(audio);
-        setTrackVolume(audio, state.volume ?? startVolume);
-
-        // mark the central state as stopped
-        state.status = 'stopped';
-
-        // remove playing class from grid (to remove the green color)
-        const songElement = getSongElement(targetSongId);
-        if (songElement) {
-            songElement.classList.remove('playing');
-        }
-
-        updatePlayerUI();
-    });
-}
-
-// instant stop for a single song, no fade — the "cut" counterpart to fadeOut
-export function stopSong(targetSongId) {
-    const state = getSongState(targetSongId);
-    if (!state) return;
-    const audio = state.audio;
-    if (state.status !== 'playing' || !audio) {
-        if (state.status === 'player-paused') {
-            state.status = 'stopped';
-            updatePlayerUI();
-        }
-        return;
-    }
-
-    // remember where playback stopped, so fadeTo/cutTo resume here later
-    state.currentTime = audio.currentTime;
-
-    pauseAudioImmediately(audio);
-    setTrackVolume(audio, state.volume ?? getTrackVolume(audio));
-    state.status = 'stopped';
-
-    const songElement = getSongElement(targetSongId);
-    if (songElement) {
-        songElement.classList.remove('playing');
-    }
-
-    updatePlayerUI();
-}
-
-export function stopAllWithFade(ms = 1000) {
-    const playing = getPlayingSongStates();
-    if (!playing.length) {
-        updatePlayerUI();
-        return Promise.resolve();
-    }
-
-    if (ms <= 0) {
-        playing.forEach(state => {
-            const { id, audio } = state;
-            if (audio) {
-                pauseAudioImmediately(audio);
-                setTrackVolume(audio, state.volume ?? getTrackVolume(audio));
-            }
-            const item = getSongElement(id);
-            item?.classList.remove('playing');
-            state.status = 'stopped';
-        });
-        updatePlayerUI();
-        return Promise.resolve();
-    }
-
-    return new Promise(resolve => {
-        let remaining = playing.length;
-        const done = () => {
-            remaining--;
-            if (remaining <= 0) {
-                updatePlayerUI();
-                resolve();
-            }
-        };
-
-        playing.forEach(state => {
-            const { id, audio } = state;
-            if (!audio || audio.paused) {
-                state.status = 'stopped';
-                done();
-                return;
-            }
-            const startVolume = getTrackVolume(audio);
-            animateVolume(audio, startVolume, 0, ms, () => {
-                state.currentTime = audio.currentTime;
-                pauseAudioImmediately(audio);
-                setTrackVolume(audio, state.volume ?? startVolume);
-                state.status = 'stopped';
-                const item = getSongElement(id);
-                item?.classList.remove('playing');
-                done();
-            });
-        });
-    });
-}
-
-export function fadeTo(targetSongId) {
-    const fadeDuration = getFadeDuration() * 1000; // ms
-    const targetItem = getSongElement(targetSongId);
-    
-    if (!targetItem) return;
-
-    const targetState = getSongState(targetSongId);
-    const targetAudio = ensureSongAudio(targetSongId);
-    if (!targetAudio) {
-        console.error(`No audio found for song ${targetSongId}`);
-        return;
-    }
-
-    const savedVolume = targetState.volume ?? 1;
-    const savedTime = targetState.currentTime ?? 0;
-
-    // fade out and stop all other active audios
-    getPlayingSongStates().forEach(state => {
-        const id = state.id;
-        if (id !== targetSongId) {
-            const audio = state.audio;
-            const item = getSongElement(id);
-            
-            const startVol = getTrackVolume(audio);
-            state.volume = startVol;
-            state.currentTime = audio.currentTime;
-            animateVolume(audio, startVol, 0, fadeDuration, () => {
-                pauseAudioImmediately(audio);
-                setTrackVolume(audio, state.volume ?? 1);
-                item?.classList.remove('playing');
-                state.status = 'stopped';
-                updatePlayerUI();
-            });
-        }
-    });
-
-    // if target audio is already playing, just fade volume smoothly
-    if (!targetAudio.paused && targetState.status === 'playing') {
-        const currentVol = getTrackVolume(targetAudio);
-        animateVolume(targetAudio, currentVol, savedVolume, fadeDuration);
-        updatePlayerUI();
-        return;
-    }
-
-    if (targetAudio.paused) {
-        setTrackVolume(targetAudio, 0);
-        applyAudioSeek(targetAudio, savedTime);
-        
-        (async () => {
-            try {
-                await playAudioSafely(targetAudio);
-                targetState.status = 'playing';
-                targetItem.classList.add('playing');
-                updatePlayerUI();
-                
-                animateVolume(targetAudio, 0, savedVolume, fadeDuration);
-            } catch (error) {
-                console.error("Error playing audio:", error);
-                targetState.status = 'stopped';
-                setTrackVolume(targetAudio, savedVolume);
-                updatePlayerUI();
-            }
-        })();
-    }
-}
-
-// starts a song from silence and fades it up to its saved volume, without
-// touching whatever else is currently playing — unlike fadeTo, which fades
-// everything else out first
-export function fadeIn(targetSongId) {
-    const fadeDuration = getFadeDuration() * 1000; // ms
-    const targetItem = getSongElement(targetSongId);
-    
-    if (!targetItem) return;
-
-    const targetState = getSongState(targetSongId);
-    const targetAudio = ensureSongAudio(targetSongId);
-    if (!targetAudio) {
-        console.error(`No audio found for song ${targetSongId}`);
-        return;
-    }
-
-    const savedVolume = targetState.volume ?? 1;
-    const savedTime = targetState.currentTime ?? 0;
-
-    // if it's already playing, just fade its volume up from where it is
-    if (!targetAudio.paused && targetState.status === 'playing') {
-        const currentVol = getTrackVolume(targetAudio);
-        animateVolume(targetAudio, currentVol, savedVolume, fadeDuration);
-        updatePlayerUI();
-        return;
-    }
-
-    if (targetAudio.paused) {
-        setTrackVolume(targetAudio, 0);
-        applyAudioSeek(targetAudio, savedTime);
-        
-        (async () => {
-            try {
-                await playAudioSafely(targetAudio);
-                targetState.status = 'playing';
-                targetItem.classList.add('playing');
-                updatePlayerUI();
-                
-                animateVolume(targetAudio, 0, savedVolume, fadeDuration);
-            } catch (error) {
-                console.error("Error playing audio:", error);
-                targetState.status = 'stopped';
-                setTrackVolume(targetAudio, savedVolume);
-                updatePlayerUI();
-            }
-        })();
-    } else {
-        const currentVol = getTrackVolume(targetAudio);
-        animateVolume(targetAudio, currentVol, savedVolume, fadeDuration);
-    }
-}
-
-// instant transition to selected audio
-export function cutTo(targetSongId) {
-    const targetItem = getSongElement(targetSongId);
-    
-    if (!targetItem) return;
-
-    const targetState = getSongState(targetSongId);
-    const targetAudio = ensureSongAudio(targetSongId);
-    if (!targetAudio) {
-        console.error(`No audio found for song ${targetSongId}`);
-        return;
-    }
-    const savedVolume = targetState.volume ?? 1;
-    const savedTime = targetState.currentTime ?? 0;
-
-    // stop everything else immediately
-    getPlayingSongStates().forEach(state => {
-        const id = state.id;
-        if (id !== targetSongId) {
-            const audio = state.audio;
-            const item = getSongElement(id);
-            
-            state.volume = getTrackVolume(audio);
-            state.currentTime = audio.currentTime;
-            
-            pauseAudioImmediately(audio);
-            setTrackVolume(audio, state.volume ?? 1);
-            item?.classList.remove('playing');
-            state.status = 'stopped';
-        }
-    });
-
-    // play target immediately
-    if (targetAudio.paused) {
-        applyAudioSeek(targetAudio, savedTime);
-        setTrackVolume(targetAudio, savedVolume);
-        
-        playAudioSafely(targetAudio).then(() => {
-            targetState.status = 'playing';
-            targetItem.classList.add('playing');
-            updatePlayerUI();
-        }).catch(error => {
-            targetState.status = 'stopped';
-            console.error("Error playing audio:", error);
-            updatePlayerUI();
-        });
-    } else {
-        setTrackVolume(targetAudio, savedVolume);
-        updatePlayerUI();
-    }
 }
 
 // Starts or resumes one song immediately while leaving every other active
