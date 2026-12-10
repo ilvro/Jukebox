@@ -1,4 +1,33 @@
 import { setupAudioEffects } from './mixing/index.js';
+import {
+    MARKER_EVENT_TYPES,
+    MARKER_JUMP_EVENT_TYPES,
+    MARKER_EVENT_LABELS,
+    MAX_MARKER_SNAP_TOLERANCE,
+    MARKER_HIT_RADIUS_PX,
+    REGION_MARKER_SNAP_RADIUS_PX,
+    MARKER_TIME_EPSILON,
+    DEFAULT_MARKER_COLOR,
+    getMarkerTolerance,
+    findClosestMarker,
+    snapToMarker,
+    addMarker,
+    removeMarker,
+    getMarkers,
+    setMarkers,
+    markerLabelKey,
+    normalizeMarkerEvent,
+    getMarkerEvent,
+    setMarkerEvent,
+    findMarkerAtTime,
+    wouldCreateMarkerEventCycle,
+    getMarkerDisplayName,
+    isValidMarkerColor,
+    lightenMarkerColor,
+    darkenRegionColor,
+    hexToHsl,
+    hslToHex
+} from './mixing/marcadores.mjs';
 import { loadDecodedAudioBuffer } from './mixing/effects/playback-effects.js';
 import {
     performSmoothSkip,
@@ -91,9 +120,6 @@ const waveformCache = new Map();
 const waveformGenerationQueue = new Map();
 const waveformGenerationControllers = new Map();
 const MAX_WAVEFORM_WIDTH = 500;
-const MARKER_EVENT_TYPES = new Set(['fadeOut', 'stop', 'jump', 'smoothJump']);
-const MARKER_JUMP_EVENT_TYPES = new Set(['jump', 'smoothJump']);
-const MARKER_EVENT_LABELS = { fadeOut: 'Esmaecer saída', stop: 'Parar', jump: 'Pular para', smoothJump: 'Esmaecer para' };
 
 const MAX_WAVEFORM_WIDTH_LONG = 150;
 const MAX_CONCURRENT_GENERATIONS = 1;
@@ -102,12 +128,7 @@ const LONG_AUDIO_SERVER_EDIT_DURATION = 10 * 60;
 const AUDIO_EDIT_API_URL = 'http://localhost:3000';
 let currentGenerations = 0;
 
-const MAX_MARKER_SNAP_TOLERANCE = 2.5;
-const MARKER_HIT_RADIUS_PX = 7;
-const REGION_MARKER_SNAP_RADIUS_PX = 12;
 const REGION_HANDLE_HIT_RADIUS_PX = 8;
-const MARKER_TIME_EPSILON = 0.001;
-const DEFAULT_MARKER_COLOR = '#ffaa00';
 
 const DUCK_TARGET_RATIO = 0.25;
 const DUCK_TRANSITION_MS = 600;
@@ -505,232 +526,6 @@ function addSongToPlayer(songElement, audioFile, imageFile = null, options = {})
         currentTime: 0
     });
     addClickListenerToSongItem(songElement);
-}
-
-function getMarkerTolerance(duration, element, radiusPx = MARKER_HIT_RADIUS_PX) {
-    const width = element?.getBoundingClientRect().width || element?.clientWidth || 0;
-    if (!Number.isFinite(duration) || duration <= 0 || width <= 0) {
-        return MAX_MARKER_SNAP_TOLERANCE;
-    }
-    return Math.min(MAX_MARKER_SNAP_TOLERANCE, (duration / width) * radiusPx);
-}
-
-function findClosestMarker(songId, time, tolerance) {
-    const markers = songMarkers[songId] || [];
-    let closestMarker = null;
-    let closestDistance = tolerance;
-
-    for (const marker of markers) {
-        const distance = Math.abs(marker - time);
-        if (distance <= closestDistance) {
-            closestMarker = marker;
-            closestDistance = distance;
-        }
-    }
-    return closestMarker;
-}
-
-function snapToMarker(songId, time, tolerance) {
-    return findClosestMarker(songId, time, tolerance) ?? time;
-}
-
-function addMarker(songId, time) {
-    if (!songMarkers[songId]) {
-        songMarkers[songId] = [];
-    }
-    
-    const exists = songMarkers[songId].some(marker => Math.abs(marker - time) <= MARKER_TIME_EPSILON);
-    if (!exists) {
-        songMarkers[songId].push(time);
-        songMarkers[songId].sort((a, b) => a - b);
-        return true;
-    }
-    return false;
-}
-
-function removeMarker(songId, time) {
-    if (!songMarkers[songId]) return false;
-    
-    const index = songMarkers[songId].findIndex(marker => Math.abs(marker - time) <= MARKER_TIME_EPSILON);
-    if (index !== -1) {
-        const key = markerLabelKey(songMarkers[songId][index]);
-        delete songMarkerLabels[songId]?.[key];
-        delete songMarkerColors[songId]?.[key];
-        delete songMarkerEvents[songId]?.[key];
-        Object.entries(songMarkerEvents[songId] || {}).forEach(([eventKey, event]) => {
-            if (MARKER_JUMP_EVENT_TYPES.has(event?.type) &&
-                Math.abs(Number(event.targetTime) - time) <= MARKER_TIME_EPSILON) {
-                delete songMarkerEvents[songId][eventKey];
-            }
-        });
-
-        songMarkers[songId].splice(index, 1);
-        return true;
-    }
-    return false;
-}
-
-function getMarkers(songId) {
-    return (songMarkers[songId] || []).map(time => {
-        const key = markerLabelKey(time);
-        const text = songMarkerLabels[songId]?.[key] || '';
-        const color = songMarkerColors[songId]?.[key] || '';
-        const event = normalizeMarkerEvent(songMarkerEvents[songId]?.[key]);
-        if (!text && !color && !event) return time;
-
-        const marker = { time };
-        if (text) marker.text = text;
-        if (color) marker.color = color;
-        if (event) marker.event = event;
-        return marker;
-    });
-}
-
-function setMarkers(songId, markers) {
-    songMarkerLabels[songId] = {};
-    songMarkerColors[songId] = {};
-    songMarkerEvents[songId] = {};
-    songMarkers[songId] = (markers || []).map(marker => {
-        if (typeof marker === 'number') return marker;
-        const time = Number(marker.time);
-        if (marker.text) songMarkerLabels[songId][markerLabelKey(time)] = marker.text;
-        if (isValidMarkerColor(marker.color)) {
-            songMarkerColors[songId][markerLabelKey(time)] = marker.color.toLowerCase();
-        }
-        const event = normalizeMarkerEvent(marker.event);
-        if (event) {
-            songMarkerEvents[songId][markerLabelKey(time)] = event;
-        }
-        return time;
-    }).filter(Number.isFinite).sort((a, b) => a - b);
-}
-
-function markerLabelKey(time) {
-    return Number(time).toFixed(3);
-}
-function normalizeMarkerEvent(event) {
-    if (!event || !MARKER_EVENT_TYPES.has(event.type)) return null;
-    const normalized = {
-        type: event.type,
-        enabled: event.enabled !== false,
-        once: event.once !== false
-    };
-    if (MARKER_JUMP_EVENT_TYPES.has(event.type)) {
-        const targetTime = Number(event.targetTime);
-        if (!Number.isFinite(targetTime)) return null;
-        normalized.targetTime = targetTime;
-    }
-    return normalized;
-}
-
-function getMarkerEvent(songId, markerTime) {
-    return normalizeMarkerEvent(songMarkerEvents[songId]?.[markerLabelKey(markerTime)]);
-}
-
-function setMarkerEvent(songId, markerTime, event) {
-    songMarkerEvents[songId] ||= {};
-    const key = markerLabelKey(markerTime);
-    const normalized = normalizeMarkerEvent(event);
-    if (normalized) songMarkerEvents[songId][key] = normalized;
-    else delete songMarkerEvents[songId][key];
-}
-
-function findMarkerAtTime(songId, time) {
-    if (!Number.isFinite(Number(time))) return null;
-    return (songMarkers[songId] || []).find(marker =>
-        Math.abs(marker - Number(time)) <= MARKER_TIME_EPSILON
-    ) ?? null;
-}
-
-function wouldCreateMarkerEventCycle(songId, sourceTime, targetTime) {
-    const sourceKey = markerLabelKey(sourceTime);
-    let current = findMarkerAtTime(songId, targetTime);
-    const visited = new Set();
-
-    while (current !== null) {
-        const key = markerLabelKey(current);
-        if (key === sourceKey || visited.has(key)) return true;
-        visited.add(key);
-        const event = getMarkerEvent(songId, current);
-        if (!event?.enabled || !MARKER_JUMP_EVENT_TYPES.has(event.type)) return false;
-        current = findMarkerAtTime(songId, event.targetTime);
-    }
-    return false;
-}
-
-function getMarkerDisplayName(songId, markerTime) {
-    const label = songMarkerLabels[songId]?.[markerLabelKey(markerTime)];
-    const minutes = Math.floor(markerTime / 60);
-    const seconds = Math.floor(markerTime % 60);
-    const time = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-    return label ? `${label} (${time})` : time;
-}
-
-function isValidMarkerColor(color) {
-    return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
-}
-
-function lightenMarkerColor(color, amount = 0.35) {
-    const normalized = isValidMarkerColor(color) ? color : DEFAULT_MARKER_COLOR;
-    const value = Number.parseInt(normalized.slice(1), 16);
-    const channels = [value >> 16, (value >> 8) & 255, value & 255]
-        .map(channel => Math.round(channel + (255 - channel) * amount));
-    return `#${channels.map(channel => channel.toString(16).padStart(2, '0')).join('')}`;
-}
-function darkenRegionColor(color, amount = 0.25) {
-    const normalized = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)
-        ? color
-        : DEFAULT_REGION_COLOR;
-    const value = Number.parseInt(normalized.slice(1), 16);
-    const channels = [value >> 16, (value >> 8) & 255, value & 255]
-        .map(channel => Math.round(channel * (1 - amount)));
-    return `#${channels.map(channel => channel.toString(16).padStart(2, '0')).join('')}`;
-}
-
-
-function hexToHsl(color) {
-    const value = Number.parseInt(color.slice(1), 16);
-    const r = (value >> 16) / 255;
-    const g = ((value >> 8) & 255) / 255;
-    const b = (value & 255) / 255;
-    const max = Math.max(r, g, b);
-    const min = Math.min(r, g, b);
-    const lightness = (max + min) / 2;
-    const delta = max - min;
-    let hue = 0;
-    let saturation = 0;
-
-    if (delta !== 0) {
-        saturation = delta / (1 - Math.abs(2 * lightness - 1));
-        if (max === r) hue = 60 * (((g - b) / delta) % 6);
-        else if (max === g) hue = 60 * ((b - r) / delta + 2);
-        else hue = 60 * ((r - g) / delta + 4);
-    }
-
-    return {
-        h: Math.round((hue + 360) % 360),
-        s: Math.round(saturation * 100),
-        l: Math.round(lightness * 100)
-    };
-}
-
-function hslToHex(hue, saturation, lightness) {
-    const h = ((Number(hue) % 360) + 360) % 360;
-    const s = Number(saturation) / 100;
-    const l = Number(lightness) / 100;
-    const chroma = (1 - Math.abs(2 * l - 1)) * s;
-    const section = h / 60;
-    const secondary = chroma * (1 - Math.abs((section % 2) - 1));
-    let [r, g, b] = section < 1 ? [chroma, secondary, 0]
-        : section < 2 ? [secondary, chroma, 0]
-        : section < 3 ? [0, chroma, secondary]
-        : section < 4 ? [0, secondary, chroma]
-        : section < 5 ? [secondary, 0, chroma]
-        : [chroma, 0, secondary];
-    const offset = l - chroma / 2;
-    return `#${[r, g, b]
-        .map(channel => Math.round((channel + offset) * 255).toString(16).padStart(2, '0'))
-        .join('')}`;
 }
 
 function createAudioEditIndicator(message) {
