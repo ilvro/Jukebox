@@ -4,7 +4,6 @@
 export const ACOES_DA_CASCA = ['gerenciar', 'player', 'cenas', 'atalhos', 'ajustes'];
 
 /** @param {number} n @param {string} um @param {string} varios */
-/** @param {number} n @param {string} um @param {string} varios */
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 /** `Cena “Nome” · 2 tocando`, `12 faixas · 2 tocando` ou `12 faixas`. */

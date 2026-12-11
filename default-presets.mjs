@@ -32,7 +32,6 @@ export const DEFAULT_PRESETS = Object.freeze([
 ]);
 
 /** @param {unknown} folder */
-/** @param {unknown} folder */
 function normalizePresetFolder(folder) {
     return String(folder || '')
         .replace(/^\.?\//, '')
@@ -40,12 +39,10 @@ function normalizePresetFolder(folder) {
 }
 
 /** @param {string} id */
-/** @param {string} id */
 export function getDefaultPresetById(id) {
     return DEFAULT_PRESETS.find((preset) => preset.id === id) || null;
 }
 
-/** @param {any} preset */
 /** @param {any} preset */
 export function getPresetFolderPath(preset) {
     const cleanFolder = normalizePresetFolder(preset?.folder);
@@ -53,12 +50,10 @@ export function getPresetFolderPath(preset) {
 }
 
 /** @param {any} preset */
-/** @param {any} preset */
 export function getPresetMetadataUrl(preset) {
     return `${getPresetFolderPath(preset)}preset_metadata.json`;
 }
 
-/** @param {any} preset */
 /** @param {any} preset */
 export function getPresetCoverUrl(preset) {
     if (!preset?.coverTitle) return '';
@@ -66,13 +61,11 @@ export function getPresetCoverUrl(preset) {
 }
 
 /** @param {any} preset */
-/** @param {any} preset */
 export function getPresetBackgroundUrl(preset) {
     if (!preset?.backgroundFile) return null;
     return `${getPresetFolderPath(preset)}${encodeURIComponent(String(preset.backgroundFile))}`;
 }
 
-/** @param {any} preset @param {unknown} currentTitle */
 /** @param {any} preset @param {unknown} currentTitle */
 export function buildPresetPublicAudioUrl(preset, currentTitle) {
     const cleanFolder = normalizePresetFolder(preset?.folder);

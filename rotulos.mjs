@@ -3,7 +3,6 @@
 // só o texto exibido passa por aqui.
 
 /** @type {Record<string, string>} */
-/** @type {Record<string, string>} */
 export const ROTULOS_DE_GENERO = {
     ambient: 'ambiente',
     investigation: 'investigação',

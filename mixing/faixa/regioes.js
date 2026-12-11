@@ -2,6 +2,7 @@
 import {
     MARKER_EVENT_LABELS,
     MARKER_TIME_EPSILON,
+    REGION_MARKER_SNAP_RADIUS_PX,
     addMarker,
     getMarkerEvent,
     getMarkerTolerance,
@@ -9,7 +10,6 @@ import {
     removeMarker,
     snapToMarker
 } from '../marcadores.mjs';
-import { REGION_MARKER_SNAP_RADIUS_PX } from '../marcadores.mjs';
 import { getSelectedRegions } from '../selection-regions.js';
 import {
     MAX_SAFE_WAVEFORM_DURATION,
@@ -89,7 +89,10 @@ export function criarRegioes(ctx) {
         return markers.findIndex(marker => Math.abs(marker - time) <= MARKER_TIME_EPSILON);
     };
 
-    /** @param {number} clientX */
+    /**
+     * @param {number} clientX
+     * @returns {{ region: SelectedRegion, edge: 'start' | 'end' } | null}
+     */
     const getRegionHandleAtClientX = (clientX) => {
         if (!Number.isFinite(audio.duration) || audio.duration <= 0) return null;
         const rect = waveformCanvas.getBoundingClientRect();
