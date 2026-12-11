@@ -55,13 +55,25 @@ export function criarFadeSelecao(ctx) {
         selectionFadeEnabled = regions.some(region => region.playAndFadeOut);
         selectionStopEnabled = regions.some(region => region.playAndStop);
     };
-    let selectionStopArmed = false;
     /** @type {TrackedSelectionState | null} */
     let selectionFadeState = null;
     /** @type {TrackedSelectionState | null} */
     let selectionStopRegion = null;
     /** @type {number | null} */
     let selectionFadeTimerId = null;
+
+    const clearSelectionStop = () => {
+        selectionStopRegion = null;
+    };
+
+    /** @param {SelectionRegion | null | undefined} region */
+    const armSelectionStop = (region) => {
+        selectionStopRegion = region ? {
+            regionId: region.id,
+            regionStart: region.start,
+            regionEnd: region.end
+        } : null;
+    };
 
     const stopSelectionFadeMonitor = () => {
         if (selectionFadeTimerId !== null) {
@@ -92,8 +104,7 @@ export function criarFadeSelecao(ctx) {
 
         if (getSelectedRegions(progressBar).length === 0) {
             restoreSelectionFadeVolume();
-            selectionStopArmed = false;
-            selectionStopRegion = null;
+            clearSelectionStop();
             stopSelectionFadeMonitor();
             return;
         }
@@ -104,8 +115,7 @@ export function criarFadeSelecao(ctx) {
             const restoredVolume = selectionFadeState?.startVolume ?? getTrackVolume(audio);
             const end = trackedRegion.regionEnd;
             selectionFadeState = null;
-            selectionStopArmed = false;
-            selectionStopRegion = null;
+            clearSelectionStop();
             const state = getSongState(songId);
             if (state) state.status = 'stopped';
             songElement?.classList.remove('playing');
@@ -125,8 +135,7 @@ export function criarFadeSelecao(ctx) {
 
         if (trackedRegion && currentTime < trackedRegion.regionStart) {
             restoreSelectionFadeVolume();
-            selectionStopArmed = false;
-            selectionStopRegion = null;
+            clearSelectionStop();
         }
 
         /** @param {'playAndStop' | 'playAndFadeOut'} property */
@@ -139,12 +148,7 @@ export function criarFadeSelecao(ctx) {
         };
         const currentStopRegion = chooseActionRegion('playAndStop');
         if (currentStopRegion && currentTime < currentStopRegion.end) {
-            selectionStopArmed = true;
-            selectionStopRegion = {
-                regionId: currentStopRegion.id,
-                regionStart: currentStopRegion.start,
-                regionEnd: currentStopRegion.end
-            };
+            armSelectionStop(currentStopRegion);
         }
 
         const currentFadeRegion = chooseActionRegion('playAndFadeOut');
@@ -196,8 +200,7 @@ export function criarFadeSelecao(ctx) {
     const resetSelectionFadeForEdit = () => {
         selectionFadeEnabled = false;
         selectionStopEnabled = false;
-        selectionStopArmed = false;
-        selectionStopRegion = null;
+        clearSelectionStop();
         delete songSelectionFadeEffects[songId];
         delete songSelectionStopEffects[songId];
         stopSelectionFadeMonitor();
@@ -211,12 +214,10 @@ export function criarFadeSelecao(ctx) {
     const clearRemovedRegionFade = (regionId, hasRemainingRegions) => {
         if (selectionFadeState?.regionId === regionId) restoreSelectionFadeVolume();
         if (selectionStopRegion?.regionId === regionId) {
-            selectionStopArmed = false;
-            selectionStopRegion = null;
+            clearSelectionStop();
         }
         if (!hasRemainingRegions) {
-            selectionStopArmed = false;
-            selectionStopRegion = null;
+            clearSelectionStop();
             delete songSelectionFadeEffects[songId];
             delete songSelectionStopEffects[songId];
             restoreSelectionFadeVolume();
@@ -236,6 +237,8 @@ export function criarFadeSelecao(ctx) {
         startSelectionFadeMonitor,
         stopSelectionFadeMonitor,
         restoreSelectionFadeVolume,
+        clearSelectionStop,
+        armSelectionStop,
         resetSelectionFadeForEdit,
         clearRemovedRegionFade,
         isEmFade: () => Boolean(selectionFadeState),

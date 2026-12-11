@@ -1,13 +1,9 @@
 import {
     MAX_WAVEFORM_WIDTH,
-    MAX_SAFE_WAVEFORM_DURATION,
     cancelWaveformGeneration,
     clearAllWaveforms,
     clearSongWaveform,
-    createLightweightWaveform,
-    generateWaveformLazy,
-    updateProgressBarGradient,
-    updateWaveformProgress
+    updateProgressBarGradient
 } from './mixing/waveform.js';
 import {
     activeFadeTargets,
@@ -23,59 +19,23 @@ import { criarFadeSelecao } from './mixing/faixa/fade-selecao.js';
 import { criarLoop } from './mixing/faixa/loop.js';
 import { setupAudioEffects } from './mixing/index.js';
 import {
-    MARKER_EVENT_TYPES,
-    MARKER_JUMP_EVENT_TYPES,
-    MARKER_EVENT_LABELS,
-    MAX_MARKER_SNAP_TOLERANCE,
-    MARKER_HIT_RADIUS_PX,
-    REGION_MARKER_SNAP_RADIUS_PX,
-    MARKER_TIME_EPSILON,
-    DEFAULT_MARKER_COLOR,
-    getMarkerTolerance,
     findClosestMarker,
-    snapToMarker,
-    addMarker,
-    removeMarker,
     getMarkers,
-    setMarkers,
-    markerLabelKey,
-    normalizeMarkerEvent,
-    getMarkerEvent,
-    setMarkerEvent,
-    findMarkerAtTime,
-    wouldCreateMarkerEventCycle,
-    getMarkerDisplayName,
-    isValidMarkerColor,
-    lightenMarkerColor,
-    darkenRegionColor,
-    hexToHsl,
-    hslToHex
+    setMarkers
 } from './mixing/marcadores.mjs';
-import { loadDecodedAudioBuffer } from './mixing/effects/playback-effects.js';
-import {
-    performSmoothSkip,
-    clearStaleLoopRegionsForTarget,
-    selectTriggeredMarkerEvent,
-    getNextScheduledMarkerEvent
-} from './mixing/smooth-skip.js';
 import { promptExtendedLoopExport, exportExtendedLoopViaServer } from './mixing/loop-export-ui.js';
-import { findBestLoopSeam } from './mixing/loop-seam.mjs';
 import { computeSfxVariation, hasPlaybackRateEffect, isSfxTrackElement } from './mixing/sfx-variation.mjs';
 import {
-    setMasterVolume,
-    getMasterVolume,
     setTrackVolume,
     getTrackVolume,
-    decodeAudioDataSafe,
     createRecordingTap,
     initializeAudioContext,
     releaseAudioContext,
-    getAudioContext,
     resumeAudioContextIfSuspended,
     muteTrackForPause,
     unmuteTrackForPlay
 } from './mixing/audio-context.js';
-import { clampSeekTime, computeProgressRatio, computeTimeFromRatio, computeWheelZoomFactor, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration, snapRegionBoundary } from './playback-guards.mjs';
+import { clampSeekTime, computeTimeFromRatio, createZoomModifierTracker, formatTime as formatSafeTime, hasValidDuration } from './playback-guards.mjs';
 import { getFadeDuration, isSfxMicroVariationEnabled } from './settings.js';
 import { setAccurateTimeout, setAccurateInterval, clearAccurateTimeout, clearAccurateInterval } from './background-timer.js';
 import {
@@ -92,7 +52,6 @@ import {
     getSelectedRegions,
     initializeSelectedRegions,
     normalizeSelectedRegions,
-    removeSelectedRegion,
     serializeSelectedRegions,
     setActiveSelectedRegion,
     setRegionEffectKeys,
@@ -111,12 +70,7 @@ import {
     registerSongState,
     removeSongState,
     selectEvictableAudioIds,
-    shouldSkipWaveformDecode,
     songActiveEffectsView as songActiveEffects,
-    songMarkerEventsView as songMarkerEvents,
-    songMarkerColorsView as songMarkerColors,
-    songMarkerLabelsView as songMarkerLabels,
-    songMarkersView as songMarkers,
     songRegionsView as songRegions,
     songSelectionFadeEffectsView as songSelectionFadeEffects,
     songSelectionStopEffectsView as songSelectionStopEffects
@@ -877,28 +831,9 @@ function createTrackUI(songId, audio, playerContainer) {
         getHoverState: () => getHoverState()
     });
 
-    const {
-        getHoverState,
-        setHoveredMarker,
-        getCurrentMarkerTolerance,
-        snapRegionTime,
-        findMarkerIndexAtTime,
-        getRegionHandleAtClientX,
-        updateRegionHandleCursor,
-        refreshWaveformOverlay,
-        limpar: limparRegioes
-    } = criarRegioes({
-        songId,
-        audio,
-        progressContainer,
-        progressBar,
-        waveformCanvas,
-        timeTooltip,
-        regionHandleHitRadiusPx: REGION_HANDLE_HIT_RADIUS_PX,
-        formatTime,
-        getExactTime: (event, canvas) => getExactTime(event, canvas),
-        updateTimeDisplay: () => updateTimeDisplay(),
-        applyAudioSeek
+    const formatTime = (timeInSeconds) => formatSafeTime(timeInSeconds, {
+        showMilliseconds: getTimelineZoom() >= 4,
+        fallback: '--:--'
     });
 
     // Older presets stored one { start, end } object. Initialization accepts
@@ -929,6 +864,30 @@ function createTrackUI(songId, audio, playerContainer) {
         }
     }
 
+    const {
+        getHoverState,
+        setHoveredMarker,
+        getCurrentMarkerTolerance,
+        snapRegionTime,
+        findMarkerIndexAtTime,
+        getRegionHandleAtClientX,
+        updateRegionHandleCursor,
+        refreshWaveformOverlay,
+        limpar: limparRegioes
+    } = criarRegioes({
+        songId,
+        audio,
+        progressContainer,
+        progressBar,
+        waveformCanvas,
+        timeTooltip,
+        regionHandleHitRadiusPx: REGION_HANDLE_HIT_RADIUS_PX,
+        formatTime,
+        getExactTime: (event, canvas) => getExactTime(event, canvas),
+        updateTimeDisplay: () => updateTimeDisplay(),
+        applyAudioSeek
+    });
+
     trackDiv.appendChild(progressContainer);
 
     const volumeControl = document.createElement('input');
@@ -943,11 +902,6 @@ function createTrackUI(songId, audio, playerContainer) {
     
     updateVolumeSlider(volumeControl);
     setTrackVolume(audio, initialVolume);
-
-    const formatTime = (timeInSeconds) => formatSafeTime(timeInSeconds, {
-        showMilliseconds: getTimelineZoom() >= 4,
-        fallback: '--:--'
-    });
 
     progressBar.addEventListener('input', () => {
         const nextTime = Number(progressBar.value);
@@ -972,19 +926,6 @@ function createTrackUI(songId, audio, playerContainer) {
         }
         updateVolumeSlider(volumeControl);
     });
-    
-    const { limpar: limparEventosMarcador } = criarEventosMarcador({
-        songId,
-        audio,
-        progressBar,
-        audioEffects,
-        activeSmoothSkips,
-        fadeOut,
-        stopSong,
-        smoothSkipToMarker,
-        updateTimeDisplay,
-        refreshWaveformOverlay
-    });
 
     progressBar.addEventListener('contextmenu', (event) => {
         event.preventDefault();
@@ -1002,6 +943,7 @@ function createTrackUI(songId, audio, playerContainer) {
     const {
         refreshSelectionActionFlags,
         startSelectionFadeMonitor,
+        stopSelectionFadeMonitor,
         restoreSelectionFadeVolume,
         isEmFade,
         limpar: limparFadeSelecao
@@ -1034,7 +976,7 @@ function createTrackUI(songId, audio, playerContainer) {
         toggleActiveRegionEffect: key => toggleActiveRegionEffect(key)
     });
 
-    let syncRegionAudioEffects = () => {};
+    let syncRegionAudioEffects = (force = false) => {};
     let defaultEffectSettings = {};
 
     const persistRegionConfiguration = () => {
@@ -1084,15 +1026,11 @@ function createTrackUI(songId, audio, playerContainer) {
             region.playAndFadeOut = !region.playAndFadeOut;
             if (region.playAndFadeOut) {
                 region.playAndStop = false;
-                selectionStopArmed = false;
-                selectionStopRegion = null;
+                fadeSelecao.clearSelectionStop();
                 startSelectionFadeMonitor();
             } else {
                 restoreSelectionFadeVolume();
             }
-            refreshSelectionActionFlags();
-            songSelectionFadeEffects[songId] = selectionFadeEnabled;
-            songSelectionStopEffects[songId] = selectionStopEnabled;
             persistRegionConfiguration();
             return region.playAndFadeOut;
         },
@@ -1107,15 +1045,7 @@ function createTrackUI(songId, audio, playerContainer) {
             }
 
             const currentRegion = findSelectedRegionAtTime(progressBar, audio.currentTime);
-            selectionStopArmed = region.playAndStop && currentRegion?.id === region.id;
-            selectionStopRegion = selectionStopArmed ? {
-                regionId: region.id,
-                regionStart: region.start,
-                regionEnd: region.end
-            } : null;
-            refreshSelectionActionFlags();
-            songSelectionFadeEffects[songId] = selectionFadeEnabled;
-            songSelectionStopEffects[songId] = selectionStopEnabled;
+            fadeSelecao.armSelectionStop(region.playAndStop && currentRegion?.id === region.id ? region : null);
             persistRegionConfiguration();
             if (region.playAndStop) startSelectionFadeMonitor();
             return region.playAndStop;
@@ -1154,6 +1084,19 @@ function createTrackUI(songId, audio, playerContainer) {
         removeSelectedRegion: removeCurrentSelectedRegion
     });
     defaultEffectSettings = structuredClone(audioEffects.getEffectSettings());
+
+    const { limpar: limparEventosMarcador } = criarEventosMarcador({
+        songId,
+        audio,
+        progressBar,
+        audioEffects,
+        activeSmoothSkips,
+        fadeOut,
+        stopSong,
+        smoothSkipToMarker,
+        updateTimeDisplay,
+        refreshWaveformOverlay
+    });
 
     const effectConflicts = {
         loop: new Set(['smoothLoop']),
@@ -1308,12 +1251,7 @@ function createTrackUI(songId, audio, playerContainer) {
         }
 
         pendingHotkeyEffects.delete(songId);
-        selectionFadeEnabled = false;
-        selectionStopEnabled = false;
-        selectionStopArmed = false;
-        selectionStopRegion = null;
-        delete songSelectionFadeEffects[songId];
-        delete songSelectionStopEffects[songId];
+        fadeSelecao.resetSelectionFadeForEdit();
 
         if (requestedEffects.length === 0) {
             clearSelectedRegions(progressBar);
@@ -1485,14 +1423,7 @@ function createTrackUI(songId, audio, playerContainer) {
                 });
                 openSelectedRegionMenu(event.pageX, event.pageY);
             } else if (isDoubleClick && !isOverMarker) {
-                selectionFadeEnabled = false;
-                selectionStopEnabled = false;
-                selectionStopArmed = false;
-                selectionStopRegion = null;
-                delete songSelectionFadeEffects[songId];
-                delete songSelectionStopEffects[songId];
-                stopSelectionFadeMonitor();
-                restoreSelectionFadeVolume();
+                fadeSelecao.resetSelectionFadeForEdit();
                 audioEffects.cleanup();
                 clearSelectedRegions(progressBar);
                 delete songRegions[songId];
@@ -1635,13 +1566,9 @@ function createTrackUI(songId, audio, playerContainer) {
 
             refreshSelectionActionFlags();
             const currentRegion = findSelectedRegionAtTime(progressBar, audio.currentTime);
-            selectionStopArmed = Boolean(currentRegion?.playAndStop);
-            selectionStopRegion = selectionStopArmed ? {
-                regionId: currentRegion.id,
-                regionStart: currentRegion.start,
-                regionEnd: currentRegion.end
-            } : null;
+            fadeSelecao.armSelectionStop(currentRegion?.playAndStop ? currentRegion : null);
 
+            const { selectionFadeEnabled, selectionStopEnabled } = fadeSelecao.getFlags();
             if (selectionFadeEnabled || selectionStopEnabled) {
                 startSelectionFadeMonitor();
             } else {
@@ -1668,6 +1595,7 @@ function createTrackUI(songId, audio, playerContainer) {
         getSceneState() {
             const regions = serializeSelectedRegions(progressBar);
             const activeRegion = getActiveSelectedRegion(progressBar);
+            const { selectionFadeEnabled, selectionStopEnabled } = fadeSelecao.getFlags();
             return {
                 regions,
                 // Kept for scenes created by older builds.
