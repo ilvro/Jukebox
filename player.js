@@ -16,6 +16,11 @@ import {
     updateVolumeSlider
 } from './mixing/fades.js';
 import { criarMenuMarcador } from './mixing/menu-marcador.js';
+import { criarZoom } from './mixing/faixa/zoom.js';
+import { criarRegioes } from './mixing/faixa/regioes.js';
+import { criarEventosMarcador } from './mixing/faixa/eventos-marcador.js';
+import { criarFadeSelecao } from './mixing/faixa/fade-selecao.js';
+import { criarLoop } from './mixing/faixa/loop.js';
 import { setupAudioEffects } from './mixing/index.js';
 import {
     MARKER_EVENT_TYPES,
@@ -855,99 +860,46 @@ function createTrackUI(songId, audio, playerContainer) {
     zoomIndicator.hidden = true;
     progressContainer.appendChild(zoomIndicator);
 
-    let timelineZoom = 1;
-    let zoomRedrawRaf = null;
-    const MAX_CANVAS_PIXEL_WIDTH = 8192;
-
-    const positionZoomIndicator = () => {
-        zoomIndicator.style.left = `${progressContainer.scrollLeft + progressContainer.clientWidth - zoomIndicator.offsetWidth - 5}px`;
-    };
-
-    const updateZoomIndicator = () => {
-        const roundedZoom = Math.round(timelineZoom * 10) / 10;
-        zoomIndicator.textContent = `${Number.isInteger(roundedZoom) ? roundedZoom : roundedZoom.toFixed(1)}×`;
-        zoomIndicator.hidden = timelineZoom <= 1.01;
-        if (!zoomIndicator.hidden) positionZoomIndicator();
-    };
-
-    const syncWaveformResolution = () => {
-        if (!waveformCanvas.waveformData) return;
-        const displayWidth = Math.min(
-            MAX_CANVAS_PIXEL_WIDTH,
-            Math.max(1, Math.round(waveformCanvas.getBoundingClientRect().width))
-        );
-        if (waveformCanvas.width !== displayWidth) waveformCanvas.width = displayWidth;
-        if (waveformCanvas.height !== 30) waveformCanvas.height = 30;
-        updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-    };
-
-    const setTimelineZoom = (newZoom, focusTime = audio.currentTime, anchorOffsetPx = null) => {
-        timelineZoom = newZoom <= 1.02 ? 1 : Math.min(32, newZoom);
-        const zoomedWidth = `calc(${timelineZoom * 100}% - 6px)`;
-        waveformCanvas.style.width = zoomedWidth;
-        progressBar.style.width = zoomedWidth;
-
-        // Update scrollLeft synchronously right after resizing so rapid
-        // consecutive wheel ticks keep the exact cursor timestamp anchored.
-        if (timelineZoom === 1) {
-            progressContainer.scrollLeft = 0;
-        } else if (Number.isFinite(audio.duration) && audio.duration > 0) {
-            const focusRatio = Math.min(1, Math.max(0, focusTime / audio.duration));
-            const canvasWidth = waveformCanvas.offsetWidth || waveformCanvas.getBoundingClientRect().width;
-            const focusX = focusRatio * canvasWidth;
-            const anchor = Number.isFinite(anchorOffsetPx)
-                ? anchorOffsetPx
-                : progressContainer.clientWidth / 2;
-            progressContainer.scrollLeft = Math.max(0, focusX - anchor);
-        }
-
-        updateZoomIndicator();
-
-        if (zoomRedrawRaf !== null) cancelAnimationFrame(zoomRedrawRaf);
-        zoomRedrawRaf = requestAnimationFrame(() => {
-            zoomRedrawRaf = null;
-            syncWaveformResolution();
-            positionZoomIndicator();
-        });
-    };
-
-    zoomIndicator.addEventListener('mousedown', event => {
-        event.stopPropagation();
-    });
-    zoomIndicator.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-        setTimelineZoom(1);
+    const {
+        getTimelineZoom,
+        syncWaveformResolution,
+        updateZoomIndicator,
+        zoomByWheel,
+        limpar: limparZoom
+    } = criarZoom({
+        audio,
+        progressContainer,
+        waveformCanvas,
+        progressBar,
+        zoomIndicator,
+        zoomModifier,
+        getExactTime: (event, canvas) => getExactTime(event, canvas),
+        getHoverState: () => getHoverState()
     });
 
-    progressContainer.addEventListener('scroll', positionZoomIndicator, { passive: true });
-
-    const zoomByWheel = event => {
-        const zoomFactor = computeWheelZoomFactor(event.deltaY, event.deltaX, event.deltaMode);
-        if (zoomFactor === 1) return;
-        const containerRect = progressContainer.getBoundingClientRect();
-        const anchorOffsetPx = Math.max(0, Math.min(containerRect.width, event.clientX - containerRect.left));
-        const focusTime = hasValidDuration(audio.duration)
-            ? getExactTime(event, waveformCanvas)
-            : audio.currentTime;
-        setTimelineZoom(timelineZoom * zoomFactor, focusTime, anchorOffsetPx);
-    };
-
-    const handleTimelineWheel = event => {
-        if (zoomModifier.isActive(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            zoomByWheel(event);
-            return;
-        }
-        // When zoomed in, allow vertical mouse wheel over the timeline to pan horizontally.
-        if (timelineZoom > 1 && event.currentTarget === progressContainer && event.deltaY) {
-            event.preventDefault();
-            progressContainer.scrollLeft += event.deltaY;
-            positionZoomIndicator();
-        }
-    };
-    progressContainer.addEventListener('wheel', handleTimelineWheel, { passive: false });
+    const {
+        getHoverState,
+        setHoveredMarker,
+        getCurrentMarkerTolerance,
+        snapRegionTime,
+        findMarkerIndexAtTime,
+        getRegionHandleAtClientX,
+        updateRegionHandleCursor,
+        refreshWaveformOverlay,
+        limpar: limparRegioes
+    } = criarRegioes({
+        songId,
+        audio,
+        progressContainer,
+        progressBar,
+        waveformCanvas,
+        timeTooltip,
+        regionHandleHitRadiusPx: REGION_HANDLE_HIT_RADIUS_PX,
+        formatTime,
+        getExactTime: (event, canvas) => getExactTime(event, canvas),
+        updateTimeDisplay: () => updateTimeDisplay(),
+        applyAudioSeek
+    });
 
     // Older presets stored one { start, end } object. Initialization accepts
     // that shape and transparently migrates it to the multi-region list.
@@ -993,7 +945,7 @@ function createTrackUI(songId, audio, playerContainer) {
     setTrackVolume(audio, initialVolume);
 
     const formatTime = (timeInSeconds) => formatSafeTime(timeInSeconds, {
-        showMilliseconds: timelineZoom >= 4,
+        showMilliseconds: getTimelineZoom() >= 4,
         fallback: '--:--'
     });
 
@@ -1020,870 +972,74 @@ function createTrackUI(songId, audio, playerContainer) {
         }
         updateVolumeSlider(volumeControl);
     });
-
-    let hoveredBar = -1;
-    let hoveredTime = -1;
-    let hoveredMarker = -1;
-    let hoveredRegionHandle = null;
-    const getCurrentMarkerTolerance = () => getMarkerTolerance(audio.duration, waveformCanvas);
-    const getCurrentRegionSnapTolerance = () => getMarkerTolerance(audio.duration, waveformCanvas, REGION_MARKER_SNAP_RADIUS_PX);
-    const snapRegionTime = (time, bypass = false) => snapRegionBoundary(time, {
-        markers: songMarkers[songId] || [],
-        duration: audio.duration,
-        tolerance: getCurrentRegionSnapTolerance(),
-        bypass
-    });
-    const findMarkerIndexAtTime = (time) => {
-        const markers = songMarkers[songId] || [];
-        return markers.findIndex(marker => Math.abs(marker - time) <= MARKER_TIME_EPSILON);
-    };
-    const getRegionHandleAtClientX = (clientX) => {
-        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return null;
-        const rect = waveformCanvas.getBoundingClientRect();
-        if (rect.width <= 0) return null;
-        let closest = null;
-        let closestDistance = REGION_HANDLE_HIT_RADIUS_PX;
-        getSelectedRegions(progressBar).forEach(region => {
-            ['start', 'end'].forEach(edge => {
-                const edgeX = rect.left + (region[edge] / audio.duration) * rect.width;
-                const distance = Math.abs(clientX - edgeX);
-                if (distance < closestDistance ||
-                    (!closest && distance <= closestDistance) ||
-                    (distance === closestDistance && region.id === progressBar.activeRegionId)) {
-                    closest = { region, edge };
-                    closestDistance = distance;
-                }
-            });
-        });
-        return closest;
-    };
-
-    const updateRegionHandleCursor = (clientX) => {
-        hoveredRegionHandle = getRegionHandleAtClientX(clientX);
-        progressContainer.classList.toggle('region-handle-hover', hoveredRegionHandle !== null);
-    };
-
-    progressContainer.addEventListener('mousemove', (event) => {
-        const rect = waveformCanvas.getBoundingClientRect();
-        const mouseX = event.clientX - rect.left;
-        const computedHoveredTime = rect.width > 0
-            ? computeTimeFromRatio(mouseX / rect.width, audio.duration)
-            : null;
-        hoveredTime = computedHoveredTime ?? -1;
-        
-        const canvasX = (mouseX / rect.width) * waveformCanvas.width;
-        updateRegionHandleCursor(event.clientX);
-        const barWidth = 2;
-        const gap = 1;
-        const totalBarWidth = barWidth + gap;
-        const newHoveredBar = Math.floor(canvasX / totalBarWidth);
-        
-        const markers = songMarkers[songId] || [];
-        let newHoveredMarker = -1;
-        let closestMarkerDistance = getCurrentMarkerTolerance();
-        for (let i = 0; i < markers.length; i++) {
-            const markerDistance = Math.abs(hoveredTime - markers[i]);
-            if (markerDistance <= closestMarkerDistance) {
-                newHoveredMarker = i;
-                closestMarkerDistance = markerDistance;
-            }
-        }
-
-        const hoveredMarkerTime = newHoveredMarker >= 0 ? markers[newHoveredMarker] : null;
-        const markerLabel = hoveredMarkerTime !== null
-            ? songMarkerLabels[songId]?.[markerLabelKey(hoveredMarkerTime)]
-            : '';
-        const markerEvent = hoveredMarkerTime !== null
-            ? getMarkerEvent(songId, hoveredMarkerTime)
-            : null;
-        const eventLabel = markerEvent
-            ? `${MARKER_EVENT_LABELS[markerEvent.type]}${markerEvent.enabled ? '' : ' (desativado)'}`
-            : '';
-        const tooltipBase = markerLabel || formatTime(hoveredMarkerTime ?? hoveredTime);
-        timeTooltip.textContent = eventLabel ? `${tooltipBase} • ${eventLabel}` : tooltipBase;
-        timeTooltip.classList.toggle('marker-label-tooltip', Boolean(markerLabel || markerEvent));
-        timeTooltip.style.display = 'block';
-
-        const tooltipWidth = timeTooltip.offsetWidth;
-        const tooltipHeight = timeTooltip.offsetHeight;
-        let tooltipLeft = event.clientX - (tooltipWidth / 2);
-        tooltipLeft = Math.max(4, Math.min(tooltipLeft, window.innerWidth - tooltipWidth - 4));
-        timeTooltip.style.left = `${tooltipLeft}px`;
-        timeTooltip.style.top = `${Math.max(4, rect.top - tooltipHeight - 8)}px`;
-        
-        if (newHoveredBar !== hoveredBar || newHoveredMarker !== hoveredMarker) {
-            const visibleBarCount = Math.ceil(waveformCanvas.width / 3);
-            if (newHoveredBar >= 0 && newHoveredBar < visibleBarCount) {
-                hoveredBar = newHoveredBar;
-            }
-            hoveredMarker = newHoveredMarker;
-            requestAnimationFrame(() => {
-                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-            });
-        }
-    });
-
-    let isScrubbingTimeline = false;
-    const seekFromPointerEvent = (event) => {
-        if (!hasValidDuration(audio.duration)) return;
-        let clickTime = getExactTime(event, waveformCanvas);
-        if (!Number.isFinite(clickTime) || clickTime < 0 || clickTime > audio.duration) return;
-        clickTime = snapToMarker(songId, clickTime, getCurrentMarkerTolerance());
-        applyAudioSeek(audio, clickTime);
-        progressBar.value = clickTime;
-        hoveredTime = clickTime;
-        updateTimeDisplay();
-        requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-        });
-    };
-
-    progressBar.addEventListener('mousedown', (event) => {
-        if (event.button !== 0) return;
-        // Bypass native <input type="range"> thumb-inset geometry so clicking
-        // or scrubbing always lands on the exact waveform pixel under the mouse.
-        event.preventDefault();
-        isScrubbingTimeline = true;
-        seekFromPointerEvent(event);
-
-        const onScrubMove = (moveEvent) => {
-            seekFromPointerEvent(moveEvent);
-        };
-        const onScrubUp = () => {
-            document.removeEventListener('mousemove', onScrubMove);
-            document.removeEventListener('mouseup', onScrubUp);
-            window.removeEventListener('blur', onScrubUp);
-            setTimeout(() => { isScrubbingTimeline = false; }, 0);
-        };
-        document.addEventListener('mousemove', onScrubMove);
-        document.addEventListener('mouseup', onScrubUp);
-        window.addEventListener('blur', onScrubUp);
-    });
-
-    progressContainer.addEventListener('click', (event) => {
-        if (isScrubbingTimeline) return;
-        seekFromPointerEvent(event);
-    });
-
-    progressContainer.addEventListener('mousedown', (event) => {
-        if (event.button === 1) {
-            event.preventDefault();
-            let clickTime = getExactTime(event, waveformCanvas);
-            
-            const snappedTime = snapToMarker(songId, clickTime, getCurrentMarkerTolerance());
-            
-            const removed = removeMarker(songId, snappedTime);
-            if (!removed) {
-                const added = addMarker(songId, snappedTime);
-                if (added) {
-                    console.log(`Marker added at ${formatTime(snappedTime)}`);
-                }
-            } else {
-                console.log(`Marker removed from ${formatTime(snappedTime)}`);
-            }
-            
-            requestAnimationFrame(() => {
-                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime);
-            });
-        }
-    });
-
-    progressContainer.addEventListener('mouseleave', () => {
-        hoveredBar = -1;
-        hoveredTime = -1;
-        hoveredMarker = -1;
-        hoveredRegionHandle = null;
-        progressContainer.classList.remove('region-handle-hover');
-        timeTooltip.style.display = 'none';
-        requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-        });
-    });
     
-    let waveformSetupStarted = false;
-    const refreshWaveformOverlay = () => {
-        updateWaveformProgress(
-            audio,
-            waveformCanvas,
-            progressBar,
-            hoveredBar,
-            hoveredTime,
-            hoveredMarker
-        );
-    };
-    const setupTrackWaveform = () => {
-        if (waveformSetupStarted || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
-        waveformSetupStarted = true;
-        progressBar.max = audio.duration;
-        updateTimeDisplay();
-
-        if (audio.duration > MAX_SAFE_WAVEFORM_DURATION) {
-            createLightweightWaveform(waveformCanvas);
-            refreshWaveformOverlay();
-        } else {
-            // Every real waveform goes through one bounded queue. Rapidly
-            // opening several songs can no longer start many full decoders.
-            // A lightweight waveform makes regions and markers available
-            // immediately; this redraws them when the real data is ready.
-            generateWaveformLazy(audio, waveformCanvas, songId, refreshWaveformOverlay);
-        }
-    };
-    const handleWaveformMetadata = () => {
-        updateTimeDisplay();
-        setupTrackWaveform();
-    };
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        setupTrackWaveform();
-    } else {
-        audio.addEventListener('loadedmetadata', handleWaveformMetadata, { once: true });
-    }
-    
-    // Marker events are detected by crossing a marker during normal playback.
-    // Explicit seeks reset the scan origin, so clicking or dragging the
-    // timeline never fires an automation accidentally.
-    const firedMarkerEvents = new Set();
-    const recentMarkerActions = [];
-    // Track creation can lag playback by a few milliseconds. Starting the
-    // first scan at zero prevents an early Fade To window from being missed.
-    let previousMarkerScanTime = audio.currentTime <= 0.5 ? 0 : audio.currentTime;
-    let markerEventRunning = false;
-    let suppressMarkerScanUntil = 0;
-    let markerEventTimer = null;
-
-    const handleMarkerSeeking = () => {
-        if (markerEventTimer !== null) clearAccurateTimeout(markerEventTimer);
-        markerEventTimer = null;
-        previousMarkerScanTime = audio.currentTime;
-        suppressMarkerScanUntil = performance.now() + 180;
-    };
-
-    const clearMarkerEventTimer = () => {
-        if (markerEventTimer !== null) clearAccurateTimeout(markerEventTimer);
-        markerEventTimer = null;
-    };
-
-    const prewarmSmoothJumpBuffer = () => {
-        if (!audio?.src) return;
-        const hasSmoothJump = (songMarkers[songId] || []).some(markerTime => {
-            const ev = getMarkerEvent(songId, markerTime);
-            return ev?.enabled && ev.type === 'smoothJump';
-        });
-        if (hasSmoothJump) {
-            void loadDecodedAudioBuffer(audio.src);
-        }
-    };
-
-    // timeupdate is deliberately throttled by browsers and can be hundreds of
-    // milliseconds late. Keep one cheap timer aimed at the next marker trigger;
-    // scanMarkerEvents remains the source of truth when that timer wakes up.
-    const scheduleNextMarkerEvent = () => {
-        clearMarkerEventTimer();
-        if (audio.paused || markerEventRunning || activeSmoothSkips.has(audio)) return;
-
-        const currentTime = audio.currentTime;
-        const playbackRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
-        const nextTrigger = getNextScheduledMarkerEvent({
-            markers: songMarkers[songId] || [],
-            getEvent: markerTime => getMarkerEvent(songId, markerTime),
-            firedEvents: firedMarkerEvents,
-            markerKey: markerLabelKey,
-            currentTime,
-            fadeDuration: getFadeDuration(),
-            playbackRate
-        });
-        if (!nextTrigger) return;
-
-        const mediaDelay = ((nextTrigger.wakeAtTime - currentTime) / playbackRate) * 1000;
-        const suppressDelay = Math.max(0, suppressMarkerScanUntil - performance.now());
-        const delay = Math.max(0, mediaDelay, suppressDelay);
-        markerEventTimer = setAccurateTimeout(() => {
-            markerEventTimer = null;
-            scanMarkerEvents();
-            scheduleNextMarkerEvent();
-        }, delay);
-    };
-
-    const runMarkerEvent = async (markerTime, markerEvent) => {
-        const markerKey = markerLabelKey(markerTime);
-        if (markerEvent.once && firedMarkerEvents.has(markerKey)) return;
-
-        const now = performance.now();
-        while (recentMarkerActions.length && recentMarkerActions[0] < now - 4000) {
-            recentMarkerActions.shift();
-        }
-        if (recentMarkerActions.length >= 8) {
-            console.warn('Marker automation paused: too many actions in a short interval.');
-            suppressMarkerScanUntil = now + 4000;
-            return;
-        }
-
-        recentMarkerActions.push(now);
-        if (markerEvent.once) firedMarkerEvents.add(markerKey);
-        markerEventRunning = true;
-        try {
-            if (markerEvent.type === 'fadeOut') {
-                fadeOut(songId);
-            } else if (markerEvent.type === 'stop') {
-                stopSong(songId);
-            } else if (markerEvent.type === 'jump') {
-                const target = findMarkerAtTime(songId, markerEvent.targetTime);
-                if (target !== null) {
-                    clearStaleLoopRegionsForTarget(progressBar, target);
-                    audio.currentTime = target;
-                    progressBar?._syncRegionAudioEffects?.(true);
-                }
-            } else if (markerEvent.type === 'smoothJump') {
-                const target = findMarkerAtTime(songId, markerEvent.targetTime);
-                if (target !== null) {
-                    const duration = Math.max(0, getFadeDuration());
-                    await smoothSkipToMarker(audio, target, progressBar, audioEffects, {
-                        duration,
-                        completeAtSourceTime: markerTime
-                    });
-                }
-            }
-        } finally {
-            previousMarkerScanTime = audio.currentTime;
-            suppressMarkerScanUntil = performance.now() + 180;
-            markerEventRunning = false;
-            scheduleNextMarkerEvent();
-        }
-    };
-
-    const scanMarkerEvents = () => {
-        const currentTime = audio.currentTime;
-        if (markerEventRunning || activeSmoothSkips.has(audio) || audio.paused || performance.now() < suppressMarkerScanUntil) {
-            previousMarkerScanTime = currentTime;
-            return;
-        }
-        if (currentTime < previousMarkerScanTime - MARKER_TIME_EPSILON) {
-            previousMarkerScanTime = currentTime;
-            return;
-        }
-
-        const playbackRate = Math.max(0.01, Math.abs(audio.playbackRate) || 1);
-        const crossedEvent = selectTriggeredMarkerEvent({
-            markers: songMarkers[songId] || [],
-            getEvent: markerTime => getMarkerEvent(songId, markerTime),
-            firedEvents: firedMarkerEvents,
-            markerKey: markerLabelKey,
-            previousTime: previousMarkerScanTime,
-            currentTime,
-            fadeDuration: getFadeDuration(),
-            playbackRate
-        });
-        previousMarkerScanTime = currentTime;
-        if (!crossedEvent) return;
-
-        const { markerTime, markerEvent } = crossedEvent;
-        if (!markerEvent || (markerEvent.once && firedMarkerEvents.has(markerLabelKey(markerTime)))) return;
-        void runMarkerEvent(markerTime, markerEvent);
-    };
-
-    const handleMarkerPlaybackStart = () => {
-        previousMarkerScanTime = audio.currentTime;
-        if (audio.currentTime <= 0.05) {
-            firedMarkerEvents.clear();
-            recentMarkerActions.length = 0;
-        }
-        prewarmSmoothJumpBuffer();
-        scheduleNextMarkerEvent();
-    };
-
-    // stored so we can remove it in cleanup() instead of stacking a new one every render
-    const handleTimeUpdate = () => {
-        const effectiveTime = getEffectivePlaybackTime(progressBar, audio);
-        progressBar.value = effectiveTime;
-        updateTimeDisplay(effectiveTime);
-        if (!Number.isFinite(progressBar._reversePlaybackTime)) {
-            scanMarkerEvents();
-            scheduleNextMarkerEvent();
-        }
-        requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-        });
-    };
-    const handleSeeked = () => {
-        const effectiveTime = getEffectivePlaybackTime(progressBar, audio);
-        progressBar.value = effectiveTime;
-        updateTimeDisplay(effectiveTime);
-        requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-        });
-    };
-    progressBar._onReverseTick = (reverseTime) => {
-        updateTimeDisplay(reverseTime);
-        requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-        });
-    };
-    audio.addEventListener('seeking', handleMarkerSeeking);
-    audio.addEventListener('seeked', handleSeeked);
-    audio.addEventListener('play', handleMarkerPlaybackStart);
-    audio.addEventListener('pause', clearMarkerEventTimer);
-    audio.addEventListener('ratechange', scheduleNextMarkerEvent);
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    if (!audio.paused) {
-        scanMarkerEvents();
-        scheduleNextMarkerEvent();
-    }
+    const { limpar: limparEventosMarcador } = criarEventosMarcador({
+        songId,
+        audio,
+        progressBar,
+        audioEffects,
+        activeSmoothSkips,
+        fadeOut,
+        stopSong,
+        smoothSkipToMarker,
+        updateTimeDisplay,
+        refreshWaveformOverlay
+    });
 
     progressBar.addEventListener('contextmenu', (event) => {
         event.preventDefault();
     });
     
-    // Optional selection effect. It never seeks or starts playback. The fade
-    // only begins when the playhead enters the final Settings-defined fade
-    // window of the region (6.5 seconds by default).
-    let selectionFadeEnabled = savedRegions.some(region => region.playAndFadeOut);
-    let selectionStopEnabled = savedRegions.some(region => region.playAndStop);
-    const refreshSelectionActionFlags = () => {
-        selectionFadeEnabled = getSelectedRegions(progressBar).some(region => region.playAndFadeOut);
-        selectionStopEnabled = getSelectedRegions(progressBar).some(region => region.playAndStop);
-    };
-    let selectionStopArmed = false;
-    let selectionFadeState = null;
-    let selectionStopRegion = null;
-    let selectionFadeTimerId = null;
+    const fadeSelecao = criarFadeSelecao({
+        songId,
+        audio,
+        progressBar,
+        songElement,
+        savedRegions,
+        pauseAudioImmediately,
+        updatePlayerUI
+    });
+    const {
+        refreshSelectionActionFlags,
+        startSelectionFadeMonitor,
+        restoreSelectionFadeVolume,
+        isEmFade,
+        limpar: limparFadeSelecao
+    } = fadeSelecao;
 
-    const stopSelectionFadeMonitor = () => {
-        if (selectionFadeTimerId !== null) {
-            clearAccurateInterval(selectionFadeTimerId);
-            selectionFadeTimerId = null;
-        }
-    };
-
-    const restoreSelectionFadeVolume = () => {
-        if (selectionFadeState) {
-            setTrackVolume(audio, selectionFadeState.startVolume);
-            selectionFadeState = null;
-        }
-    };
-
-    const monitorSelectionFade = () => {
-        if (audio.paused) {
-            stopSelectionFadeMonitor();
-            return;
-        }
-
-        refreshSelectionActionFlags();
-        if (!selectionFadeEnabled && !selectionStopEnabled) {
-            restoreSelectionFadeVolume();
-            stopSelectionFadeMonitor();
-            return;
-        }
-
-        if (getSelectedRegions(progressBar).length === 0) {
-            restoreSelectionFadeVolume();
-            selectionStopArmed = false;
-            selectionStopRegion = null;
-            stopSelectionFadeMonitor();
-            return;
-        }
-
-        const currentTime = audio.currentTime;
-        const trackedRegion = selectionFadeState || selectionStopRegion;
-        if (trackedRegion && currentTime >= trackedRegion.regionEnd) {
-            const restoredVolume = selectionFadeState?.startVolume ?? getTrackVolume(audio);
-            const end = trackedRegion.regionEnd;
-            selectionFadeState = null;
-            selectionStopArmed = false;
-            selectionStopRegion = null;
-            const state = getSongState(songId);
-            if (state) state.status = 'stopped';
-            songElement?.classList.remove('playing');
-            pauseAudioImmediately(audio);
-
-            const duration = audio.duration;
-            const resumeTime = Number.isFinite(duration) && end >= duration - 0.1
-                ? 0
-                : Math.min(end + 0.1, Number.isFinite(duration) ? duration : end + 0.1);
-            audio.currentTime = resumeTime;
-            if (state) state.currentTime = resumeTime;
-            setTrackVolume(audio, restoredVolume);
-            updatePlayerUI();
-            stopSelectionFadeMonitor();
-            return;
-        }
-
-        if (trackedRegion && currentTime < trackedRegion.regionStart) {
-            restoreSelectionFadeVolume();
-            selectionStopArmed = false;
-            selectionStopRegion = null;
-        }
-
-        const chooseActionRegion = property => {
-            const matches = getRegionsAtTime(progressBar, currentTime)
-                .filter(region => region[property]);
-            return matches.find(region => region.id === progressBar.activeRegionId) ||
-                matches.sort((left, right) => (left.end - left.start) - (right.end - right.start))[0] ||
-                null;
-        };
-        const currentStopRegion = chooseActionRegion('playAndStop');
-        if (currentStopRegion && currentTime < currentStopRegion.end) {
-            selectionStopArmed = true;
-            selectionStopRegion = {
-                regionId: currentStopRegion.id,
-                regionStart: currentStopRegion.start,
-                regionEnd: currentStopRegion.end
-            };
-        }
-
-        const currentFadeRegion = chooseActionRegion('playAndFadeOut');
-        if (!currentFadeRegion) {
-            restoreSelectionFadeVolume();
-        } else {
-            const fadeStart = Math.max(
-                currentFadeRegion.start,
-                currentFadeRegion.end - Math.max(0, getFadeDuration())
-            );
-            if (selectionFadeState?.regionId !== currentFadeRegion.id) {
-                restoreSelectionFadeVolume();
-            }
-
-            if (currentTime >= fadeStart && currentTime < currentFadeRegion.end) {
-                if (!selectionFadeState) {
-                    selectionFadeState = {
-                        startTime: currentTime,
-                        startVolume: getTrackVolume(audio),
-                        regionId: currentFadeRegion.id,
-                        regionStart: currentFadeRegion.start,
-                        regionEnd: currentFadeRegion.end
-                    };
-                }
-
-                const remainingDuration = currentFadeRegion.end - selectionFadeState.startTime;
-                const progress = remainingDuration > 0
-                    ? Math.min(1, Math.max(0, (currentTime - selectionFadeState.startTime) / remainingDuration))
-                    : 1;
-                setTrackVolume(audio, selectionFadeState.startVolume * Math.pow(1 - progress, 2));
-            } else {
-                restoreSelectionFadeVolume();
-            }
-        }
-    };
-
-    const startSelectionFadeMonitor = () => {
-        refreshSelectionActionFlags();
-        if ((selectionFadeEnabled || selectionStopEnabled) && !audio.paused && selectionFadeTimerId === null) {
-            monitorSelectionFade();
-            selectionFadeTimerId = setAccurateInterval(monitorSelectionFade, 25);
-        }
-    };
-
-    const handleSelectionFadePlay = () => startSelectionFadeMonitor();
-    audio.addEventListener('play', handleSelectionFadePlay);
-    audio.addEventListener('pause', stopSelectionFadeMonitor);
-
-    let isEditingAudio = false;
-    const deleteSelectedRegion = async () => {
-        if (isEditingAudio) return;
-
-        const selectedStart = progressBar.selectedStartTime;
-        const selectedEnd = progressBar.selectedEndTime;
-        if (selectedStart === undefined || selectedEnd === undefined || selectedEnd <= selectedStart) return;
-        const activeRegionBeforeEdit = getActiveSelectedRegion(progressBar);
-        const regionsBeforeEdit = serializeSelectedRegions(progressBar);
-
-        const selectedDuration = selectedEnd - selectedStart;
-        const confirmed = await confirmRegionDeletion(selectedDuration, formatTime);
-        if (!confirmed) return;
-
-        isEditingAudio = true;
-        const indicator = createAudioEditIndicator('Preparando a edição de áudio…');
-        const oldAudioUrl = audio.src;
-        let replacementUrl = null;
-        let oldUrlRevoked = false;
-
-        try {
-            const edit = await encodeAudioWithoutRegion(
-                oldAudioUrl,
-                selectedStart,
-                selectedEnd,
-                message => { indicator.textContent = message; },
-                audio.duration,
-                getSongState(songId)?.audioSource
-            );
-
-            const previousTime = audio.currentTime;
-            const adjustedTime = previousTime <= edit.start
-                ? previousTime
-                : previousTime < edit.end
-                    ? edit.start
-                    : previousTime - edit.removedDuration;
-
-            selectionFadeEnabled = false;
-            selectionStopEnabled = false;
-            selectionStopArmed = false;
-            selectionStopRegion = null;
-            delete songSelectionFadeEffects[songId];
-            delete songSelectionStopEffects[songId];
-            stopSelectionFadeMonitor();
-            restoreSelectionFadeVolume();
-
-            const state = getSongState(songId);
-            if (state) state.status = 'stopped';
-            songElement?.classList.remove('playing');
-            pauseAudioImmediately(audio);
-            updatePlayerUI();
-
-            indicator.textContent = 'Carregando o áudio editado…';
-            replacementUrl = edit.audioUrl || URL.createObjectURL(edit.blob);
-            if (edit.audioUrl) audio.crossOrigin = 'anonymous';
-            audio.src = replacementUrl;
-            songElement.dataset.audioUrl = replacementUrl;
-            await waitForAudioMetadata(audio);
-
-            audio.currentTime = Math.min(adjustedTime, edit.duration);
-            if (state) state.currentTime = audio.currentTime;
-            songElement.dataset.audioEdited = 'true';
-            if (state) state.audioSource = edit.audioUrl ? null : edit.blob;
-
-            const adjustedMarkers = [];
-            const adjustedLabels = {};
-            const adjustedColors = {};
-            const adjustedEvents = {};
-            (songMarkers[songId] || []).forEach(markerTime => {
-                if (markerTime >= edit.start && markerTime < edit.end) return;
-                const newTime = markerTime >= edit.end
-                    ? markerTime - edit.removedDuration
-                    : markerTime;
-                adjustedMarkers.push(newTime);
-                const label = songMarkerLabels[songId]?.[markerLabelKey(markerTime)];
-                if (label) adjustedLabels[markerLabelKey(newTime)] = label;
-                const color = songMarkerColors[songId]?.[markerLabelKey(markerTime)];
-                if (color) adjustedColors[markerLabelKey(newTime)] = color;
-
-                const markerEvent = getMarkerEvent(songId, markerTime);
-                if (markerEvent) {
-                    const adjustedEvent = { ...markerEvent };
-                    if (MARKER_JUMP_EVENT_TYPES.has(adjustedEvent.type)) {
-                        if (adjustedEvent.targetTime >= edit.start && adjustedEvent.targetTime < edit.end) {
-                            return;
-                        }
-                        if (adjustedEvent.targetTime >= edit.end) {
-                            adjustedEvent.targetTime -= edit.removedDuration;
-                        }
-                    }
-                    adjustedEvents[markerLabelKey(newTime)] = adjustedEvent;
-                }
-            });
-            songMarkers[songId] = adjustedMarkers;
-            songMarkerLabels[songId] = adjustedLabels;
-            songMarkerColors[songId] = adjustedColors;
-            songMarkerEvents[songId] = adjustedEvents;
-
-            cancelWaveformGeneration(songId);
-            clearSongWaveform(songId);
-            const adjustedRegions = regionsBeforeEdit
-                .filter(region => region.id !== activeRegionBeforeEdit?.id)
-                .map(region => {
-                    if (region.end <= edit.start) return region;
-                    if (region.start >= edit.end) {
-                        return {
-                            ...region,
-                            start: region.start - edit.removedDuration,
-                            end: region.end - edit.removedDuration
-                        };
-                    }
-                    return {
-                        ...region,
-                        start: Math.min(region.start, edit.start),
-                        end: Math.max(edit.start, region.end - edit.removedDuration)
-                    };
-                })
-                .filter(region => region.end - region.start > 0.001);
-            initializeSelectedRegions(progressBar, adjustedRegions);
-            if (adjustedRegions.length > 0) {
-                persistRegionConfiguration();
-            } else {
-                delete songRegions[songId];
-                delete songActiveEffects[songId];
-            }
-            refreshSelectionActionFlags();
-            syncRegionAudioEffects(true);
-
-            if (oldAudioUrl.startsWith('blob:')) {
-                URL.revokeObjectURL(oldAudioUrl);
-                oldUrlRevoked = true;
-            }
-
-            indicator.textContent = 'Região selecionada excluída ✓';
-            setTimeout(() => indicator.remove(), 1800);
-        } catch (error) {
-            console.error('Could not delete selected audio region:', error);
-
-            if (replacementUrl && !oldUrlRevoked) {
-                audio.src = oldAudioUrl;
-                songElement.dataset.audioUrl = oldAudioUrl;
-                audio.load();
-                URL.revokeObjectURL(replacementUrl);
-            }
-
-            indicator.classList.add('error');
-            indicator.textContent = 'A edição de áudio falhou';
-            setTimeout(() => indicator.remove(), 3000);
-            window.alert(error.message || 'Não foi possível editar este áudio.');
-        } finally {
-            isEditingAudio = false;
-        }
-    };
-
-    const previewLoopSeam = (preferSmooth = null) => {
-        const region = getActiveSelectedRegion(progressBar);
-        if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
-            return;
-        }
-        const regionEffects = getRegionEffectKeys(progressBar, region);
-        const hasLoop = regionEffects.includes('loop');
-        const hasSmoothLoop = regionEffects.includes('smoothLoop');
-
-        if (preferSmooth === true && !hasSmoothLoop) {
-            toggleActiveRegionEffect('smoothLoop');
-        } else if (preferSmooth === false && !hasLoop) {
-            toggleActiveRegionEffect('loop');
-        } else if (!hasLoop && !hasSmoothLoop) {
-            toggleActiveRegionEffect('loop');
-        }
-
-        const regionLength = region.end - region.start;
-        const configuredCrossfade = Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2;
-        const isSmooth = preferSmooth === true || (preferSmooth === null && (hasSmoothLoop || getRegionEffectKeys(progressBar, region).includes('smoothLoop')));
-        const desiredLeadIn = isSmooth ? Math.max(2.2, configuredCrossfade + 1.2) : 2.5;
-        const leadIn = Math.min(Math.max(0.5, regionLength * 0.85), Math.max(0.5, desiredLeadIn));
-        const seekTarget = Math.max(region.start, region.end - leadIn);
-        applyAudioSeek(audio, seekTarget);
-        syncRegionAudioEffects(true);
-
-        const state = getSongState(songId);
-        if (audio.paused) {
-            if (state) state.status = 'playing';
-            songElement?.classList.add('playing');
-            playAudioSafely(audio).catch(() => {});
-            updatePlayerUI();
-        }
-    };
-
-    const refineLoopSeam = async ({ preview = true } = {}) => {
-        const region = getActiveSelectedRegion(progressBar);
-        if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
-            return null;
-        }
-        try {
-            const state = getSongState(songId);
-            let arrayBuffer = null;
-            if (state?.audioSource instanceof Blob) {
-                arrayBuffer = await state.audioSource.arrayBuffer();
-            } else if (audio.src) {
-                const response = await fetch(audio.src);
-                if (!response.ok) throw new Error('Não foi possível ler o áudio para refinar a emenda.');
-                arrayBuffer = await response.arrayBuffer();
-            }
-            if (!arrayBuffer) return null;
-
-            const audioBuffer = await decodeAudioDataSafe(arrayBuffer);
-            const samples = audioBuffer.getChannelData(0);
-            const result = findBestLoopSeam(samples, audioBuffer.sampleRate, region.start, region.end, {
-                searchWindow: 1.5
-            });
-            if (!result || !Number.isFinite(result.end) || result.end <= result.start) return null;
-
-            updateSelectedRegion(progressBar, region, result.start, result.end);
-            persistRegionConfiguration();
-            syncRegionAudioEffects(true);
-            updateProgressBarGradient(progressBar, audio);
-            requestAnimationFrame(() => {
-                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-            });
-            if (preview) {
-                previewLoopSeam();
-            }
-            return result;
-        } catch (error) {
-            console.warn('Could not refine loop seam:', error);
-            return null;
-        }
-    };
-
-    const exportExtendedLoop = async () => {
-        if (isEditingAudio) return;
-        const region = getActiveSelectedRegion(progressBar);
-        if (!region || !Number.isFinite(region.start) || !Number.isFinite(region.end) || region.end <= region.start) {
-            return;
-        }
-        const songTitle = songElement?.querySelector('.title-input')?.value?.trim() || 'Faixa';
-        const regionEffects = getRegionEffectKeys(progressBar, region);
-        const defaultCrossfade = regionEffects.includes('smoothLoop')
-            ? (Number(region.effectSettings?.smoothLoop?.crossfadeDuration) || 2)
-            : 0;
-
-        const choice = await promptExtendedLoopExport({
-            songTitle,
-            audioDuration: audio.duration,
-            region,
-            markers: getMarkers(songId),
-            defaultCrossfade,
-            onPreviewSeam: useSmooth => previewLoopSeam(useSmooth)
-        });
-        if (!choice) return;
-
-        isEditingAudio = true;
-        const indicator = createAudioEditIndicator('Preparando a exportação do loop estendido…');
-        try {
-            await exportExtendedLoopViaServer({
-                apiUrl: AUDIO_EDIT_API_URL,
-                audioUrl: audio.src,
-                sourceFile: getSongState(songId)?.audioSource,
-                songState: getSongState(songId),
-                title: choice.title,
-                options: choice.options,
-                onStatus: message => { indicator.textContent = message; }
-            });
-        } catch (error) {
-            console.error('Error exporting extended loop:', error);
-            alert(error.message || 'Não foi possível exportar o loop estendido.');
-        } finally {
-            indicator.remove();
-            isEditingAudio = false;
-        }
-    };
-
-    const removeCurrentSelectedRegion = () => {
-        const removed = removeSelectedRegion(progressBar);
-        if (!removed) return false;
-        if (selectionFadeState?.regionId === removed.id) restoreSelectionFadeVolume();
-        if (selectionStopRegion?.regionId === removed.id) {
-            selectionStopArmed = false;
-            selectionStopRegion = null;
-        }
-
-        const remainingRegions = serializeSelectedRegions(progressBar);
-        if (remainingRegions.length > 0) {
-            persistRegionConfiguration();
-        } else {
-            delete songRegions[songId];
-            delete songActiveEffects[songId];
-            selectionStopArmed = false;
-            selectionStopRegion = null;
-            delete songSelectionFadeEffects[songId];
-            delete songSelectionStopEffects[songId];
-            restoreSelectionFadeVolume();
-        }
-        refreshSelectionActionFlags();
-        syncRegionAudioEffects(true);
-
-        updateProgressBarGradient(progressBar, audio);
-        requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
-        });
-        return true;
-    };
+    const {
+        deleteSelectedRegion,
+        previewLoopSeam,
+        refineLoopSeam,
+        exportExtendedLoop,
+        removeCurrentSelectedRegion
+    } = criarLoop({
+        songId,
+        audio,
+        progressBar,
+        songElement,
+        audioEditApiUrl: AUDIO_EDIT_API_URL,
+        confirmRegionDeletion,
+        encodeAudioWithoutRegion,
+        createAudioEditIndicator,
+        waitForAudioMetadata,
+        pauseAudioImmediately,
+        updatePlayerUI,
+        applyAudioSeek,
+        playAudioSafely,
+        refreshWaveformOverlay,
+        fadeSelecao,
+        persistRegionConfiguration: () => persistRegionConfiguration(),
+        syncRegionAudioEffects: force => syncRegionAudioEffects(force),
+        toggleActiveRegionEffect: key => toggleActiveRegionEffect(key)
+    });
 
     let syncRegionAudioEffects = () => {};
     let defaultEffectSettings = {};
 
     const persistRegionConfiguration = () => {
         refreshSelectionActionFlags();
+        const { selectionFadeEnabled, selectionStopEnabled } = fadeSelecao.getFlags();
         songSelectionFadeEffects[songId] = selectionFadeEnabled;
         songSelectionStopEffects[songId] = selectionStopEnabled;
         songRegions[songId] = serializeSelectedRegions(progressBar);
@@ -1986,7 +1142,7 @@ function createTrackUI(songId, audio, playerContainer) {
             persistRegionConfiguration();
             updateProgressBarGradient(progressBar, audio);
             requestAnimationFrame(() => {
-                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+                refreshWaveformOverlay();
             });
             return updatedColor;
         },
@@ -2180,7 +1336,7 @@ function createTrackUI(songId, audio, playerContainer) {
         }
 
         requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+            refreshWaveformOverlay();
         });
         return true;
     };
@@ -2189,7 +1345,7 @@ function createTrackUI(songId, audio, playerContainer) {
     if (savedRegions.length > 0) {
         updateProgressBarGradient(progressBar, audio);
         requestAnimationFrame(() => {
-            updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime);
+            refreshWaveformOverlay();
         });
     }
 
@@ -2209,7 +1365,7 @@ function createTrackUI(songId, audio, playerContainer) {
                 updateProgressBarGradient(progressBar, audio);
             },
             () => {
-                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime);
+                refreshWaveformOverlay();
             }
         );
     };
@@ -2268,7 +1424,7 @@ function createTrackUI(songId, audio, playerContainer) {
 
                     let movedTime = getExactTime(moveEvent, waveformCanvas);
                     movedTime = snapRegionTime(movedTime, moveEvent.altKey);
-                    hoveredMarker = findMarkerIndexAtTime(movedTime);
+                    setHoveredMarker(findMarkerIndexAtTime(movedTime));
 
                     updateSelectedRegion(
                         progressBar,
@@ -2279,7 +1435,7 @@ function createTrackUI(songId, audio, playerContainer) {
 
                     updateProgressBarGradient(progressBar, audio);
                     requestAnimationFrame(() => {
-                        updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+                        refreshWaveformOverlay();
                     });
                 };
 
@@ -2325,7 +1481,7 @@ function createTrackUI(songId, audio, playerContainer) {
                 lastRightClickTime = 0;
                 updateProgressBarGradient(progressBar, audio);
                 requestAnimationFrame(() => {
-                    updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+                    refreshWaveformOverlay();
                 });
                 openSelectedRegionMenu(event.pageX, event.pageY);
             } else if (isDoubleClick && !isOverMarker) {
@@ -2350,7 +1506,7 @@ function createTrackUI(songId, audio, playerContainer) {
                         existingMenu.remove();
                     }
                     requestAnimationFrame(() => {
-                        updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime);
+                        refreshWaveformOverlay();
                     });
                 }, 50);
             } else {
@@ -2373,7 +1529,7 @@ function createTrackUI(songId, audio, playerContainer) {
                     
                     let movedTime = getExactTime(moveEvent, waveformCanvas);
                     movedTime = snapRegionTime(movedTime, moveEvent.altKey);
-                    hoveredMarker = findMarkerIndexAtTime(movedTime);
+                    setHoveredMarker(findMarkerIndexAtTime(movedTime));
 
                     if (!pendingRegion) {
                         isDragging = true;
@@ -2384,7 +1540,7 @@ function createTrackUI(songId, audio, playerContainer) {
     
                     updateProgressBarGradient(progressBar, audio);
                     requestAnimationFrame(() => {
-                        updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+                        refreshWaveformOverlay();
                     });
                 };
     
@@ -2506,7 +1662,7 @@ function createTrackUI(songId, audio, playerContainer) {
 
             updateProgressBarGradient(progressBar, audio);
             requestAnimationFrame(() => {
-                updateWaveformProgress(audio, waveformCanvas, progressBar, hoveredBar, hoveredTime, hoveredMarker);
+                refreshWaveformOverlay();
             });
         },
         getSceneState() {
@@ -2546,10 +1702,7 @@ function createTrackUI(songId, audio, playerContainer) {
         exportExtendedLoop,
         // called once, when the track actually stops playing
         cleanup() {
-            if (zoomRedrawRaf !== null) {
-                cancelAnimationFrame(zoomRedrawRaf);
-                zoomRedrawRaf = null;
-            }
+            limparZoom();
             cancelEffectTail();
             cancelRegionHandleDrag?.();
             const state = getSongState(songId);
@@ -2565,25 +1718,15 @@ function createTrackUI(songId, audio, playerContainer) {
                 delete songActiveEffects[songId];
             }
 
-            audio.removeEventListener('timeupdate', handleTimeUpdate);
-            audio.removeEventListener('seeking', handleMarkerSeeking);
-            audio.removeEventListener('seeked', handleSeeked);
-            audio.removeEventListener('play', handleMarkerPlaybackStart);
-            audio.removeEventListener('pause', clearMarkerEventTimer);
-            audio.removeEventListener('ratechange', scheduleNextMarkerEvent);
-            clearMarkerEventTimer();
+            limparEventosMarcador();
             audio.removeEventListener('play', startRegionEffectMonitor);
             audio.removeEventListener('timeupdate', syncRegionAudioEffects);
             audio.removeEventListener('seeking', syncRegionAudioEffects);
             audio.removeEventListener('pause', stopRegionEffectMonitor);
             stopRegionEffectMonitor();
-            audio.removeEventListener('play', handleSelectionFadePlay);
-            audio.removeEventListener('pause', stopSelectionFadeMonitor);
-            audio.removeEventListener('loadedmetadata', handleWaveformMetadata);
+            limparFadeSelecao();
+            limparRegioes();
             audio.removeEventListener('loadedmetadata', handleHotkeyEffectsMetadata);
-            cancelWaveformGeneration(songId, waveformCanvas);
-            stopSelectionFadeMonitor();
-            restoreSelectionFadeVolume();
             audioEffects.cleanup();
             trackDiv.remove();
         },
@@ -2592,7 +1735,7 @@ function createTrackUI(songId, audio, playerContainer) {
         },
         // para o mix publicado: o objeto de efeitos, a barra com as regiões e se um fade de região está em curso
         getMixInfo() {
-            return { audioEffects, progressBar, emFade: Boolean(selectionFadeState) };
+            return { audioEffects, progressBar, emFade: isEmFade() };
         }
     };
 }
