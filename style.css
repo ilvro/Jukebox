@@ -2341,9 +2341,27 @@ dialog.default-presets-dialog::backdrop {
 
 .virtual-grid-window {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 26px 22px;
     align-items: start;
+}
+
+@media (max-width: 1240px) {
+    .virtual-grid-window {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 820px) {
+    .virtual-grid-window {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .virtual-grid-window {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .virtual-grid-spacer {

@@ -19,6 +19,7 @@ const FALLBACK_ROW_HEIGHT = 221;
 const COMPACT_ROW_HEIGHT = 64;
 const MOBILE_COMPACT_ROW_HEIGHT = 68;
 const MIN_COLUMN_WIDTH = 250;
+const MAX_GRID_COLUMNS = 4;
 // Versioned so the earlier auto-mobile experiment cannot leave an old
 // "compact" value making the new grid-first default look broken.
 const VIEW_MODE_STORAGE_KEY = 'jukebox-grid-view-mode-v2';
@@ -85,8 +86,13 @@ function updateAllSongs() {
 
 function getColumnCount() {
     if (isCompactView) return 1;
+    const cols = getComputedStyle(gridWindow).gridTemplateColumns;
+    if (cols && cols !== 'none') {
+        const count = cols.trim().split(/\s+/).length;
+        if (count >= 1) return Math.min(MAX_GRID_COLUMNS, count);
+    }
     const width = gridWindow.clientWidth || Math.max(1, songGrid.clientWidth - 40);
-    return Math.max(1, Math.floor(width / MIN_COLUMN_WIDTH));
+    return Math.min(MAX_GRID_COLUMNS, Math.max(1, Math.floor(width / MIN_COLUMN_WIDTH)));
 }
 
 function readStoredViewMode() {
