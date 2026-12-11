@@ -60,7 +60,7 @@ export async function loadDecodedAudioBuffer(src) {
 
 export class LoopEffect extends AudioEffect {
     constructor() {
-        super('Repetir');
+        super('Loop');
     }
 
     setupNodes(audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode) {
@@ -100,7 +100,7 @@ export function clampSmoothLoopCrossfade(value, fallback = DEFAULT_SMOOTH_LOOP_C
 
 export class SmoothLoopEffect extends AudioEffect {
     constructor(crossfadeDuration = DEFAULT_SMOOTH_LOOP_CROSSFADE) {
-        super('Repetir suave');
+        super('Smooth loop');
         this.crossfading = false;
         this.crossfadeAudio = null;
         this.crossfadeSource = null;
@@ -650,7 +650,7 @@ const REVERSE_MONITOR_INTERVAL_MS = 25;
 
 export class ReverseEffect extends AudioEffect {
     constructor() {
-        super('Reverso');
+        super('Reverse');
         this.audioBuffer = null;
         this.audioBufferSrc = null;
         this.bufferSourceNode = null;
@@ -1189,7 +1189,7 @@ export class PlaybackSpeedEffect extends AudioEffect {
 
 export class PitchShiftEffect extends AudioEffect {
     constructor() {
-        super('Mudança de tom');
+        super('Pitch shift');
     }
 
     setupNodes(audioContext, sourceNode, dryGainNode, wetGainNode, mainGainNode) {

@@ -5,7 +5,7 @@ export class FilterEffect extends AudioEffect {
     constructor(type, options = {}) {
         const normalizedType = String(type).toLowerCase();
         const filterType = normalizedType === 'highpass' ? 'highpass' : 'lowpass';
-        super(filterType === 'highpass' ? 'Filtro passa-altas' : 'Filtro passa-baixas');
+        super(filterType === 'highpass' ? 'High-pass' : 'Low-pass');
         this.filterType = filterType;
         this.options = {
             frequency: filterType === 'highpass' ? 350 : 2400,

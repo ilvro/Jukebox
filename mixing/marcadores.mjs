@@ -10,10 +10,10 @@ import {
 export const MARKER_EVENT_TYPES = new Set(['fadeOut', 'stop', 'jump', 'smoothJump']);
 export const MARKER_JUMP_EVENT_TYPES = new Set(['jump', 'smoothJump']);
 export const MARKER_EVENT_LABELS = {
-    fadeOut: 'Esmaecer saída',
+    fadeOut: 'Fade out',
     stop: 'Parar',
     jump: 'Pular para',
-    smoothJump: 'Esmaecer para'
+    smoothJump: 'Fade to'
 };
 
 export const MAX_MARKER_SNAP_TOLERANCE = 2.5;

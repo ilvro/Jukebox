@@ -166,7 +166,7 @@ export function promptExtendedLoopExport({
         const crossfadeLabel = document.createElement('div');
         crossfadeLabel.className = 'jukebox-loop-export-label';
         const crossfadeTitle = document.createElement('span');
-        crossfadeTitle.textContent = 'Fusão da emenda do loop';
+        crossfadeTitle.textContent = 'Crossfade do loop';
         const crossfadeReadout = document.createElement('span');
         crossfadeLabel.append(crossfadeTitle, crossfadeReadout);
 
@@ -249,7 +249,7 @@ export function promptExtendedLoopExport({
         fadeInField.className = 'jukebox-loop-export-field';
         const fadeInLabel = document.createElement('label');
         fadeInLabel.htmlFor = 'loop-export-fadein';
-        fadeInLabel.textContent = 'Esmaecer entrada (s)';
+        fadeInLabel.textContent = 'Fade in (s)';
         const fadeInInput = document.createElement('input');
         fadeInInput.id = 'loop-export-fadein';
         fadeInInput.type = 'number';
@@ -268,7 +268,7 @@ export function promptExtendedLoopExport({
         fadeOutField.className = 'jukebox-loop-export-field';
         const fadeOutLabel = document.createElement('label');
         fadeOutLabel.htmlFor = 'loop-export-fadeout';
-        fadeOutLabel.textContent = 'Esmaecer saída (s)';
+        fadeOutLabel.textContent = 'Fade out (s)';
         const fadeOutInput = document.createElement('input');
         fadeOutInput.id = 'loop-export-fadeout';
         fadeOutInput.type = 'number';
@@ -392,7 +392,7 @@ export function promptExtendedLoopExport({
                 if (plan.includeIntro) parts.push(`Introdução ${formatTime(plan.introDuration)}`);
                 parts.push(`${plan.repetitions} ${plan.repetitions === 1 ? 'passada' : 'loops'}`);
                 if (plan.crossfade > 0 && plan.repetitions > 1) {
-                    parts.push(`${plan.crossfade.toFixed(1)}s de fusão`);
+                    parts.push(`${plan.crossfade.toFixed(1)}s de crossfade`);
                 }
                 summaryLeft.textContent = parts.join(' · ');
                 summaryRight.textContent = `Total ${formatTime(plan.totalDuration)} (.${plan.format})`;

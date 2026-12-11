@@ -59,7 +59,7 @@ export class EffectsRegistry {
     getEffectsByCategory() {
         const categories = {
             'Reprodução': ['loop', 'smoothLoop', 'reverse'],
-            'Velocidade e tom': ['speed', 'pitchShift'],
+            'Velocidade e pitch': ['speed', 'pitchShift'],
             'Efeitos': ['echo', 'reverb', 'tremolo'],
             'Filtros': ['highpass', 'lowpass'],
             'Presets': ['nightcore', 'hell']

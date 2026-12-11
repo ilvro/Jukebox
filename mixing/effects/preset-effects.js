@@ -220,7 +220,7 @@ export function createHellProcessor(audioContext, inputNode, outputNode) {
 
 export class HellEffect extends AudioEffect {
     constructor() {
-        super('Inferno');
+        super('Hell');
         this.processor = null;
     }
 

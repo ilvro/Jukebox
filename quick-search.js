@@ -100,8 +100,8 @@ function ensureOverlay() {
             <div class="quick-search-results mc-rolagem" id="quick-search-results" role="listbox"></div>
             <div class="quick-search-footer">
                 <span><kbd class="mc-tecla">Enter</kbd> Tocar / Cena</span>
-                <span><kbd class="mc-tecla">Shift+Enter</kbd> Esmaecer para</span>
-                <span><kbd class="mc-tecla">Alt+Enter</kbd> Cortar para</span>
+                <span><kbd class="mc-tecla">Shift+Enter</kbd> Fade to</span>
+                <span><kbd class="mc-tecla">Alt+Enter</kbd> Cut to</span>
                 <span><kbd class="mc-tecla">↑↓</kbd> Navegar</span>
             </div>
         </div>
@@ -246,7 +246,7 @@ function renderResults() {
             const fadeBtn = document.createElement('button');
             fadeBtn.type = 'button';
             fadeBtn.className = 'quick-search-action-btn mc-botao-leve';
-            fadeBtn.textContent = 'Esmaecer para';
+            fadeBtn.textContent = 'Fade to';
             fadeBtn.addEventListener('click', event => {
                 event.stopPropagation();
                 triggerItem(item, 'fade');
@@ -255,7 +255,7 @@ function renderResults() {
             const cutBtn = document.createElement('button');
             cutBtn.type = 'button';
             cutBtn.className = 'quick-search-action-btn mc-botao-leve';
-            cutBtn.textContent = 'Cortar';
+            cutBtn.textContent = 'Cut';
             cutBtn.addEventListener('click', event => {
                 event.stopPropagation();
                 triggerItem(item, 'cut');

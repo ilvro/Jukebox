@@ -373,7 +373,7 @@ export function criarMenuMarcador(ctx) {
         const smoothSkipItem = document.createElement('button');
         smoothSkipItem.type = 'button';
         smoothSkipItem.className = 'context-menu-item mc-menu__item';
-        smoothSkipItem.textContent = 'Salto suave';
+        smoothSkipItem.textContent = 'Smooth skip';
 
         smoothSkipItem.addEventListener('click', () => {
             smoothSkipToMarker(audio, markerTime, progressBar, audioEffects);
@@ -388,7 +388,7 @@ export function criarMenuMarcador(ctx) {
         const cutToItem = document.createElement('button');
         cutToItem.type = 'button';
         cutToItem.className = 'context-menu-item mc-menu__item';
-        cutToItem.textContent = 'Cortar para';
+        cutToItem.textContent = 'Cut to';
 
         cutToItem.addEventListener('click', () => {
             clearStaleLoopRegionsForTarget(progressBar, markerTime);
@@ -692,10 +692,10 @@ export function criarMenuMarcador(ctx) {
         eventTypeLabel.append('Ao chegar');
         const eventTypeSelect = createMarkerEventDropdown([
             ['', 'Não fazer nada'],
-            ['fadeOut', 'Esmaecer saída'],
+            ['fadeOut', 'Fade out'],
             ['stop', 'Parar'],
             ['jump', 'Pular para'],
-            ['smoothJump', 'Esmaecer para']
+            ['smoothJump', 'Fade to']
         ], savedMarkerEvent?.type || '', 'Evento do marcador');
         eventTypeLabel.appendChild(eventTypeSelect);
 

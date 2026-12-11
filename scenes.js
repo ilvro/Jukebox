@@ -526,7 +526,7 @@ function renderScenes() {
         const summary = document.createElement('span');
         summary.className = 'scene-summary';
         summary.textContent = scene.tracks.length === 0
-            ? 'Silêncio · esmaece todas as músicas'
+            ? 'Silêncio · fade out em todas as músicas'
             : `${scene.tracks.length} ${scene.tracks.length === 1 ? 'música' : 'músicas'}${missing ? ` · ${missing} ausente${missing === 1 ? '' : 's'}` : ''}`;
         summary.classList.toggle('has-missing', missing > 0);
         details.append(nameInput, summary);

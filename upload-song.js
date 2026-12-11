@@ -55,11 +55,11 @@ const songGrid = document.getElementById('song-grid');
 
 // ---------------- song hotkeys (1-9) ----------------
 const HOTKEY_EFFECT_CATEGORIES = [
-    ['Reprodução', [['loop', 'Repetir'], ['smoothLoop', 'Repetir suave'], ['reverse', 'Reverso']]],
-    ['Velocidade e tom', [['speed075', 'Velocidade 0,75x'], ['speed090', 'Velocidade 0,90x'], ['speed110', 'Velocidade 1,10x'], ['speed125', 'Velocidade 1,25x'], ['pitchShift', 'Mudança de tom']]],
-    ['Efeitos', [['echo', 'Eco'], ['reverb', 'Reverberação'], ['tremolo', 'Trêmolo']]],
-    ['Filtros', [['highpass', 'Passa-altas'], ['lowpass', 'Passa-baixas']]],
-    ['Presets', [['nightcore', 'Nightcore'], ['hell', 'Inferno']]]
+    ['Reprodução', [['loop', 'Loop'], ['smoothLoop', 'Smooth loop'], ['reverse', 'Reverse']]],
+    ['Velocidade e pitch', [['speed075', 'Velocidade 0,75x'], ['speed090', 'Velocidade 0,90x'], ['speed110', 'Velocidade 1,10x'], ['speed125', 'Velocidade 1,25x'], ['pitchShift', 'Pitch shift']]],
+    ['Efeitos', [['echo', 'Echo'], ['reverb', 'Reverb'], ['tremolo', 'Tremolo']]],
+    ['Filtros', [['highpass', 'High-pass'], ['lowpass', 'Low-pass']]],
+    ['Presets', [['nightcore', 'Nightcore'], ['hell', 'Hell']]]
 ];
 const VALID_HOTKEY_EFFECTS = new Set(
     HOTKEY_EFFECT_CATEGORIES.flatMap(([, effects]) => effects.map(([key]) => key))
@@ -67,8 +67,8 @@ const VALID_HOTKEY_EFFECTS = new Set(
 let expandedHotkeyEffectsSongId = null;
 const HOTKEY_MODES = ['fade', 'cut', 'insert'];
 const HOTKEY_MODE_LABELS = {
-    fade: 'Atalhos: Esmaecer',
-    cut: 'Atalhos: Cortar',
+    fade: 'Atalhos: Fade',
+    cut: 'Atalhos: Cut',
     insert: 'Atalhos: Inserir'
 };
 let hotkeyMode = 'fade';
@@ -87,8 +87,8 @@ function updateHotkeyModeLabel() {
         hotkeyModeBtn.textContent = HOTKEY_MODE_LABELS[hotkeyMode];
         hotkeyModeBtn.dataset.mode = hotkeyMode;
         hotkeyModeBtn.title = hotkeyMode === 'insert'
-            ? 'Toca a música atribuída sem parar nem esmaecer as outras'
-            : `Modo de atalho: ${{ fade: 'esmaecer', cut: 'cortar', insert: 'inserir' }[hotkeyMode] ?? hotkeyMode}`;
+            ? 'Toca a música atribuída sem parar nem fazer fade nas outras'
+            : `Modo de atalho: ${{ fade: 'fade', cut: 'cut', insert: 'inserir' }[hotkeyMode] ?? hotkeyMode}`;
     }
 }
 
@@ -2277,19 +2277,19 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // adding options in order
-    contextMenu.appendChild(createOption('Esmaecer entrada', (item) => {
+    contextMenu.appendChild(createOption('Fade in', (item) => {
         fadeIn(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Esmaecer para', (item) => {
+    contextMenu.appendChild(createOption('Fade to', (item) => {
         fadeTo(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Cortar para', (item) => {
+    contextMenu.appendChild(createOption('Cut to', (item) => {
         cutTo(item.dataset.songId);
     }));
 
-    contextMenu.appendChild(createOption('Esmaecer saída', (item) => {
+    contextMenu.appendChild(createOption('Fade out', (item) => {
         fadeOut(item.dataset.songId);
     }));
 
@@ -2319,7 +2319,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }));
 
-    contextMenu.appendChild(createOption('Restaurar', (item) => {
+    contextMenu.appendChild(createOption('Reset', (item) => {
         resetSong(item.dataset.songId);
     }));
 

@@ -346,7 +346,7 @@ function createSmoothLoopControls(effect, repositionMenu, onChange, actions = {}
     const fadeHeader = document.createElement('span');
     fadeHeader.className = 'filter-control-header';
     const fadeName = document.createElement('span');
-    fadeName.textContent = 'Fusão (crossfade)';
+    fadeName.textContent = 'Crossfade';
     const fadeValue = document.createElement('output');
     const fadeSlider = document.createElement('input');
     fadeSlider.type = 'range';
@@ -480,7 +480,7 @@ export function createContextMenu(x, y, effectsRegistry, progressBar, updateProg
         playAndFadeItem.className = 'context-menu-item mc-menu__item';
         const updatePlayAndFadeLabel = () => {
             const active = Boolean(actions.isPlayAndFadeOutActive?.());
-            playAndFadeItem.textContent = `${active ? '✓ ' : ''}Tocar e esmaecer saída`;
+            playAndFadeItem.textContent = `${active ? '✓ ' : ''}Tocar e fade out`;
             playAndFadeItem.classList.toggle('is-active', active);
         };
         updatePlayAndFadeLabel();
