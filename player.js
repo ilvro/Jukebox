@@ -531,7 +531,13 @@ function updateShowPlayerButtonLabel(activeCount = renderedTracks.size) {
 function showPlayer() {
     const isOpen = playerContainer.classList.toggle('active');
     playerContainer.classList.toggle('showBtn', isOpen);
+    playerContainer.setAttribute('aria-hidden', String(!isOpen));
     updateShowPlayerButtonLabel();
+    if (isOpen) {
+        requestAnimationFrame(() => {
+            renderedTracks.forEach(track => track.syncLayout?.());
+        });
+    }
 }
 window.showPlayer = showPlayer;
 
@@ -1528,6 +1534,10 @@ function createTrackUI(songId, audio, playerContainer) {
 
     return {
         trackDiv,
+        syncLayout() {
+            syncWaveformResolution();
+            updateZoomIndicator();
+        },
         // called on every updatePlayerUI() while the track keeps playing;
         // deliberately does NOT touch listeners, effects, or the waveform
         refresh() {
