@@ -1087,6 +1087,13 @@ export class ReverseEffect extends AudioEffect {
     }
 }
 
+function setAudioPreservesPitch(audio, preserve) {
+    if (!audio) return;
+    audio.preservesPitch = preserve;
+    if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = preserve;
+    if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = preserve;
+}
+
 export class PlaybackSpeedEffect extends AudioEffect {
     constructor(speedFactor) {
         super(`Velocidade ${speedFactor}x`);
@@ -1109,16 +1116,21 @@ export class PlaybackSpeedEffect extends AudioEffect {
         const handleTimeUpdate = () => {
             const isInSelectedRegion = getSelectedRegions(progressBar).length > 0 &&
                 isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
+            setAudioPreservesPitch(audio, !audio._pitchShiftEffectActive);
             audio.playbackRate = isInSelectedRegion ? this.speedFactor : 1.0;
         };
 
         this.applyPlaybackRate = handleTimeUpdate;
         this.speedTimeUpdateHandler = handleTimeUpdate;
         audio.addEventListener('timeupdate', handleTimeUpdate);
+        handleTimeUpdate();
         requestAnimationFrame(handleTimeUpdate);
         this.cleanup = () => {
             audio.removeEventListener('timeupdate', handleTimeUpdate);
             audio.playbackRate = 1.0;
+            if (!audio._pitchShiftEffectActive) {
+                setAudioPreservesPitch(audio, true);
+            }
             this.applyPlaybackRate = null;
             this.speedTimeUpdateHandler = null;
         };
@@ -1199,20 +1211,21 @@ export class PitchShiftEffect extends AudioEffect {
     
     setupTimeUpdate(audio, audioContext, progressBar, dryGainNode, wetGainNode) {
         this.audio = audio;
-        
-        audio.preservesPitch = false;
-        
+
         const handleTimeUpdate = () => {
             const isInSelectedRegion = getSelectedRegions(progressBar).length > 0 &&
                 isTimeInSelectedRegions(progressBar, getEffectivePlaybackTime(progressBar, audio));
-            audio.preservesPitch = !isInSelectedRegion;
+            audio._pitchShiftEffectActive = isInSelectedRegion;
+            setAudioPreservesPitch(audio, !isInSelectedRegion);
         };
-    
+
         audio.addEventListener('timeupdate', handleTimeUpdate);
+        handleTimeUpdate();
         requestAnimationFrame(handleTimeUpdate);
         this.cleanup = () => {
             audio.removeEventListener('timeupdate', handleTimeUpdate);
-            audio.preservesPitch = true;
+            audio._pitchShiftEffectActive = false;
+            setAudioPreservesPitch(audio, true);
         };
     }
 }

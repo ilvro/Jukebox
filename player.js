@@ -307,7 +307,14 @@ export function applySfxMicroVariation(audio, songItem, state) {
     const { playbackRate, preservesPitch, volume } = computeSfxVariation(baseVolume);
     if (!rateControlled) {
         audio.preservesPitch = preservesPitch;
+        if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = preservesPitch;
         audio.playbackRate = playbackRate;
+    } else if (sfxVariedAudios.has(audio)) {
+        sfxVariedAudios.delete(audio);
+        if (!audio._pitchShiftEffectActive) {
+            audio.preservesPitch = true;
+            if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
+        }
     }
     setTrackVolume(audio, volume);
     sfxVariedAudios.add(audio);
