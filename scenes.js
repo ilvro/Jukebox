@@ -245,6 +245,7 @@ function showSceneToast(message, isError = false) {
 }
 
 function openScenePanel() {
+    scenePanel.classList.remove('is-collapsed');
     scenePanel.classList.add('active');
     scenePanel.setAttribute('aria-hidden', 'false');
     showScenesButton.textContent = 'Ocultar cenas';
@@ -560,7 +561,10 @@ function renderScenes() {
 }
 
 showScenesButton.addEventListener('click', toggleScenePanel);
-closeScenesButton.addEventListener('click', closeScenePanel);
+closeScenesButton.addEventListener('click', () => {
+    scenePanel.classList.add('is-collapsed');
+    closeScenePanel();
+});
 createSceneButton.addEventListener('click', createScene);
 
 dialog.addEventListener('submit', event => {
@@ -584,7 +588,7 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !dialogOverlay.hidden) closeDialog();
 });
 document.addEventListener('songsUpdated', () => {
-    if (scenePanel.classList.contains('active')) renderScenes();
+    if (!scenePanel.classList.contains('is-collapsed')) renderScenes();
 });
 document.addEventListener('jukeboxPanelOpened', event => {
     if (event.detail !== 'scenes') closeScenePanel();
@@ -593,7 +597,7 @@ const clearActiveSceneOnStop = () => {
     if (activeSceneId !== null) {
         activeSceneId = null;
         announceActiveScene();
-        if (scenePanel.classList.contains('active')) renderScenes();
+        if (!scenePanel.classList.contains('is-collapsed')) renderScenes();
     }
 };
 document.getElementById('stop-all-button')?.addEventListener('click', clearActiveSceneOnStop);

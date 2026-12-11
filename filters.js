@@ -317,6 +317,22 @@ function songMatchesActiveFilters(song, filters) {
     return true;
 }
 
+function updateLibraryCount() {
+    const countEl = document.getElementById('som-contagem');
+    if (!countEl) return;
+    const total = allSongs.length;
+    const playing = allSongs.filter(song => getSongState(song.dataset.songId)?.status === 'playing').length;
+    if (total === 0) {
+        countEl.textContent = '';
+        return;
+    }
+    const visiveis = filteredSongs.length;
+    const base = visiveis === total
+        ? `${total} ${total === 1 ? 'faixa' : 'faixas'}`
+        : `${visiveis} de ${total} faixas`;
+    countEl.textContent = playing > 0 ? `${base} · ${playing} tocando` : base;
+}
+
 function applyFilters() {
     const searchQuery = document.getElementById('searchBar').value.toLowerCase();
     filteredSongs = allSongs.filter(song => {
@@ -325,6 +341,7 @@ function applyFilters() {
         const matchesFolder = activeFolder === null || song.dataset.folder === activeFolder;
         return matchesSearch && matchesFilters && matchesFolder;
     });
+    updateLibraryCount();
     scheduleVirtualRender();
 }
 
@@ -713,29 +730,59 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const filterList = genreMenu.querySelectorAll('.filter-option');
+    const quickFilterButtons = document.querySelectorAll('[data-quick-filter]');
+    const filterLabels = new Map();
+    filterList.forEach(filter => {
+        filterLabels.set(filter, filter.textContent.replace('✓ ', ''));
+    });
+
+    const syncFilterUI = () => {
+        filterList.forEach(option => {
+            const name = option.dataset.filter;
+            const rotulo = filterLabels.get(option) ?? option.textContent.replace('✓ ', '');
+            const isSelected = name !== 'all' && activeFilters.has(name);
+            option.classList.toggle('selected', isSelected);
+            option.textContent = isSelected ? `✓ ${rotulo}` : rotulo;
+        });
+        quickFilterButtons.forEach(btn => {
+            const name = btn.dataset.quickFilter;
+            const pressed = name === 'all' ? activeFilters.size === 0 : activeFilters.has(name);
+            btn.setAttribute('aria-pressed', String(pressed));
+        });
+    };
+
     filterList.forEach(filter => {
         const filterName = filter.dataset.filter;
-        const rotulo = filter.textContent.replace('✓ ', '');
         filter.addEventListener('click', event => {
             event.preventDefault();
             if (filterName === 'all') {
                 activeFilters.clear();
-                filterList.forEach(option => {
-                    option.classList.remove('selected');
-                    option.textContent = option.textContent.replace('✓ ', '');
-                });
             } else if (activeFilters.has(filterName)) {
                 activeFilters.delete(filterName);
-                filter.classList.remove('selected');
-                filter.textContent = rotulo;
             } else {
                 activeFilters.add(filterName);
-                filter.classList.add('selected');
-                filter.textContent = `✓ ${rotulo}`;
             }
+            syncFilterUI();
             scheduleFilters();
         });
     });
 
+    quickFilterButtons.forEach(btn => {
+        const filterName = btn.dataset.quickFilter;
+        btn.addEventListener('click', () => {
+            if (filterName === 'all') {
+                activeFilters.clear();
+            } else if (activeFilters.size === 1 && activeFilters.has(filterName)) {
+                activeFilters.clear();
+            } else {
+                activeFilters.clear();
+                activeFilters.add(filterName);
+            }
+            syncFilterUI();
+            scheduleFilters();
+        });
+    });
+
+    syncFilterUI();
     document.getElementById('searchBar').addEventListener('input', scheduleFilters);
 });

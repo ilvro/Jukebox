@@ -88,14 +88,35 @@ function formatCssUrl(url) {
     return `url(${JSON.stringify(url)})`;
 }
 
+function syncMesaBackdropPreference() {
+    const root = document.documentElement;
+    if (!root?.dataset) return;
+    try {
+        const pref = localStorage.getItem('mesa:fundo');
+        root.dataset.fundo = pref === 'liso' ? 'liso' : 'arte';
+    } catch {
+        root.dataset.fundo = 'arte';
+    }
+}
+
+window?.addEventListener?.('storage', event => {
+    if (event.key === null || event.key === 'mesa:fundo') {
+        syncMesaBackdropPreference();
+    }
+});
+
 function applyBackgroundImage() {
+    syncMesaBackdropPreference();
     const activeUrl = resolveActiveBackground({
         usePresetBackground: settings.usePresetBackground !== false,
         presetBackgroundUrl: getEffectivePresetBackgroundUrl(),
         globalBackgroundUrl: settings.backgroundImage
     });
-    // Dentro da casca da Mesa, o fundo é o dos Ajustes da Mesa; a configuração fica guardada para o modo avulso.
-    document.body.style.backgroundImage = activeUrl && !ehEmbutidoNaCasca() ? formatCssUrl(activeUrl) : '';
+    const cssUrl = activeUrl ? formatCssUrl(activeUrl) : 'url("images/background.jpg")';
+    document.documentElement?.style?.setProperty('--som-arte', cssUrl);
+    if (document.body?.style) {
+        document.body.style.backgroundImage = activeUrl && !ehEmbutidoNaCasca() ? formatCssUrl(activeUrl) : '';
+    }
 }
 
 export function setActivePresetBackground({

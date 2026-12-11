@@ -83,6 +83,12 @@
     </head>
 
     <body>
+        <div class="som-atmosfera" aria-hidden="true">
+            <div class="som-atmosfera__arte" id="som-atmosfera-arte"></div>
+            <div class="som-atmosfera__veu"></div>
+            <div class="som-atmosfera__grao"></div>
+            <div class="som-atmosfera__vinheta"></div>
+        </div>
         <div id="dimmer"></div>
         <div id="filter-dimmer"></div>
         <header class="top-header">
@@ -122,16 +128,7 @@
         <div class="player-container mc-painel mc-rolagem" id="player-container">
             <div class="player-header mc-painel__cab">
                 <h1 class="mc-painel__titulo">Tocando agora</h1>
-                <div class="player-controls">
-                    <div class="master-volume-control">
-                        <label for="master-volume-slider">Geral</label>
-                        <input type="range" id="master-volume-slider" class="volume-slider" min="0" max="1" step="0.01" value="1">
-                    </div>
-                    <button id="hotkey-mode-button" class="button mc-botao-leve">Atalhos: Esmaecer</button>
-                    <button id="duck-button" class="button mc-botao-leve" aria-pressed="false" title="Baixa o volume geral por um instante, para a narração">Abafar</button>
-                    <button id="fade-all-button" class="button mc-botao-leve" title="Esmaece todas as faixas que estão tocando">Esmaecer tudo</button>
-                    <button id="stop-all-button" class="red-button mc-botao-leve mc-botao-leve--perigo">Parar tudo</button>
-                </div>
+                <p class="mc-painel__sub">Formas de onda, marcadores, regiões e volume por faixa.</p>
             </div>
             <div class="track-list" id="track-list"></div>
         </div>
@@ -143,17 +140,96 @@
             <div class="hotkey-panel-list" id="hotkey-panel-list"></div>
         </div>
 
-        <aside class="scene-panel mc-painel mc-rolagem" id="scene-panel" aria-hidden="true">
-            <div class="scene-panel-header mc-painel__cab">
-                <div>
-                    <h1 class="mc-painel__titulo">Cenas</h1>
-                    <p class="mc-painel__sub">Recupere uma mistura inteira com um clique.</p>
+        <main class="som-palco" id="som-palco">
+            <section class="som-principal">
+                <div class="som-console" aria-label="Controles gerais de som">
+                    <div class="master-volume-control">
+                        <label for="master-volume-slider">Geral</label>
+                        <input type="range" id="master-volume-slider" class="volume-slider" min="0" max="1" step="0.01" value="1">
+                    </div>
+                    <div class="som-console__acoes">
+                        <button id="fade-all-button" class="button mc-botao-leve" title="Esmaece todas as faixas que estão tocando">Esmaecer tudo</button>
+                        <span class="som-sep" aria-hidden="true"></span>
+                        <button id="duck-button" class="button mc-botao-leve" aria-pressed="false" title="Baixa o volume geral por um instante, para a narração">Abafar</button>
+                        <span class="som-sep" aria-hidden="true"></span>
+                        <button id="hotkey-mode-button" class="button mc-botao-leve">Atalhos: Esmaecer</button>
+                        <span class="som-sep" aria-hidden="true"></span>
+                        <button id="stop-all-button" class="red-button mc-botao-leve mc-botao-leve--perigo">Parar tudo</button>
+                    </div>
                 </div>
-                <button type="button" id="close-scenes-button" class="scene-panel-close mc-dialogo__fechar" aria-label="Fechar cenas">×</button>
-            </div>
-            <button type="button" id="create-scene-button" class="scene-create-button mc-botao-leve mc-botao-leve--acento">+ Salvar mix atual</button>
-            <div class="scene-list" id="scene-list"></div>
-        </aside>
+
+                <div class="genre-filters">
+                    <div class="som-abas mc-abas" role="tablist" aria-label="Filtros rápidos">
+                        <button type="button" class="mc-botao-leve" data-quick-filter="all" aria-pressed="true">Todas</button>
+                        <button type="button" class="mc-botao-leve" data-quick-filter="playing" aria-pressed="false">Tocando</button>
+                        <button type="button" class="mc-botao-leve" data-quick-filter="ambient" aria-pressed="false">Ambiente</button>
+                        <button type="button" class="mc-botao-leve" data-quick-filter="suspense" aria-pressed="false">Suspense</button>
+                        <button type="button" class="mc-botao-leve" data-quick-filter="horror" aria-pressed="false">Terror</button>
+                        <button type="button" class="mc-botao-leve" data-quick-filter="battle" aria-pressed="false">Batalha</button>
+                        <button type="button" class="mc-botao-leve" data-quick-filter="sfx" aria-pressed="false">Efeitos</button>
+                        <span class="mc-abas__fim som-contagem" id="som-contagem"></span>
+                    </div>
+
+                    <div class="som-filtros-extra">
+                        <input class="mc-campo" placeholder="Buscar faixas… (ou /)" id="searchBar">
+                        <div class="filter-dropdown" id="filter-dropdown">
+                            <button type="button" class="filter-dropdown-button mc-seletor">Mais climas</button>
+                            <div class="filter-dropdown-content mc-menu mc-rolagem">
+                                <div class="filter-category-header">Exibição</div>
+                                <div class="filter-option mc-menu__item" data-filter="all">Mostrar tudo</div>
+                                <div class="filter-option mc-menu__item" data-filter="playing">Tocando agora</div>
+
+                                <div class="filter-category-header">Clima</div>
+                                <div class="filter-option mc-menu__item" data-filter="fun">diversão</div>
+                                <div class="filter-option mc-menu__item" data-filter="hopeful">esperança</div>
+                                <div class="filter-option mc-menu__item" data-filter="emotional">emocional</div>
+                                <div class="filter-option mc-menu__item" data-filter="investigation">investigação</div>
+
+                                <div class="filter-category-header">Intensidade</div>
+                                <div class="filter-option mc-menu__item" data-filter="mystery">mistério</div>
+                                <div class="filter-option mc-menu__item" data-filter="suspense">suspense</div>
+                                <div class="filter-option mc-menu__item" data-filter="horror">terror</div>
+                                <div class="filter-option mc-menu__item" data-filter="battle">batalha</div>
+
+                                <div class="filter-category-header">Atmosfera</div>
+                                <div class="filter-option mc-menu__item" data-filter="ambient">ambiente</div>
+                                <div class="filter-option mc-menu__item" data-filter="event">evento</div>
+                                <div class="filter-option mc-menu__item" data-filter="sfx">efeitos</div>
+                            </div>
+                        </div>
+                        <div class="filter-dropdown" id="folder-dropdown">
+                            <button type="button" class="filter-dropdown-button mc-seletor" id="folder-dropdown-button">Pastas</button>
+                            <div class="filter-dropdown-content mc-menu mc-rolagem" id="folder-list"></div>
+                        </div>
+                        <button
+                            type="button"
+                            id="view-mode-button"
+                            class="view-mode-button mc-botao-leve"
+                            aria-controls="song-grid"
+                            aria-pressed="false"
+                            title="Mostra mais músicas em uma lista compacta"
+                        >Lista compacta</button>
+                    </div>
+                </div>
+
+                <div class="song-grid-container mc-rolagem">
+                    <div class="song-grid" id="song-grid">
+                    </div>
+                </div>
+            </section>
+
+            <aside class="scene-panel mc-painel mc-rolagem" id="scene-panel" aria-hidden="false">
+                <div class="scene-panel-header mc-painel__cab">
+                    <div>
+                        <h1 class="mc-painel__titulo">Cenas</h1>
+                        <p class="mc-painel__sub">Recupere uma mistura inteira com um clique.</p>
+                    </div>
+                    <button type="button" id="close-scenes-button" class="scene-panel-close mc-dialogo__fechar" aria-label="Ocultar cenas">×</button>
+                </div>
+                <button type="button" id="create-scene-button" class="scene-create-button mc-botao-leve mc-botao-leve--acento">+ Salvar mix atual</button>
+                <div class="scene-list" id="scene-list"></div>
+            </aside>
+        </main>
 
         <div class="scene-dialog-overlay" id="scene-dialog-overlay" hidden>
             <form class="scene-dialog mc-dialogo" id="scene-dialog">
@@ -169,52 +245,6 @@
                     </div>
                 </div>
             </form>
-        </div>
-
-        <div class="genre-filters">
-            <input class="mc-campo" placeholder="Buscar… (ou /)" id="searchBar">
-            <div class="filter-dropdown" id="filter-dropdown">
-                <button type="button" class="filter-dropdown-button mc-seletor">Filtrar por…</button>
-                <div class="filter-dropdown-content mc-menu mc-rolagem">
-                    <div class="filter-category-header">Exibição</div>
-                    <div class="filter-option mc-menu__item" data-filter="all">Mostrar tudo</div>
-                    <div class="filter-option mc-menu__item" data-filter="playing">Tocando agora</div>
-
-                    <div class="filter-category-header">Clima</div>
-                    <div class="filter-option mc-menu__item" data-filter="fun">diversão</div>
-                    <div class="filter-option mc-menu__item" data-filter="hopeful">esperança</div>
-                    <div class="filter-option mc-menu__item" data-filter="emotional">emocional</div>
-                    <div class="filter-option mc-menu__item" data-filter="investigation">investigação</div>
-
-                    <div class="filter-category-header">Intensidade</div>
-                    <div class="filter-option mc-menu__item" data-filter="mystery">mistério</div>
-                    <div class="filter-option mc-menu__item" data-filter="suspense">suspense</div>
-                    <div class="filter-option mc-menu__item" data-filter="horror">terror</div>
-                    <div class="filter-option mc-menu__item" data-filter="battle">batalha</div>
-
-                    <div class="filter-category-header">Atmosfera</div>
-                    <div class="filter-option mc-menu__item" data-filter="ambient">ambiente</div>
-                    <div class="filter-option mc-menu__item" data-filter="event">evento</div>
-                    <div class="filter-option mc-menu__item" data-filter="sfx">efeitos</div>
-                </div>
-            </div>
-            <div class="filter-dropdown" id="folder-dropdown">
-                <button type="button" class="filter-dropdown-button mc-seletor" id="folder-dropdown-button">Pastas</button>
-                <div class="filter-dropdown-content mc-menu mc-rolagem" id="folder-list"></div>
-            </div>
-            <button
-                type="button"
-                id="view-mode-button"
-                class="view-mode-button mc-botao-leve"
-                aria-controls="song-grid"
-                aria-pressed="false"
-                title="Mostra mais músicas em uma lista compacta"
-            >Lista compacta</button>
-        </div>
-
-        <div class="song-grid-container mc-rolagem">
-            <div class="song-grid" id="song-grid">
-            </div>
         </div>
 
         <div id="upload-popup" class="popup mc-dialogo" role="dialog" aria-modal="true" aria-labelledby="upload-popup-title">

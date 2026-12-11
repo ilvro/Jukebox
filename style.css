@@ -146,32 +146,110 @@ body {
     flex-direction: column;
     position: relative;
     background-color: var(--fundo);
-    background-image: url("images/background.jpg");
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    background-attachment: fixed;
     color: var(--texto);
     font: 400 15px/1.45 var(--fonte-corpo);
     -webkit-font-smoothing: antialiased;
 }
 
-body::before {
-    content: "";
+/* ---------- atmosfera editorial (arte + véu + granulado + vinheta) ---------- */
+.som-atmosfera {
     position: fixed;
     inset: 0;
-    background: linear-gradient(90deg, rgba(4, 6, 6, 0.86) 0%, rgba(4, 6, 6, 0.62) 45%, rgba(4, 6, 6, 0.72) 100%);
+    z-index: 0;
     pointer-events: none;
-    z-index: -1;
+    overflow: hidden;
 }
 
-body::after {
-    content: "";
-    position: fixed;
+.som-atmosfera__arte {
+    position: absolute;
+    inset: -16px;
+    background-image: var(--som-arte, url("images/background.jpg"));
+    background-position: 62% 30%;
+    background-size: cover;
+    background-repeat: no-repeat;
+    filter: saturate(0.84);
+    opacity: 0.92;
+    transition: opacity var(--tempo-lento) var(--curva);
+}
+
+.som-atmosfera__veu {
+    position: absolute;
     inset: 0;
-    background: radial-gradient(120% 90% at 55% 40%, transparent 50%, rgba(0, 0, 0, 0.65) 100%);
-    pointer-events: none;
-    z-index: -1;
+    background:
+        linear-gradient(90deg, rgba(5, 8, 8, 0.88) 0%, rgba(5, 8, 8, 0.72) 48%, rgba(5, 8, 8, 0.56) 100%),
+        linear-gradient(180deg, rgba(5, 8, 8, 0.18) 0%, rgba(5, 8, 8, 0.72) 52%, rgba(5, 8, 8, 0.92) 100%);
+}
+
+.som-atmosfera__grao {
+    position: absolute;
+    inset: 0;
+    opacity: 0.065;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 0'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+}
+
+.som-atmosfera__vinheta {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(120% 90% at 55% 38%, transparent 48%, rgba(0, 0, 0, 0.62) 100%);
+}
+
+html[data-fundo="liso"] .som-atmosfera__arte {
+    opacity: 0;
+}
+
+html[data-fundo="liso"] .som-atmosfera__veu {
+    background: radial-gradient(80% 60% at 85% 0%, rgba(255, 255, 255, 0.03), transparent 70%);
+}
+
+/* ---------- palco em 2 colunas (mesa de som + cenas) ---------- */
+.som-palco {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 356px;
+    gap: 38px;
+    align-items: start;
+    max-width: 1520px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 22px 36px 40px;
+    flex: 1;
+}
+
+.som-palco:has(.scene-panel.is-collapsed) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.som-principal {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.som-console {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--linha);
+}
+
+.som-console__acoes {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 0;
+}
+
+.som-sep {
+    width: 1px;
+    height: 13px;
+    background: var(--linha-forte);
+    margin: 0 14px;
+    flex: none;
 }
 
 h1,
@@ -939,13 +1017,17 @@ dialog.default-presets-dialog::backdrop {
 .master-volume-control {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
 }
 
 .master-volume-control label {
-    font-size: 14.5px;
-    color: var(--apagado);
+    font-size: 15px;
+    color: var(--texto);
     white-space: nowrap;
+}
+
+.master-volume-control .volume-slider {
+    width: 156px;
 }
 
 #hotkey-mode-button,
@@ -1837,25 +1919,52 @@ dialog.default-presets-dialog::backdrop {
     padding: 12px 0;
 }
 
-/* ---------- painel de cenas ---------- */
+/* ---------- painel de cenas (coluna fixa em desktop, gaveta em telas estreitas) ---------- */
 .scene-panel {
-    position: fixed;
-    top: calc(var(--header-height, 76px) + 12px);
-    right: 20px;
-    z-index: 22;
-    width: 360px;
-    max-height: calc(100vh - var(--header-height, 76px) - 32px);
+    position: sticky;
+    top: calc(var(--header-height, 76px) + 18px);
+    z-index: 12;
+    width: 100%;
+    max-height: calc(100vh - var(--header-height, 76px) - 36px);
     overflow-y: auto;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(-6px);
-    transition: opacity var(--tempo-medio) var(--curva), transform var(--tempo-medio) var(--curva);
+    background: rgba(8, 10, 10, 0.84);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
 }
 
-.scene-panel.active {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0);
+.scene-panel.is-collapsed {
+    display: none;
+}
+
+@media (max-width: 1080px) {
+    .som-palco {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 18px 24px 32px;
+    }
+
+    .scene-panel {
+        position: fixed;
+        top: calc(var(--header-height, 76px) + 12px);
+        right: 20px;
+        z-index: 22;
+        width: 356px;
+        max-height: calc(100vh - var(--header-height, 76px) - 32px);
+        background: var(--vidro-forte);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-6px);
+        transition: opacity var(--tempo-medio) var(--curva), transform var(--tempo-medio) var(--curva);
+    }
+
+    .scene-panel.is-collapsed {
+        display: block;
+    }
+
+    .scene-panel.active {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
+    }
 }
 
 .scene-panel-header {
@@ -2083,23 +2192,33 @@ dialog.default-presets-dialog::backdrop {
 
 /* ---------- busca e filtros ---------- */
 .genre-filters {
-    position: sticky;
-    top: var(--header-height, 76px);
+    position: relative;
     z-index: 18;
     display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 24px;
-    max-width: 1200px;
-    width: calc(100% - 64px);
-    margin: 20px auto 0;
-    padding: 10px 0 12px;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0 0 18px;
+    padding: 0;
     background: transparent;
 }
 
+.som-abas.mc-abas {
+    margin-bottom: 0;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+}
+
+.som-filtros-extra {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+}
+
 #searchBar {
-    width: 280px;
+    width: 240px;
     max-width: 100%;
+    font-size: 15px;
 }
 
 .filter-dropdown {
@@ -2209,22 +2328,21 @@ dialog.default-presets-dialog::backdrop {
     display: flex;
     flex-direction: column;
     flex: 1;
-    padding: 12px 32px 36px;
+    padding: 4px 0 24px;
 }
 
 .song-grid {
     display: block;
-    max-width: 1200px;
     width: 100%;
-    margin: 0 auto;
+    margin: 0;
     background: transparent;
-    padding: 10px 0 24px;
+    padding: 0;
 }
 
 .virtual-grid-window {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: 26px 24px;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 26px 22px;
     align-items: start;
 }
 
@@ -2245,18 +2363,20 @@ dialog.default-presets-dialog::backdrop {
     cursor: pointer;
     content-visibility: auto;
     contain: layout paint style;
-    contain-intrinsic-size: 240px 215px;
+    contain-intrinsic-size: 220px 210px;
     transition: opacity var(--tempo-medio);
 }
 
 .song-item img {
+    order: 0;
     width: 100%;
     aspect-ratio: 16 / 10;
-    height: 150px;
+    height: auto;
     border-radius: var(--raio-p);
     object-fit: cover;
     display: block;
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    background: #0c0d0d;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
     transition: filter var(--tempo-lento) var(--curva), box-shadow var(--tempo-medio);
 }
 
@@ -2265,13 +2385,14 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .song-item.playing img {
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), 0 2px 0 0 var(--acento), 0 0 0 1px color-mix(in srgb, var(--acento) 45%, transparent);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52), 0 2px 0 0 var(--acento), 0 0 0 1px color-mix(in srgb, var(--acento) 45%, transparent);
 }
 
 .song-item input {
-    font-size: 16.5px;
+    order: 1;
+    font-size: 16px;
     line-height: 1.25;
-    margin: 0 0 2px;
+    margin: 10px 0 2px;
     padding: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2296,8 +2417,9 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .song-item p {
-    font-size: 13px;
-    margin: 0 0 8px;
+    order: 2;
+    font-size: 12.5px;
+    margin: 0;
     color: var(--apagado);
     user-select: none;
     overflow: hidden;
@@ -2323,8 +2445,7 @@ dialog.default-presets-dialog::backdrop {
 
 /* Lista compacta (alinhada a #e-som da prancha) */
 .song-grid.compact-view {
-    max-width: 920px;
-    padding: 4px 0 24px;
+    padding: 0;
     background: transparent;
 }
 
@@ -2335,15 +2456,15 @@ dialog.default-presets-dialog::backdrop {
 
 .song-grid.compact-view .song-item {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
+    grid-template-columns: 50px minmax(0, 1fr) auto;
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas:
-        "thumbnail title"
-        "thumbnail metadata";
+        "thumbnail title status"
+        "thumbnail metadata status";
     align-items: center;
     column-gap: 14px;
     height: 62px;
-    padding: 8px 10px;
+    padding: 8px 10px 8px 14px;
     border-bottom: 1px solid var(--linha);
     border-radius: 0;
     background: transparent;
@@ -2356,16 +2477,36 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .song-grid.compact-view .song-item.playing {
-    background: color-mix(in srgb, var(--acento) 6%, transparent);
-    box-shadow: inset 2px 0 0 var(--acento);
+    background: color-mix(in srgb, var(--acento) 5%, transparent);
+}
+
+.song-grid.compact-view .song-item.playing::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    margin-top: -3px;
+    border: 1px solid var(--acento);
+    transform: rotate(45deg);
+}
+
+.song-grid.compact-view .song-item.playing::after {
+    content: "tocando";
+    grid-area: status;
+    font-size: 13px;
+    font-style: italic;
+    color: var(--acento-claro);
+    padding-left: 12px;
 }
 
 .song-grid.compact-view .song-item img {
     grid-area: thumbnail;
-    width: 52px;
-    height: 44px;
+    width: 50px;
+    height: 40px;
     aspect-ratio: auto;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .song-grid.compact-view .song-item input {
@@ -2784,16 +2925,25 @@ dialog.default-presets-dialog::backdrop {
         gap: 6px 12px;
     }
 
-    .genre-filters {
-        position: relative;
-        top: auto;
+    .som-palco,
+    html[data-casca="1"] .som-palco {
+        padding: 12px 14px 24px;
+    }
+
+    .som-sep {
+        display: none;
+    }
+
+    .som-console__acoes {
+        gap: 8px 14px;
+    }
+
+    .som-filtros-extra {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         align-items: end;
         gap: 10px;
         width: 100%;
-        margin-top: 0;
-        padding: 10px 12px;
     }
 
     #searchBar {
@@ -2808,7 +2958,7 @@ dialog.default-presets-dialog::backdrop {
     }
 
     .song-grid-container {
-        padding: 8px 12px 24px;
+        padding: 4px 0 24px;
     }
 
     .player-container {
@@ -2884,28 +3034,29 @@ html[data-casca="1"] {
 
 html[data-casca="1"] body {
     background: transparent;
-    background-image: none;
-}
-
-html[data-casca="1"] body::before,
-html[data-casca="1"] body::after {
-    content: none;
 }
 
 html[data-casca="1"] .top-header {
     display: none;
 }
 
-html[data-casca="1"] .genre-filters {
-    margin-top: 8px;
-    padding-top: 8px;
+html[data-casca="1"] .som-palco {
+    padding: 18px 36px 36px;
+}
+
+html[data-casca="1"][data-fundo="liso"] .som-atmosfera {
+    display: none;
 }
 
 html[data-casca="1"] .player-container,
-html[data-casca="1"] .hotkey-panel,
+html[data-casca="1"] .hotkey-panel {
+    top: 12px;
+    max-height: calc(100vh - 24px);
+}
+
 html[data-casca="1"] .scene-panel {
-    top: 10px;
-    max-height: calc(100vh - 20px);
+    top: 16px;
+    max-height: calc(100vh - 32px);
 }
 
 html[data-casca="1"] .settings-bg-embutido {
