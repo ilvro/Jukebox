@@ -67,6 +67,23 @@ const ITENS_DA_BIBLIOTECA = [
     ['load-sample-btn', 'Presets padrão'],
 ];
 
+function posicionarMenuBiblioteca(el) {
+    try {
+        const botao = window.parent?.document?.querySelector('[data-testid="acao-gerenciar"]');
+        const quadro = window.frameElement;
+        if (botao && quadro) {
+            const b = botao.getBoundingClientRect();
+            const q = quadro.getBoundingClientRect();
+            const largura = el.offsetWidth || 195;
+            const left = Math.max(12, Math.min(b.left - q.left, window.innerWidth - largura - 12));
+            el.style.left = `${Math.round(left)}px`;
+            el.style.right = 'auto';
+        }
+    } catch {
+        // Cross-origin host frame: keep CSS fallback.
+    }
+}
+
 function alternarMenu() {
     if (menu) { fecharMenu(); return; }
     menu = document.createElement('div');
@@ -82,6 +99,7 @@ function alternarMenu() {
         menu.appendChild(item);
     }
     document.body.appendChild(menu);
+    posicionarMenuBiblioteca(menu);
     document.addEventListener('pointerdown', foraDoMenu, true);
     document.addEventListener('keydown', teclaDoMenu, true);
     agendarEnvio();
