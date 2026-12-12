@@ -981,29 +981,42 @@ dialog.default-presets-dialog::backdrop {
 }
 
 /* ---------- player (Tocando agora) ---------- */
+.player-slot {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-bottom: 0;
+    transition:
+        grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+        margin-bottom 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.player-slot:has(.player-container.active) {
+    grid-template-rows: 1fr;
+    margin-bottom: 18px;
+}
+
 .player-container {
-    position: fixed;
-    top: auto;
-    bottom: 16px;
-    left: 20px;
-    width: min(650px, calc(100vw - 40px));
+    min-height: 0;
+    width: 100%;
     max-height: min(46vh, 420px);
-    overflow-y: auto;
-    z-index: 25;
+    overflow: hidden;
     opacity: 0;
+    border-width: 0;
+    box-shadow: none;
     pointer-events: none;
-    transform: translateY(8px);
-    transition: opacity var(--tempo-medio) var(--curva), transform var(--tempo-medio) var(--curva);
+    transform: translateY(-8px);
+    transition:
+        opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .player-container.active {
+    overflow-y: auto;
     opacity: 1;
+    border-width: 1px;
+    box-shadow: var(--sombra);
     pointer-events: auto;
     transform: translateY(0);
-}
-
-body:has(.player-container.active) .som-palco {
-    padding-bottom: min(48vh, 450px);
 }
 
 .player-header {
@@ -2986,10 +2999,6 @@ body:has(.player-container.active) .som-palco {
     }
 
     .player-container {
-        bottom: 8px;
-        left: 8px;
-        right: 8px;
-        width: auto;
         max-height: 50vh;
     }
 
