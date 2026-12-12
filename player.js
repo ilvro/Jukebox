@@ -802,7 +802,7 @@ function createTrackUI(songId, audio, playerContainer) {
     const timeTooltip = document.createElement('div');
     timeTooltip.className = 'time-tooltip';
     timeTooltip.style.display = 'none';
-    progressContainer.appendChild(timeTooltip);
+    document.body.appendChild(timeTooltip);
 
     const waveformCanvas = document.createElement('canvas');
     waveformCanvas.className = 'waveform-canvas';
@@ -1673,6 +1673,7 @@ function createTrackUI(songId, audio, playerContainer) {
             limparRegioes();
             audio.removeEventListener('loadedmetadata', handleHotkeyEffectsMetadata);
             audioEffects.cleanup();
+            timeTooltip.remove();
             trackDiv.remove();
         },
         restoreTransientVolume() {
