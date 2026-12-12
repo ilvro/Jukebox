@@ -262,13 +262,14 @@ function openScenePanel() {
 
 function closeScenePanel() {
     scenePanel.classList.remove('active');
+    scenePanel.classList.add('is-collapsed');
     scenePanel.setAttribute('aria-hidden', 'true');
     showScenesButton.textContent = 'Cenas';
     showScenesButton.setAttribute('aria-expanded', 'false');
 }
 
 function toggleScenePanel() {
-    if (scenePanel.classList.contains('active')) closeScenePanel();
+    if (!scenePanel.classList.contains('is-collapsed') || scenePanel.classList.contains('active')) closeScenePanel();
     else openScenePanel();
 }
 
@@ -561,10 +562,7 @@ function renderScenes() {
 }
 
 showScenesButton.addEventListener('click', toggleScenePanel);
-closeScenesButton.addEventListener('click', () => {
-    scenePanel.classList.add('is-collapsed');
-    closeScenePanel();
-});
+closeScenesButton.addEventListener('click', closeScenePanel);
 createSceneButton.addEventListener('click', createScene);
 
 dialog.addEventListener('submit', event => {
