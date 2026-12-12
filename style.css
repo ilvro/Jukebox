@@ -1013,6 +1013,9 @@ dialog.default-presets-dialog::backdrop {
     width: min(630px, 100%);
     max-height: min(32vh, 240px);
     overflow: hidden;
+    background: rgba(8, 10, 10, 0.72);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
     opacity: 0;
     border-width: 0;
     box-shadow: none;
@@ -1037,6 +1040,7 @@ dialog.default-presets-dialog::backdrop {
     flex-direction: column;
     gap: 6px;
     padding: 8px 14px;
+    background: rgba(8, 10, 10, 0.32);
 }
 
 .player-header__topo {
