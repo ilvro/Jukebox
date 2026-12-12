@@ -125,6 +125,17 @@
             </nav>
         </header>
 
+        <div class="player-container mc-painel mc-rolagem" id="player-container" aria-hidden="true">
+            <div class="player-header mc-painel__cab">
+                <div>
+                    <h1 class="mc-painel__titulo">Tocando agora</h1>
+                    <p class="mc-painel__sub">Formas de onda, marcadores, regiões e volume por faixa.</p>
+                </div>
+                <button type="button" id="close-player-button" class="player-panel-close mc-dialogo__fechar" aria-label="Ocultar Tocando agora" onclick="showPlayer()">×</button>
+            </div>
+            <div class="track-list" id="track-list"></div>
+        </div>
+
         <div class="hotkey-panel mc-painel mc-rolagem" id="hotkey-panel">
             <div class="hotkey-panel-header mc-painel__cab">
                 <h1 class="mc-painel__titulo">Atalhos</h1>
@@ -202,17 +213,6 @@
                             title="Mostra mais músicas em uma lista compacta"
                         >Lista compacta</button>
                     </div>
-                </div>
-
-                <div class="player-container mc-painel mc-rolagem" id="player-container" aria-hidden="true">
-                    <div class="player-header mc-painel__cab">
-                        <div>
-                            <h1 class="mc-painel__titulo">Tocando agora</h1>
-                            <p class="mc-painel__sub">Formas de onda, marcadores, regiões e volume por faixa.</p>
-                        </div>
-                        <button type="button" id="close-player-button" class="player-panel-close mc-dialogo__fechar" aria-label="Ocultar Tocando agora" onclick="showPlayer()">×</button>
-                    </div>
-                    <div class="track-list" id="track-list"></div>
                 </div>
 
                 <div class="song-grid-container mc-rolagem">

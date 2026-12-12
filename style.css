@@ -982,17 +982,28 @@ dialog.default-presets-dialog::backdrop {
 
 /* ---------- player (Tocando agora) ---------- */
 .player-container {
-    display: none;
-    position: relative;
-    width: 100%;
+    position: fixed;
+    top: auto;
+    bottom: 16px;
+    left: 20px;
+    width: min(650px, calc(100vw - 40px));
     max-height: min(46vh, 420px);
-    margin-bottom: 18px;
     overflow-y: auto;
-    z-index: 2;
+    z-index: 25;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity var(--tempo-medio) var(--curva), transform var(--tempo-medio) var(--curva);
 }
 
 .player-container.active {
-    display: block;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+body:has(.player-container.active) .som-palco {
+    padding-bottom: min(48vh, 450px);
 }
 
 .player-header {
@@ -2975,6 +2986,10 @@ dialog.default-presets-dialog::backdrop {
     }
 
     .player-container {
+        bottom: 8px;
+        left: 8px;
+        right: 8px;
+        width: auto;
         max-height: 50vh;
     }
 
