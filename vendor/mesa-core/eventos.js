@@ -66,6 +66,21 @@ export const CATALOGO = {
     'atlas.preparar-cena': { natureza: 'pedido', dono: 'atlas', validar: todos(refOuNulo('mapa'), texto('comodo', true), texto('clima', true), listaDeRefs('fichas', true)) },
     /** Dispara um momento configurado no mapa (abre o mapa se necessário e toca). */
     'atlas.momento': { natureza: 'pedido', dono: 'atlas', validar: todos(ref('mapa'), texto('momento')) },
+    /** Online (S8): importa um mapa (ex.: construído colaborativamente na sala) no repositório local do Atlas. */
+    'atlas.importar-mapa': {
+        natureza: 'pedido',
+        dono: 'atlas',
+        validar: d => {
+            if (!ehObj(d) || !ehObj(d.mapa))
+                return '“mapa” deve ser um objeto.';
+            if (d.vincularCampanha !== undefined && typeof d.vincularCampanha !== 'boolean')
+                return '“vincularCampanha” deve ser booleano.';
+            if (d.ops !== undefined && (!Array.isArray(d.ops) || !d.ops.every(op => ehObj(op) && Array.isArray(op.comandos)))) {
+                return '“ops” deve ser uma lista de operações com “comandos”.';
+            }
+            return null;
+        },
+    },
     'ficha.abrir': { natureza: 'pedido', dono: 'ficha', validar: ref('ref') },
     'ficha.ajustar-recursos': { natureza: 'pedido', dono: 'ficha', validar: todos(ref('ficha'), num('deltaPv', true), num('deltaPd', true), num('pv', true), num('pd', true)) },
     'atelie.abrir': { natureza: 'pedido', dono: 'atelie', validar: ref('ref') },
