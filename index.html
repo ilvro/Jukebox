@@ -134,36 +134,35 @@
 
         <main class="som-palco" id="som-palco">
             <section class="som-principal">
-                <div class="som-console" aria-label="Controles gerais de som">
-                    <div class="master-volume-control">
-                        <label for="master-volume-slider">Geral</label>
-                        <input type="range" id="master-volume-slider" class="volume-slider" min="0" max="1" step="0.01" value="1">
-                    </div>
-                    <div class="som-console__acoes">
-                        <button id="fade-all-button" class="button mc-botao-leve" title="Faz fade out em todas as faixas que estão tocando">Fade em tudo</button>
-                        <span class="som-sep" aria-hidden="true"></span>
-                        <button id="duck-button" class="button mc-botao-leve" aria-pressed="false" title="Baixa o volume geral por um instante, para a narração">Abafar</button>
-                        <span class="som-sep" aria-hidden="true"></span>
-                        <button id="hotkey-mode-button" class="button mc-botao-leve">Atalhos: Fade</button>
-                        <span class="som-sep" aria-hidden="true"></span>
-                        <button id="stop-all-button" class="red-button mc-botao-leve mc-botao-leve--perigo">Parar tudo</button>
-                    </div>
-                </div>
-
-                <div class="player-slot" id="player-slot">
-                    <div class="player-container mc-painel mc-rolagem" id="player-container" aria-hidden="true">
-                        <div class="player-header mc-painel__cab">
-                            <div>
-                                <h1 class="mc-painel__titulo">Tocando agora</h1>
-                                <p class="mc-painel__sub">Formas de onda, marcadores, regiões e volume por faixa.</p>
+                <div class="som-topo-fixo">
+                    <div class="player-slot" id="player-slot">
+                        <div class="player-container mc-painel mc-rolagem" id="player-container" aria-hidden="true">
+                            <div class="player-header mc-painel__cab">
+                                <div class="player-header__topo">
+                                    <h1 class="mc-painel__titulo">Tocando agora</h1>
+                                    <button type="button" id="close-player-button" class="player-panel-close mc-dialogo__fechar" aria-label="Ocultar Tocando agora" onclick="showPlayer()">×</button>
+                                </div>
+                                <div class="som-console" aria-label="Controles gerais de som">
+                                    <div class="master-volume-control">
+                                        <label for="master-volume-slider">Geral</label>
+                                        <input type="range" id="master-volume-slider" class="volume-slider" min="0" max="1" step="0.01" value="1">
+                                    </div>
+                                    <div class="som-console__acoes">
+                                        <button id="fade-all-button" class="button mc-botao-leve" title="Faz fade out em todas as faixas que estão tocando">Fade em tudo</button>
+                                        <span class="som-sep" aria-hidden="true"></span>
+                                        <button id="duck-button" class="button mc-botao-leve" aria-pressed="false" title="Baixa o volume geral por um instante, para a narração">Abafar</button>
+                                        <span class="som-sep" aria-hidden="true"></span>
+                                        <button id="hotkey-mode-button" class="button mc-botao-leve">Atalhos: Fade</button>
+                                        <span class="som-sep" aria-hidden="true"></span>
+                                        <button id="stop-all-button" class="red-button mc-botao-leve mc-botao-leve--perigo">Parar tudo</button>
+                                    </div>
+                                </div>
                             </div>
-                            <button type="button" id="close-player-button" class="player-panel-close mc-dialogo__fechar" aria-label="Ocultar Tocando agora" onclick="showPlayer()">×</button>
+                            <div class="track-list" id="track-list"></div>
                         </div>
-                        <div class="track-list" id="track-list"></div>
                     </div>
-                </div>
 
-                <div class="genre-filters">
+                    <div class="genre-filters">
                     <div class="som-abas mc-abas" role="tablist" aria-label="Filtros rápidos">
                         <button type="button" class="mc-botao-leve" data-quick-filter="all" aria-pressed="true">Todas</button>
                         <button type="button" class="mc-botao-leve" data-quick-filter="playing" aria-pressed="false">Tocando</button>
@@ -214,6 +213,7 @@
                             aria-pressed="false"
                             title="Mostra mais músicas em uma lista compacta"
                         >Lista compacta</button>
+                    </div>
                     </div>
                 </div>
 

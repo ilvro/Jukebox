@@ -227,14 +227,27 @@ html[data-fundo="liso"] .som-atmosfera__veu {
     flex-direction: column;
 }
 
+.som-topo-fixo {
+    position: sticky;
+    top: var(--header-height, 76px);
+    z-index: 20;
+    margin: -18px -12px 16px;
+    padding: 18px 12px 12px;
+    background: color-mix(in srgb, var(--fundo) 88%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--linha);
+}
+
+.som-topo-fixo .genre-filters {
+    margin-bottom: 0;
+}
+
 .som-console {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 12px 24px;
-    padding-bottom: 16px;
-    margin-bottom: 18px;
-    border-bottom: 1px solid var(--linha);
+    gap: 8px 18px;
 }
 
 .som-console__acoes {
@@ -992,13 +1005,13 @@ dialog.default-presets-dialog::backdrop {
 
 .player-slot:has(.player-container.active) {
     grid-template-rows: 1fr;
-    margin-bottom: 18px;
+    margin-bottom: 12px;
 }
 
 .player-container {
     min-height: 0;
     width: 100%;
-    max-height: min(46vh, 420px);
+    max-height: min(32vh, 250px);
     overflow: hidden;
     opacity: 0;
     border-width: 0;
@@ -1021,9 +1034,21 @@ dialog.default-presets-dialog::backdrop {
 
 .player-header {
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 14px;
+}
+
+.player-header__topo {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
+}
+
+.player-header .mc-painel__titulo {
+    font-size: 15px;
+    letter-spacing: 0.06em;
 }
 
 .player-controls {
@@ -1040,20 +1065,20 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .master-volume-control label {
-    font-size: 15px;
+    font-size: 13.5px;
     color: var(--texto);
     white-space: nowrap;
 }
 
 .master-volume-control .volume-slider {
-    width: 156px;
+    width: 132px;
 }
 
 #hotkey-mode-button,
 #duck-button,
 #fade-all-button,
 #stop-all-button {
-    font-size: 14.5px;
+    font-size: 13.5px;
     white-space: nowrap;
 }
 
@@ -1064,14 +1089,14 @@ dialog.default-presets-dialog::backdrop {
 }
 
 .track-list {
-    padding: 8px 20px 14px;
+    padding: 4px 14px 8px;
 }
 
 .track-item {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 9px 0;
+    padding: 6px 0;
     border-bottom: 1px solid var(--linha);
     z-index: 3;
 }
