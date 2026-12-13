@@ -1,5 +1,6 @@
 // @ts-check
 import { decodeAudioDataSafe } from './audio-context.js';
+import { paletaDaOnda } from './paleta-onda.mjs';
 import {
     DEFAULT_MARKER_COLOR,
     darkenRegionColor,
@@ -42,6 +43,19 @@ const waveformGenerationQueue = new Map();
 /** @type {Map<string, { controller: AbortController, canvas: WaveformCanvas }>} */
 const waveformGenerationControllers = new Map();
 let currentGenerations = 0;
+
+/** @type {{ tema: string, paleta: ReturnType<typeof paletaDaOnda> } | null} */
+let paletaEmCache = null;
+/** A paleta do tema atual, lida dos tokens da plataforma e refeita quando o tema muda. */
+function paletaAtual() {
+    const raiz = document.documentElement;
+    const tema = raiz.dataset.tema ?? '';
+    if (paletaEmCache?.tema === tema) return paletaEmCache.paleta;
+    const css = getComputedStyle(raiz);
+    const paleta = paletaDaOnda({ '--sinal': css.getPropertyValue('--sinal'), '--texto': css.getPropertyValue('--texto'), '--fundo': css.getPropertyValue('--fundo') });
+    paletaEmCache = { tema, paleta };
+    return paleta;
+}
 
 /**
  * @param {string} songId
@@ -159,7 +173,7 @@ export async function generateWaveformDirect(audio, canvas, songId) {
     } catch (error) {
         console.error('Direct waveform generation error:', error);
         const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-        ctx.fillStyle = '#333';
+        ctx.fillStyle = paletaAtual().vazio;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 }
@@ -409,6 +423,7 @@ export function drawWaveform(canvas, waveformData) {
     const totalBarWidth = barWidth + gap;
     const renderBarCount = Math.ceil(width / totalBarWidth);
     const centerY = height / 2;
+    const paleta = paletaAtual();
 
     for (let i = 0; i < renderBarCount; i++) {
         const sourceIndex = Math.min(
@@ -420,14 +435,14 @@ export function drawWaveform(canvas, waveformData) {
 
         const avgHeight = point.average * height * 0.8;
         const avgY = centerY - (avgHeight / 2);
-        ctx.fillStyle = '#333';
+        ctx.fillStyle = paleta.vazio;
         ctx.fillRect(x, avgY, barWidth, avgHeight);
 
         const peakHeight = point.peak * height * 0.8;
         const peakTopY = centerY - (peakHeight / 2);
         const peakBottomY = centerY + (peakHeight / 2) - 1;
 
-        ctx.fillStyle = '#444';
+        ctx.fillStyle = paleta.vazioPico;
         ctx.fillRect(x, peakTopY, barWidth, 1);
         ctx.fillRect(x, peakBottomY, barWidth, 1);
     }
@@ -456,6 +471,7 @@ export function updateWaveformProgress(audio, canvas, progressBar, hoveredBar = 
     const totalBarWidth = barWidth + gap;
     const renderBarCount = Math.ceil(width / totalBarWidth);
     const centerY = height / 2;
+    const paleta = paletaAtual();
     const duration = audio.duration;
     const validDuration = hasValidDuration(duration);
     const progress = computeProgressRatio(getEffectivePlaybackTime(progressBar, audio), duration);
@@ -470,7 +486,7 @@ export function updateWaveformProgress(audio, canvas, progressBar, hoveredBar = 
 
     if (validDuration && hoveredTime >= 0) {
         const hoverPixel = Math.floor((hoveredTime / duration) * width);
-        ctx.fillStyle = 'rgba(74, 255, 219, 0.3)';
+        ctx.fillStyle = paleta.cursor;
         ctx.fillRect(hoverPixel - 1, 0, 2, height);
     }
 
@@ -492,11 +508,11 @@ export function updateWaveformProgress(audio, canvas, progressBar, hoveredBar = 
                 (validDuration && hoveredTime >= 0 &&
                  barTime <= hoveredTime &&
                  barTime + (totalBarWidth / width * duration) >= hoveredTime)) {
-                mainColor = '#5ccfc9';
-                peakColor = '#5ccfc9';
+                mainColor = paleta.destaque;
+                peakColor = paleta.destaque;
             } else if (x <= progressPixel) {
-                mainColor = '#14b3ae';
-                peakColor = '#0d7b77';
+                mainColor = paleta.principal;
+                peakColor = paleta.pico;
             } else {
                 const matchingRegions = selectedRegionPixels.filter(region =>
                     x >= region.startPixel && x <= region.endPixel
@@ -510,8 +526,8 @@ export function updateWaveformProgress(audio, canvas, progressBar, hoveredBar = 
                     mainColor = isActive ? lightenMarkerColor(baseColor, 0.18) : baseColor;
                     peakColor = darkenRegionColor(mainColor, 0.25);
                 } else {
-                    mainColor = '#333';
-                    peakColor = '#444';
+                    mainColor = paleta.vazio;
+                    peakColor = paleta.vazioPico;
                 }
             }
 
