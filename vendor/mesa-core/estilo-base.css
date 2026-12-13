@@ -1,22 +1,24 @@
 /*
- * Estilo base da plataforma (Frente Z, ficha Z3).
+ * Estilo base da plataforma: identidade de recorte (Fase 11 da Mesa, ficha RC3).
+ * Gabarito: `Mesa/public/prancha-mesa-10.html` (os valores de tamanho, fonte, caixa-alta e sombra vêm de lá).
  *
- * Componentes da casca da prancha `Mesa/public/prancha-z.html`, só com os tokens de
- * `tokensDaPlataforma()` (`tema.ts`): quem usa este arquivo aplica os tokens no `:root`.
+ * Quem usa este arquivo aplica os tokens de `tokensDaPlataforma()` (`tema.ts`) no `:root` e carrega as fontes
+ * Cinzel e PT Serif (este arquivo só as nomeia, por `--f-titulo` e `--f-corpo`).
  *
  * Regras:
  * - Todo seletor começa em `.mc-`: nada de elemento solto, para não vazar sobre o CSS dos aplicativos.
- * - Os tamanhos de texto sem token (15 px dos comandos e campos, 16,5 px etc.) ficam literais.
- * - As fontes (`--fonte-*`) são só nomeadas aqui; quem hospeda a página carrega os arquivos delas.
- * - Cor de véu sobre o escuro sai do próprio `--texto` (`color-mix`), nunca de um branco literal.
- * - O acento marca o que está vivo ou escolhido (ativo, tocando, filtro ligado, foco) e o comando de criar
- *   (`--destaque`); as outras ações ficam na cor do texto. Itálico só em dicas e no texto de exemplo dos campos.
+ * - A FORMA vem de `papel.ts` (`iniciarIdentidade`): `--corte` e `--giro` nas peças de recorte, e um `svg.mc-pf` dentro
+ *   de cada papel. Antes do JS (ou sem ele), cada peça tem uma reserva em CSS: polígono com `calc()` nos recortes, e fio
+ *   de tinta mais sombra nos papéis. Quando o JS desenha, ele marca o papel com `data-papel` e a reserva some.
+ * - O papel é uma massa cheia (`--massa`) com uma faixa de tinta na borda (`--tinta`); o recorte é osso (`--recorte`),
+ *   e o sinal do tema (`--sinal`) marca o que é feito ou primário. Sem borda, sem textura, sem brilho.
+ * - Sombras de filtro usam `--sombra-cor` (`--sombra` é uma sombra de caixa pronta, para o CSS antigo).
  */
 
 /* ---------- Foco e rolagem ---------- */
 .mc-botao:focus-visible, .mc-botao-leve:focus-visible, .mc-campo:focus-visible, .mc-seletor:focus-visible,
-.mc-menu__item:focus-visible, .mc-dialogo__fechar:focus-visible, .mc-foco:focus-visible {
-  outline: 1px solid var(--acento-claro);
+.mc-menu__item:focus-visible, .mc-dialogo__fechar:focus-visible, .mc-foco:focus-visible, .mc-filtros button:focus-visible {
+  outline: 1px solid var(--sinal);
   outline-offset: 3px;
 }
 .mc-campo:focus-visible { outline: none; }
@@ -27,134 +29,174 @@
 .mc-rolagem::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--texto) 12%, transparent); border-radius: 4px; }
 .mc-rolagem::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--texto) 28%, transparent); }
 
-/* ---------- Rótulo de seção e tecla ---------- */
-.mc-rotulo {
-  display: flex; align-items: baseline; gap: var(--esp-3);
-  margin: 0 0 var(--esp-4); padding-bottom: 6px;
-  border-bottom: 1px solid var(--linha);
-  font-size: var(--tipo-11); letter-spacing: .18em; text-transform: uppercase; color: var(--apagado);
+/* ---------- Entrada escalonada (`--i` é a posição na fila; curta, sem brilho) ---------- */
+.mc-entra {
+  animation: var(--mc-entra-nome, mc-entra) .7s cubic-bezier(.2, .7, .2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms);
 }
-.mc-rotulo__nota { margin-left: auto; font-size: var(--tipo-13); letter-spacing: .02em; text-transform: none; color: var(--sutil); }
+@keyframes mc-entra { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .mc-entra { animation: none; } }
+
+/* ---------- Rótulo de seção (`.rot` da v10) e tecla ---------- */
+.mc-rot, .mc-rotulo {
+  font: 600 11px var(--f-titulo); letter-spacing: .22em; text-transform: uppercase; color: var(--apagado);
+}
+.mc-rotulo { display: flex; align-items: baseline; gap: var(--esp-3); margin: 0 0 var(--esp-4); }
+.mc-rotulo__nota { margin-left: auto; font: italic var(--tipo-13) var(--f-corpo); letter-spacing: 0; text-transform: none; color: var(--sutil); }
 
 .mc-tecla {
-  padding: 0 3px 1px; white-space: nowrap;
-  border-bottom: 1px solid var(--linha-forte);
-  font-size: var(--tipo-11); letter-spacing: .08em; text-transform: uppercase; color: var(--apagado);
+  white-space: nowrap;
+  font: 600 10px var(--f-titulo); letter-spacing: .1em; text-transform: uppercase; color: var(--sutil);
 }
 
-/* ---------- Botão leve (só texto, sublinhado que cresce) ----------
- * `--acento`: a ação principal do bloco, com fio sempre visível. `--destaque`: criar e filtro de ordenação, em acento. */
-.mc-botao-leve {
-  position: relative; padding: 2px 0; cursor: pointer;
-  font: inherit; font-size: 15px; color: var(--texto);
-  background: linear-gradient(var(--texto), var(--texto)) 0 100% / 0 1px no-repeat;
-  border: 0;
-  transition: background-size var(--tempo-medio) var(--curva), color var(--tempo-medio);
+/* ---------- Recorte: botões, tarjas, números (`.recorte` da v10) ----------
+ * Polígono de cantos vivos, osso, levemente torto. `--corte` e `--giro` vêm do JS; a reserva corta 6 px dos cantos,
+ * cada um de um jeito, para nada aparecer retangular antes dele. */
+.mc-botao, .mc-tarja, .mc-num {
+  --corte-reserva: polygon(0 6px, 5px 0, 50% 1px, calc(100% - 7px) 0, 100% 5px, calc(100% - 1px) 50%, 100% calc(100% - 6px), calc(100% - 5px) 100%, 50% calc(100% - 1px), 6px 100%, 1px calc(100% - 7px), 0 50%);
+  position: relative; isolation: isolate; border: 0;
+  color: var(--cor-texto, var(--recorte-texto));
+  transform: rotate(var(--giro, 0deg));
+  transition: transform .2s cubic-bezier(.2, .7, .2, 1), color .2s;
 }
-.mc-botao-leve:hover, .mc-botao-leve[aria-pressed="true"] { background-size: 100% 1px; }
-.mc-botao-leve[aria-pressed="true"] { color: var(--acento-claro); background-image: linear-gradient(var(--acento), var(--acento)); }
-.mc-botao-leve--acento { background-image: linear-gradient(var(--linha-forte), var(--linha-forte)); background-size: 100% 1px; }
-.mc-botao-leve--acento:hover { background-image: linear-gradient(var(--texto), var(--texto)); }
-.mc-botao-leve--destaque { color: var(--acento-claro); background-image: linear-gradient(var(--acento), var(--acento)); }
-.mc-botao-leve--perigo { color: var(--perigo); background-image: linear-gradient(var(--perigo), var(--perigo)); }
-.mc-botao-leve:disabled { cursor: default; color: var(--sutil); background-size: 0 1px; }
+.mc-botao::before, .mc-tarja::before, .mc-num::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: var(--cor, var(--recorte)); clip-path: var(--corte, var(--corte-reserva)); transition: background .2s;
+}
+.mc-tarja--sinal, .mc-num--sinal, .mc-num--feito, .mc-botao--cheio, .mc-botao--perigo { --cor: var(--sinal); --cor-texto: var(--sinal-texto); }
 
-/* ---------- Botão (contorno neutro; `--cheio` em acento, para a ação que começa algo vivo) ---------- */
+/* ---------- Botão (`.btn.recorte`) ---------- */
 .mc-botao {
-  display: inline-flex; align-items: center; gap: var(--esp-2); padding: 7px 18px 8px; cursor: pointer;
-  font: inherit; font-size: 15px; color: var(--texto);
-  background: none; border: 1px solid var(--linha-forte); border-radius: var(--raio-p);
-  transition: background var(--tempo-medio) var(--curva), color var(--tempo-medio) var(--curva), border-color var(--tempo-medio) var(--curva);
+  display: inline-flex; align-items: center; gap: 9px; padding: 10px 24px 11px; cursor: pointer; white-space: nowrap;
+  font: 700 14px var(--f-corpo); letter-spacing: .06em; text-transform: uppercase;
+  background: none;
 }
-.mc-botao:hover { background: var(--texto); border-color: var(--texto); color: var(--fundo); }
-.mc-botao--cheio { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); }
-.mc-botao--cheio:hover { background: var(--acento-claro); border-color: var(--acento-claro); color: var(--acento-texto); }
-.mc-botao--perigo { color: var(--perigo); border-color: color-mix(in srgb, var(--perigo) 60%, transparent); }
-.mc-botao--perigo:hover { background: var(--perigo); border-color: var(--perigo); color: var(--fundo); }
-.mc-botao:disabled { cursor: default; color: var(--sutil); border-color: var(--linha-forte); background: none; }
+.mc-botao:hover:not(:disabled) { transform: rotate(var(--giro, 0deg)) translateY(-1px) scale(1.03); }
+.mc-botao:disabled { cursor: default; --cor: var(--massa-2); --cor-texto: var(--sutil); }
 
-/* ---------- Campos (sublinhados) ---------- */
-.mc-rotulo-campo { display: block; margin: var(--esp-3) 0 2px; font-size: var(--tipo-13); color: var(--sutil); }
-.mc-campo {
-  display: block; width: 100%; padding: 4px 2px 6px;
-  font: inherit; font-size: var(--tipo-16); color: var(--texto);
-  background: none; border: 0; border-bottom: 1px solid var(--linha-forte); border-radius: 0; outline: none;
-  transition: border-color var(--tempo-medio);
+/* ---------- Botão leve (`.btn.texto`): só texto, na mesma tipografia ---------- */
+.mc-botao-leve {
+  display: inline-flex; align-items: center; gap: 9px; padding: 10px 6px; cursor: pointer; white-space: nowrap;
+  font: 700 14px var(--f-corpo); letter-spacing: .06em; text-transform: uppercase; color: var(--apagado);
+  background: none; border: 0;
+  transition: color .2s;
 }
-.mc-campo::placeholder { font-style: italic; color: var(--sutil); }
-.mc-campo:focus { border-color: var(--acento); }
-.mc-seletor {
-  display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 6px; cursor: pointer;
-  font: inherit; font-size: var(--tipo-16); color: var(--texto);
-  background: none; border: 0; border-bottom: 1px solid var(--linha-forte);
-}
-.mc-seletor::after { content: ""; width: 7px; height: 7px; border: solid var(--apagado); border-width: 0 1px 1px 0; transform: rotate(45deg) translateY(-3px); }
-.mc-dica { display: block; margin-top: 1px; font-size: var(--tipo-13); font-style: italic; line-height: 1.35; color: var(--sutil); }
+.mc-botao-leve:hover:not(:disabled), .mc-botao-leve[aria-pressed="true"] { color: var(--texto); }
+.mc-botao-leve--acento { color: var(--texto); box-shadow: 0 -1px 0 var(--sinal) inset; }
+.mc-botao-leve--destaque { color: var(--sinal); }
+.mc-botao-leve--destaque:hover:not(:disabled) { color: var(--texto); }
+.mc-botao-leve--perigo, .mc-botao-leve--perigo:hover:not(:disabled) { color: var(--perigo); }
+.mc-botao-leve:disabled { cursor: default; color: var(--sutil); }
 
-/* ---------- Abas (comandos leves em fila) ---------- */
-.mc-abas { display: flex; gap: 22px; align-items: baseline; margin-bottom: 22px; }
-.mc-abas > .mc-botao-leve { font-size: 15.5px; color: var(--apagado); }
-.mc-abas > .mc-botao-leve[aria-pressed="true"] { color: var(--texto); background-image: linear-gradient(var(--texto), var(--texto)); background-size: 100% 1px; }
-.mc-abas__fim { margin-left: auto; font-size: 13.5px; color: var(--sutil); }
-.mc-abas__fim .mc-botao-leve { font-size: 13.5px; }
+/* ---------- Barras densas de ferramentas: tamanho de texto corrido, sem caixa-alta ---------- */
+.mc-barra .mc-botao-leve { padding: 2px 0; gap: var(--esp-2); font: 400 15px var(--f-corpo); letter-spacing: 0; text-transform: none; }
+.mc-barra .mc-botao { padding: 5px 14px 6px; font-size: 13px; }
 
-/* ---------- Painel de vidro (cenas, barra de ferramentas, menus flutuantes) ---------- */
-.mc-painel {
-  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 12%, transparent);
-  border-radius: var(--raio-p); box-shadow: var(--sombra);
+/* ---------- Tarja (`.tarja.recorte`): rótulo de seção numa faixa de massa ---------- */
+.mc-tarja { display: inline-flex; align-items: center; padding: 6px 18px 7px; font: 700 15px var(--f-corpo); letter-spacing: .05em; text-transform: uppercase; }
+
+/* ---------- Número (`.num.recorte`) ---------- */
+.mc-num { display: inline-grid; place-items: center; flex: none; width: 31px; height: 31px; font: 700 16px var(--f-corpo); }
+.mc-num--vazio { --cor-texto: var(--sutil); box-shadow: inset 0 0 0 1px var(--linha); border-radius: 2px; transform: none; }
+.mc-num--vazio::before { display: none; }
+
+/* ---------- Papel (`.papel`, `.pf`): massa com faixa de tinta; a forma vem do `svg.mc-pf` do JS ----------
+ * `mc-painel`, `mc-menu`, `mc-dialogo`, `mc-aviso` e `mc-cartao` são papéis sem precisar da classe `mc-papel`.
+ * O `position: relative` é posto pelo JS só se o elemento estiver estático, para não brigar com o CSS dos aplicativos. */
+.mc-papel, .mc-painel, .mc-menu, .mc-dialogo, .mc-aviso, .mc-cartao { isolation: isolate; }
+.mc-papel:not([data-papel]), .mc-painel:not([data-papel]), .mc-menu:not([data-papel]), .mc-dialogo:not([data-papel]),
+.mc-aviso:not([data-papel]), .mc-cartao:not([data-papel]) {
+  background: var(--papel-cor, var(--massa)); box-shadow: inset 0 0 0 1.5px var(--tinta), var(--sombra);
 }
-.mc-painel__cab { padding: 14px 20px 10px; border-bottom: 1px solid var(--linha); background: color-mix(in srgb, var(--fundo) 60%, transparent); }
-.mc-painel__titulo { margin: 0; font-family: var(--fonte-titulo); font-size: 21px; font-weight: 600; letter-spacing: .08em; }
-.mc-painel__titulo::first-letter { font-size: calc(1em * var(--cap, 1.25)); }
+.mc-papel[data-papel], .mc-painel[data-papel], .mc-menu[data-papel], .mc-dialogo[data-papel], .mc-aviso[data-papel], .mc-cartao[data-papel] {
+  background: none; box-shadow: none; border-color: transparent;
+}
+.mc-pf { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; overflow: visible; pointer-events: none; }
+.mc-pf__p { fill: var(--papel-cor, var(--massa)); filter: drop-shadow(0 16px 24px var(--sombra-cor)) drop-shadow(0 2px 2px var(--sombra-cor)); }
+.mc-pf__fx { fill: var(--tinta); filter: var(--mc-seca, url(#seca)); transition: fill .3s; }
+.mc-pf__fx2 { fill: var(--tinta); opacity: .45; filter: var(--mc-seca-forte, url(#seca-forte)); }
+.mc-pf--leve .mc-pf__p { filter: drop-shadow(0 8px 14px var(--sombra-cor)); }
+
+/* ---------- Painel ---------- */
+.mc-painel__cab { padding: 14px 20px 10px; border-bottom: 1px solid var(--linha); }
+.mc-painel__titulo { margin: 0; font: 600 21px var(--f-titulo); letter-spacing: .08em; }
 .mc-painel__sub { margin: 2px 0 0; font-size: 13.5px; color: var(--apagado); }
-.mc-painel--vidro { background: var(--vidro); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border-color: var(--linha-forte); border-radius: var(--raio-m); }
+.mc-painel--vidro { --papel-cor: var(--vidro-forte); }
 
 /* ---------- Menu de contexto ---------- */
-.mc-menu {
-  max-width: 270px; padding: 6px 0;
-  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 13%, transparent);
-  border-radius: var(--raio-p); box-shadow: var(--sombra);
-}
+.mc-menu { max-width: 270px; padding: 10px 0; }
 .mc-menu__item {
   display: flex; width: 100%; justify-content: space-between; gap: 20px; padding: 7px 16px; cursor: pointer;
-  font: inherit; font-size: 15px; text-align: left; color: var(--texto);
+  font: 400 15px var(--f-corpo); text-align: left; color: var(--texto);
   background: none; border: 0;
   transition: background var(--tempo-rapido), color var(--tempo-rapido);
 }
-.mc-menu__item:hover { background: color-mix(in srgb, var(--texto) 6%, transparent); color: var(--texto); }
+.mc-menu__item:hover { background: var(--massa-2); }
 .mc-menu__item i { font-size: var(--tipo-13); font-style: normal; color: var(--sutil); }
-.mc-menu__item--perigo { color: var(--perigo); }
-.mc-menu__item--perigo:hover { background: color-mix(in srgb, var(--perigo) 12%, transparent); color: var(--perigo); }
+.mc-menu__item--perigo, .mc-menu__item--perigo:hover { color: var(--perigo); }
 .mc-menu__sep { margin: 5px 0; border: 0; border-top: 1px solid var(--linha); }
 
 /* ---------- Diálogo ---------- */
-.mc-dialogo {
-  overflow: hidden;
-  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 14%, transparent);
-  border-radius: var(--raio-p); box-shadow: 0 18px 48px rgba(0, 0, 0, .72);
-}
-.mc-dialogo__cab {
-  display: flex; justify-content: space-between; align-items: center; padding: 12px 20px 9px;
-  background: color-mix(in srgb, var(--fundo) 70%, transparent); border-bottom: 1px solid var(--linha-forte);
-}
-.mc-dialogo__titulo { margin: 0; font-family: var(--fonte-titulo); font-size: var(--tipo-20); font-weight: 600; letter-spacing: .08em; }
-.mc-dialogo__titulo::first-letter { font-size: calc(1em * var(--cap, 1.25)); }
+.mc-dialogo__cab { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px 10px; border-bottom: 1px solid var(--linha); }
+.mc-dialogo__titulo { margin: 0; font: 600 var(--tipo-20) var(--f-titulo); letter-spacing: .08em; }
 .mc-dialogo__fechar { padding: 0; cursor: pointer; font: inherit; font-size: 18px; color: var(--apagado); background: none; border: 0; }
 .mc-dialogo__fechar:hover { color: var(--texto); }
-.mc-dialogo__corpo { padding: var(--esp-4) 22px 20px; }
-.mc-dialogo__texto { margin: 0 0 var(--esp-4); font-size: 15px; line-height: 1.55; color: color-mix(in srgb, var(--texto) 87%, transparent); }
-.mc-dialogo__acoes { display: flex; justify-content: flex-end; align-items: center; gap: 20px; }
+.mc-dialogo__corpo { padding: var(--esp-4) 26px 22px; }
+.mc-dialogo__texto { margin: 0 0 var(--esp-4); font-size: 16.5px; line-height: 1.55; color: var(--apagado); }
+.mc-dialogo__acoes { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
 
 /* ---------- Aviso ---------- */
-.mc-aviso {
-  display: flex; align-items: center; gap: var(--esp-4); margin-bottom: var(--esp-3); padding: 11px var(--esp-4);
-  font-size: 15px; color: var(--texto);
-  background: var(--vidro-forte); border: 1px solid color-mix(in srgb, var(--texto) 12%, transparent);
-  border-left: 2px solid var(--texto); border-radius: var(--raio-p); box-shadow: var(--sombra);
-}
-.mc-aviso--erro { border-left-color: var(--perigo); }
+.mc-aviso { display: flex; align-items: center; gap: var(--esp-4); margin-bottom: var(--esp-3); padding: 12px 22px; font-size: 16px; color: var(--texto); }
+.mc-aviso--erro::before { content: ""; width: 7px; height: 7px; flex: none; background: var(--perigo); transform: rotate(45deg); }
 .mc-aviso > .mc-botao-leve { margin-left: auto; }
 
+/* ---------- Campos: a busca da v10 (massa recortada, texto em itálico) ---------- */
+.mc-rotulo-campo { display: block; margin: var(--esp-3) 0 2px; font: 600 10px var(--f-titulo); letter-spacing: .18em; text-transform: uppercase; color: var(--sutil); }
+.mc-campo, .mc-seletor {
+  --corte-reserva: polygon(0 5px, 4px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 4px) 100%, 5px 100%, 0 calc(100% - 4px));
+  display: block; width: 100%; padding: 9px 16px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; outline: none;
+  font: 400 16px var(--f-corpo); color: var(--texto); background: var(--massa-2);
+  clip-path: var(--corte, var(--corte-reserva));
+  transition: background .2s, border-color .2s;
+}
+.mc-campo { font-style: italic; }
+.mc-campo::placeholder { font-style: italic; color: var(--sutil); }
+.mc-campo:focus, .mc-seletor:focus-visible { border-bottom-color: var(--sinal); background: color-mix(in srgb, var(--sinal) 9%, var(--massa-2)); }
+.mc-seletor { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-style: normal; text-align: left; }
+.mc-seletor::after { content: ""; width: 7px; height: 7px; border: solid var(--apagado); border-width: 0 1px 1px 0; transform: rotate(45deg) translateY(-3px); }
+.mc-dica { display: block; margin-top: 1px; font: italic var(--tipo-13) var(--f-corpo); line-height: 1.35; color: var(--sutil); }
+
+/* ---------- Abas e filtros (`.filtros` da v10): o ativo vira recorte de osso ---------- */
+.mc-abas, .mc-filtros { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.mc-abas { margin-bottom: 22px; }
+.mc-abas > .mc-botao-leve, .mc-filtros button {
+  --corte-reserva: polygon(0 4px, 4px 0, 50% 1px, calc(100% - 5px) 0, 100% 4px, calc(100% - 1px) 50%, 100% calc(100% - 4px), calc(100% - 4px) 100%, 50% calc(100% - 1px), 5px 100%, 1px calc(100% - 5px), 0 50%);
+  position: relative; isolation: isolate; padding: 4px 13px 5px; cursor: pointer;
+  font: 400 16px var(--f-corpo); letter-spacing: 0; text-transform: none; color: var(--apagado);
+  background: none; border: 0; transition: color .2s;
+}
+.mc-abas > .mc-botao-leve:hover, .mc-filtros button:hover { color: var(--texto); }
+.mc-abas > .mc-botao-leve[aria-pressed="true"], .mc-filtros button[aria-pressed="true"] { color: var(--recorte-texto); }
+.mc-abas > .mc-botao-leve[aria-pressed="true"]::before, .mc-filtros button[aria-pressed="true"]::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: var(--recorte); clip-path: var(--corte, var(--corte-reserva));
+}
+.mc-filtros small { margin-left: 4px; font: 600 10px var(--f-titulo); color: var(--sutil); }
+.mc-filtros button[aria-pressed="true"] small { color: inherit; opacity: .6; }
+.mc-abas__fim { margin-left: auto; font-size: 13.5px; color: var(--sutil); }
+.mc-abas__fim .mc-botao-leve { font-size: 13.5px; }
+
+/* ---------- Cartão de grade (`.papel.leve.cartao`): capa recortada, título em Cinzel, meta ---------- */
+.mc-cartao { padding: 10px 10px 14px; cursor: pointer; transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
+.mc-cartao:hover { transform: translateY(-4px) rotate(-.3deg); }
+.mc-cartao:hover .mc-pf__fx { fill: var(--sinal); }
+.mc-cartao__capa { aspect-ratio: 16 / 10; background-repeat: no-repeat; background-size: cover; background-position: center; filter: url(#rasgo-p); }
+.mc-cartao__capa--glifo { display: grid; place-items: center; color: var(--cor); background-color: var(--massa-2); filter: none; }
+.mc-cartao__capa--glifo svg { width: 30%; height: 48%; }
+.mc-cartao__titulo { margin: 12px 6px 2px; font: 600 18px/1.25 var(--f-titulo); letter-spacing: .04em; }
+.mc-cartao__meta { display: flex; align-items: center; gap: 8px; margin: 0 6px; font-size: 14.5px; color: var(--apagado); }
+.mc-cartao__meta .mc-cartao__el { color: var(--cor); }
+.mc-cartao__app { margin-left: auto; font: 600 10px var(--f-titulo); letter-spacing: .2em; text-transform: uppercase; color: var(--sutil); }
+
 @media (prefers-reduced-motion: reduce) {
-  .mc-botao, .mc-botao-leve, .mc-campo, .mc-menu__item { transition-duration: 1ms; }
+  .mc-botao, .mc-botao-leve, .mc-campo, .mc-menu__item, .mc-cartao { transition-duration: 1ms; }
 }

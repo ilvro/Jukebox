@@ -39,13 +39,45 @@ export declare const escurecer: (hex: string, t: number) => string;
 export type Tokens = Record<`--${string}`, string>;
 /** Os tokens CSS de um tema. Puro: serve ao runtime, aos testes e a quem não tem DOM. */
 export declare function tokensDoTema(tema: Tema): Tokens;
+export declare const TEMAS_DA_PLATAFORMA: readonly ['ardosia', 'floresta', 'papel', 'ceu'];
+export type TemaDaPlataforma = (typeof TEMAS_DA_PLATAFORMA)[number];
+export declare const TEMA_DA_PLATAFORMA_PADRAO: TemaDaPlataforma;
+/** Preferência do usuário (não da campanha), na origem comum: o evento `storage` leva a troca aos espaços embutidos. */
+export declare const CHAVE_TEMA_PLATAFORMA = "mesa:tema-plataforma";
+export interface DadosDoTemaDaPlataforma {
+    nome: string;
+    descricao: string;
+    claro: boolean;
+    /** Três cores para a amostra do seletor: fundo, massa e destaque. */
+    amostra: readonly [string, string, string];
+    /** Tokens próprios do tema (cores base). */
+    tokens: Readonly<Tokens>;
+}
+export declare const DADOS_DOS_TEMAS: Readonly<Record<TemaDaPlataforma, DadosDoTemaDaPlataforma>>;
+/** Id desconhecido (ou vazio) vira `ardosia`. */
+export declare const idDoTemaDaPlataforma: (id: unknown) => TemaDaPlataforma;
 /**
- * Tokens da casca unificada da plataforma (prancha Z1). Valores iguais ao `:root` de `Mesa/public/prancha-z.html`.
- * Ficam fora de `tokensDoTema`: o Atlas e a Mesa já definem `--texto`, `--apagado`, `--linha-forte`, `--vidro` e `--perigo`
- * no CSS deles com outros valores, e aplicá-los agora mudaria o visual antes da hora.
+ * Tokens da plataforma para um tema: as cores base, os derivados (`color-mix` sobre os próprios tokens, válidos no `:root`),
+ * os elementos, a arte, as fontes, a escala e os apelidos dos nomes antigos (`--acento`, `--vidro`, `--superficie`...).
+ * Sem argumento, vale `ardosia`. `--sombra` segue como sombra de caixa pronta (compatível com o CSS antigo);
+ * a cor da sombra do tema fica em `--sombra-cor`.
  */
+export declare function tokensDaPlataforma(tema?: TemaDaPlataforma): Tokens;
+/** Os tokens da plataforma no tema padrão (`ardosia`). */
 export declare const TOKENS_DA_PLATAFORMA: Readonly<Tokens>;
-export declare const tokensDaPlataforma: () => Tokens;
+declare const lerIdDaPlataforma: (armazenamento: Pick<Storage, 'getItem'>) => TemaDaPlataforma;
+export declare const lerTemaDaPlataforma: typeof lerIdDaPlataforma;
+export declare function gravarTemaDaPlataforma(armazenamento: Pick<Storage, 'setItem'>, tema: TemaDaPlataforma): void;
+/** Chama `aoMudar` quando outra aba (ou um espaço embutido) troca o tema da plataforma. Devolve a função que cancela. */
+export declare function observarTemaDaPlataforma(janela: Pick<Window, 'addEventListener' | 'removeEventListener'>, armazenamento: Pick<Storage, 'getItem'>, aoMudar: (tema: TemaDaPlataforma) => void): () => void;
+export interface AlvoDaPlataforma {
+    style: {
+        setProperty(nome: string, valor: string): void;
+    };
+    dataset: Record<string, string | undefined>;
+}
+/** Põe os tokens, `dataset.tema` e `dataset.claro` (presente só nos temas claros) e o `color-scheme`. */
+export declare function aplicarTemaDaPlataforma(alvo: AlvoDaPlataforma, tema?: TemaDaPlataforma): void;
 /** Fundo da plataforma: a arte da campanha ou um liso. Ajuste do usuário, por isso `--fundo-arte` não é token fixo. */
 export type FundoDaPlataforma = 'arte' | 'liso';
 /** `--fundo-arte`: `url(...)` na arte; `none` no liso ou quando não há URL. */

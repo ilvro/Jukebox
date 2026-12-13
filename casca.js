@@ -1,17 +1,12 @@
-// A ligação do Jukebox com a casca da Mesa (`?casca=1`, ver Atlas/docs/PLATAFORMA.md §13): aplica os tokens da plataforma
-// (avulso e embutido) e, quando embutido, esconde o cabeçalho e o fundo próprios, publica título e ações na barra da Mesa,
-// atende `casca.navegar` e repassa o Ctrl K.
-import { conectarACasca, ehEmbutidoNaCasca, tokensDaPlataforma } from './vendor/mesa-core/index.js';
+// A ligação do Jukebox com a casca da Mesa (`?casca=1`, ver Atlas/docs/PLATAFORMA.md §13): quando embutido, esconde o cabeçalho e o fundo próprios, publica título e ações na barra da Mesa,
+// atende `casca.navegar` e repassa o Ctrl K. O tema e a identidade de recorte vêm de `identidade.js`.
+import { conectarACasca, ehEmbutidoNaCasca } from './vendor/mesa-core/index.js';
 import { getAllSongStates } from './song-state.mjs';
 import { getActiveSceneId, getScenesSnapshot } from './scenes.js';
 import { pedidoDeCena, pedidoDeEfeito } from './mesa.js';
 import { montarAcoes, montarSubtitulo, atenderAcao, atenderNavegacao } from './casca-estado.mjs';
 
 export const embutido = ehEmbutidoNaCasca();
-
-for (const [nome, valor] of Object.entries(tokensDaPlataforma())) {
-    document.documentElement.style.setProperty(nome, valor);
-}
 
 const aberto = id => document.getElementById(id)?.classList.contains('active') === true;
 const clicar = id => document.getElementById(id)?.click();

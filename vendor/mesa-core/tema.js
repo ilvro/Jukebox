@@ -40,28 +40,117 @@ export function tokensDoTema(tema) {
     };
 }
 /**
- * Tokens da casca unificada da plataforma (prancha Z1). Valores iguais ao `:root` de `Mesa/public/prancha-z.html`.
- * Ficam fora de `tokensDoTema`: o Atlas e a Mesa já definem `--texto`, `--apagado`, `--linha-forte`, `--vidro` e `--perigo`
- * no CSS deles com outros valores, e aplicá-los agora mudaria o visual antes da hora.
+ * Escala da casca unificada (fontes, espaços, tipos, raios, tempos): não muda com o tema.
+ * Os tokens de cor da plataforma vêm de `tokensDaPlataforma(tema)`. Ficam fora de `tokensDoTema`, que é dos temas de mapa do Atlas.
  */
-export const TOKENS_DA_PLATAFORMA = {
+const ESCALA_DA_PLATAFORMA = {
     '--fonte-titulo': '"Cinzel",Georgia,serif',
     '--fonte-corpo': '"PT Serif",Georgia,"Times New Roman",serif',
     '--fonte-dados': '"Hanken Grotesk","Segoe UI",system-ui,sans-serif',
-    '--acento': '#14b3ae', '--acento-claro': '#5ccfc9', '--acento-texto': '#031413',
-    '--acento-suave': 'rgba(20,179,174,.12)', '--acento-brilho': 'rgba(20,179,174,.45)',
-    '--texto': 'rgba(255,255,255,.92)', '--apagado': 'rgba(255,255,255,.58)', '--sutil': 'rgba(255,255,255,.38)',
-    '--linha': 'rgba(255,255,255,.09)', '--linha-forte': 'rgba(255,255,255,.2)',
-    '--perigo': '#ff7b72',
-    '--vidro': 'rgba(7,9,9,.72)', '--vidro-forte': 'rgba(8,9,10,.95)',
-    '--fundo': '#080b0b',
     '--esp-1': '4px', '--esp-2': '8px', '--esp-3': '12px', '--esp-4': '16px', '--esp-5': '24px', '--esp-6': '32px',
     '--tipo-11': '11px', '--tipo-12': '12px', '--tipo-13': '13px', '--tipo-14': '14px', '--tipo-16': '16px', '--tipo-20': '20px', '--tipo-26': '26px', '--tipo-34': '34px',
     '--raio-p': '2px', '--raio-m': '3px', '--raio-g': '6px',
     '--tempo-rapido': '120ms', '--tempo-medio': '220ms', '--tempo-lento': '380ms', '--curva': 'cubic-bezier(.16,1,.3,1)',
-    '--sombra': '0 18px 48px rgba(0,0,0,.6)',
 };
-export const tokensDaPlataforma = () => ({ ...TOKENS_DA_PLATAFORMA });
+// ===== Temas da plataforma (identidade v10, prancha-mesa-10) =====
+export const TEMAS_DA_PLATAFORMA = ['ardosia', 'floresta', 'papel', 'ceu'];
+export const TEMA_DA_PLATAFORMA_PADRAO = 'ardosia';
+/** Preferência do usuário (não da campanha), na origem comum: o evento `storage` leva a troca aos espaços embutidos. */
+export const CHAVE_TEMA_PLATAFORMA = 'mesa:tema-plataforma';
+export const DADOS_DOS_TEMAS = {
+    // Ardósia (padrão): pedra escura neutra, osso, um vermelho de sinal
+    ardosia: {
+        nome: 'Ardósia', descricao: 'pedra escura, osso', claro: false, amostra: ['#0f1112', '#1a1d1e', '#e9e4d8'],
+        tokens: { '--fundo': '#0f1112', '--trilho': '#0b0c0d', '--massa': '#1a1d1e', '--massa-2': '#222627', '--texto': '#ece9e2', '--osso': '#e9e4d8', '--osso-texto': '#141516', '--sinal': '#c63f2c', '--sinal-texto': '#fff', '--sombra-cor': 'rgba(0,0,0,.55)' },
+    },
+    // Floresta: verde quase preto, osso, cobre
+    floresta: {
+        nome: 'Floresta', descricao: 'verde quase preto, cobre', claro: false, amostra: ['#0d110e', '#171d18', '#c97a4a'],
+        tokens: { '--fundo': '#0d110e', '--trilho': '#0a0d0b', '--massa': '#171d18', '--massa-2': '#1f2620', '--texto': '#e9e9e0', '--osso': '#e6e3d6', '--osso-texto': '#121511', '--sinal': '#c26a36', '--sinal-texto': '#fff', '--sombra-cor': 'rgba(0,0,0,.55)' },
+    },
+    // Papel (claro): branco quente e limpo, tinta quase preta, vermelho de lacre
+    papel: {
+        nome: 'Papel', descricao: 'claro, tinta preta', claro: true, amostra: ['#e9e7e2', '#fbfaf7', '#1c1d1f'],
+        tokens: { '--fundo': '#e9e7e2', '--trilho': '#e1dfd9', '--massa': '#fbfaf7', '--massa-2': '#f3f1ec', '--texto': '#1c1d1f', '--osso': '#1c1d1f', '--osso-texto': '#f7f5f0', '--sinal': '#b2322a', '--sinal-texto': '#fff', '--sombra-cor': 'rgba(40,35,30,.18)' },
+    },
+    // Céu noturno: azul de noite funda, osso, ouro de estrela
+    ceu: {
+        nome: 'Céu noturno', descricao: 'azul de noite funda', claro: false, amostra: ['#0a0f1d', '#141b2d', '#dcb56a'],
+        tokens: { '--fundo': '#0a0f1d', '--trilho': '#080c17', '--massa': '#141b2d', '--massa-2': '#1b2338', '--texto': '#e7e9f0', '--osso': '#e8e5dc', '--osso-texto': '#10152a', '--sinal': '#d8ad5c', '--sinal-texto': '#141a2c', '--sombra-cor': 'rgba(0,0,10,.6)' },
+    },
+};
+/** Id desconhecido (ou vazio) vira `ardosia`. */
+export const idDoTemaDaPlataforma = (id) => (TEMAS_DA_PLATAFORMA.includes(id) ? id : TEMA_DA_PLATAFORMA_PADRAO);
+const ELEMENTOS_ESCUROS = { '--el-sangue': '#dd7a68', '--el-morte': '#b5b1a8', '--el-conhecimento': '#dcb66c', '--el-energia': '#ae95db', '--el-medo': '#8dbdd3' };
+const ELEMENTOS_CLAROS = { '--el-sangue': '#a63b2c', '--el-morte': '#5b5a57', '--el-conhecimento': '#8a6415', '--el-energia': '#5f4393', '--el-medo': '#2b6076' };
+/**
+ * Tokens da plataforma para um tema: as cores base, os derivados (`color-mix` sobre os próprios tokens, válidos no `:root`),
+ * os elementos, a arte, as fontes, a escala e os apelidos dos nomes antigos (`--acento`, `--vidro`, `--superficie`...).
+ * Sem argumento, vale `ardosia`. `--sombra` segue como sombra de caixa pronta (compatível com o CSS antigo);
+ * a cor da sombra do tema fica em `--sombra-cor`.
+ */
+export function tokensDaPlataforma(tema = TEMA_DA_PLATAFORMA_PADRAO) {
+    const d = DADOS_DOS_TEMAS[idDoTemaDaPlataforma(tema)];
+    return {
+        ...d.tokens,
+        // derivados da v10
+        '--tinta': 'color-mix(in srgb,var(--texto) 66%,transparent)',
+        '--apagado': 'color-mix(in srgb,var(--texto) 64%,transparent)',
+        '--sutil': 'color-mix(in srgb,var(--texto) 42%,transparent)',
+        '--linha': 'color-mix(in srgb,var(--texto) 11%,transparent)',
+        '--veu': 'linear-gradient(90deg,var(--fundo) 0%,color-mix(in srgb,var(--fundo) 92%,transparent) 36%,color-mix(in srgb,var(--fundo) 40%,transparent) 66%,color-mix(in srgb,var(--fundo) 10%,transparent) 100%)',
+        ...(d.claro ? ELEMENTOS_CLAROS : ELEMENTOS_ESCUROS),
+        '--arte': d.claro ? 'grayscale(1) brightness(1.35) contrast(.8)' : 'saturate(.7) brightness(.72)',
+        '--tinte': d.claro ? '0' : '.45',
+        '--recorte': 'var(--osso)', '--recorte-texto': 'var(--osso-texto)',
+        '--f-titulo': '"Cinzel",Georgia,serif', '--f-corpo': '"PT Serif",Georgia,serif',
+        ...ESCALA_DA_PLATAFORMA,
+        // apelidos dos nomes antigos
+        '--acento': 'var(--sinal)', '--perigo': 'var(--sinal)',
+        '--acento-claro': 'color-mix(in srgb,var(--sinal) 60%,var(--texto))', '--acento-texto': 'var(--sinal-texto)',
+        '--acento-suave': 'color-mix(in srgb,var(--sinal) 12%,transparent)', '--acento-brilho': 'color-mix(in srgb,var(--sinal) 45%,transparent)',
+        '--vidro': 'color-mix(in srgb,var(--massa) 72%,transparent)', '--vidro-forte': 'color-mix(in srgb,var(--massa) 95%,transparent)',
+        '--superficie': 'var(--massa)', '--superficie-2': 'var(--massa-2)',
+        '--linha-forte': 'color-mix(in srgb,var(--texto) 22%,transparent)',
+        '--sombra': '0 18px 48px var(--sombra-cor)',
+    };
+}
+/** Os tokens da plataforma no tema padrão (`ardosia`). */
+export const TOKENS_DA_PLATAFORMA = tokensDaPlataforma();
+const lerIdDaPlataforma = (armazenamento) => {
+    try {
+        return idDoTemaDaPlataforma(armazenamento.getItem(CHAVE_TEMA_PLATAFORMA));
+    }
+    catch {
+        return TEMA_DA_PLATAFORMA_PADRAO;
+    }
+};
+export const lerTemaDaPlataforma = lerIdDaPlataforma;
+export function gravarTemaDaPlataforma(armazenamento, tema) {
+    try {
+        armazenamento.setItem(CHAVE_TEMA_PLATAFORMA, idDoTemaDaPlataforma(tema));
+    }
+    catch { /* sem armazenamento: o tema vale só nesta aba */ }
+}
+/** Chama `aoMudar` quando outra aba (ou um espaço embutido) troca o tema da plataforma. Devolve a função que cancela. */
+export function observarTemaDaPlataforma(janela, armazenamento, aoMudar) {
+    const ouvinte = (e) => { const chave = e.key; if (chave === null || chave === CHAVE_TEMA_PLATAFORMA)
+        aoMudar(lerIdDaPlataforma(armazenamento)); };
+    janela.addEventListener('storage', ouvinte);
+    return () => janela.removeEventListener('storage', ouvinte);
+}
+/** Põe os tokens, `dataset.tema` e `dataset.claro` (presente só nos temas claros) e o `color-scheme`. */
+export function aplicarTemaDaPlataforma(alvo, tema = TEMA_DA_PLATAFORMA_PADRAO) {
+    const id = idDoTemaDaPlataforma(tema), claro = DADOS_DOS_TEMAS[id].claro;
+    for (const [nome, valor] of Object.entries(tokensDaPlataforma(id)))
+        alvo.style.setProperty(nome, valor);
+    alvo.style.setProperty('color-scheme', claro ? 'light' : 'dark');
+    alvo.dataset.tema = id;
+    if (claro)
+        alvo.dataset.claro = '';
+    else
+        delete alvo.dataset.claro;
+}
 /** `--fundo-arte`: `url(...)` na arte; `none` no liso ou quando não há URL. */
 export function tokensDoFundo(fundo, urlDaArte) {
     return { '--fundo-arte': fundo === 'arte' && urlDaArte ? `url(${JSON.stringify(urlDaArte)})` : 'none' };
