@@ -1,3 +1,4 @@
+import { CHAVE_APARENCIA, aparenciaValida } from './aparencia.mjs';
 import { setEffectRemovalDuration } from './mixing/removal-duration.js';
 import {
     buildPresetBackgroundFilename,
@@ -517,4 +518,16 @@ if (restorePresetBackgroundBtn) {
         applyBackgroundImage();
         updatePresetBackgroundUI();
     });
+}
+
+// Aparência: "novo" (identidade de recorte) ou "classico"; a escolha vive em localStorage e o <head> a lê antes da pintura, então trocar recarrega a página.
+{
+    const select = document.getElementById('appearance-select');
+    if (select) {
+        select.value = aparenciaValida(localStorage.getItem(CHAVE_APARENCIA));
+        select.addEventListener('change', () => {
+            try { localStorage.setItem(CHAVE_APARENCIA, aparenciaValida(select.value)); } catch { /* sem armazenamento */ }
+            location.reload();
+        });
+    }
 }

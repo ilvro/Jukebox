@@ -32,3 +32,8 @@ export function paletaDaOnda(tokens) {
         cursor: `rgba(${sinal[0]}, ${sinal[1]}, ${sinal[2]}, 0.4)`,
     });
 }
+
+/** O visual clássico: verde-água fixo, sem depender de tokens. */
+export const PALETA_CLASSICA = /** @type {PaletaDaOnda} */ ({
+    principal: '#14b3ae', pico: '#0d7b77', destaque: '#5ccfc9', vazio: '#333', vazioPico: '#444', cursor: 'rgba(74, 255, 219, 0.3)',
+});

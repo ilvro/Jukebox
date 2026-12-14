@@ -4,8 +4,17 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <title>Jukebox</title>
-        <link rel="stylesheet" href="./vendor/mesa-core/estilo-base.css">
-        <link rel="stylesheet" href="style.css">
+        <script>
+            // Aparência (Ajustes): "classico" é o visual de antes da identidade de recorte; o padrão é "novo". Decidida aqui para não piscar.
+            (function () {
+                var raiz = document.documentElement, aparencia = 'novo';
+                try { if (localStorage.getItem('jukebox:aparencia') === 'classico') aparencia = 'classico'; } catch (e) { /* sem armazenamento: novo */ }
+                if (new URLSearchParams(location.search).get('casca') === '1') raiz.dataset.casca = '1';
+                raiz.dataset.aparencia = aparencia;
+                (aparencia === 'classico' ? ['./estilo-base-classico.css', 'style-classico.css'] : ['./vendor/mesa-core/estilo-base.css', 'style.css'])
+                    .forEach(function (href) { document.write('<link rel="stylesheet" href="' + href + '">'); });
+            })();
+        </script>
         <script type="module" src="identidade.js"></script>
         <script>if (new URLSearchParams(location.search).get('casca') === '1') document.documentElement.dataset.casca = '1';</script>
         <link rel="icon" type="image/x-icon" href="images/page_icon.jpg">
@@ -359,6 +368,18 @@
                             <span>Variação sutil de tom e volume nos efeitos</span>
                         </label>
                         <small class="settings-hint mc-dica">Varia o tom (±4%) e o volume (±6%) quando o mesmo efeito toca de novo.</small>
+                    </div>
+                </section>
+
+                <section class="settings-group">
+                    <div class="settings-section-label mc-rotulo">Aparência</div>
+                    <div class="upload-step">
+                        <label for="appearance-select">Visual</label>
+                        <select id="appearance-select" class="mc-seletor">
+                            <option value="novo">Novo</option>
+                            <option value="classico">Clássico</option>
+                        </select>
+                        <small class="settings-hint mc-dica">Clássico é o visual de antes (vidro escuro). Trocar recarrega a página.</small>
                     </div>
                 </section>
 

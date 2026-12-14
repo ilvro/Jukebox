@@ -1,6 +1,6 @@
 // @ts-check
 import { decodeAudioDataSafe } from './audio-context.js';
-import { paletaDaOnda } from './paleta-onda.mjs';
+import { PALETA_CLASSICA, paletaDaOnda } from './paleta-onda.mjs';
 import {
     DEFAULT_MARKER_COLOR,
     darkenRegionColor,
@@ -49,6 +49,7 @@ let paletaEmCache = null;
 /** A paleta do tema atual, lida dos tokens da plataforma e refeita quando o tema muda. */
 function paletaAtual() {
     const raiz = document.documentElement;
+    if (raiz.dataset.aparencia === 'classico') return PALETA_CLASSICA;
     const tema = raiz.dataset.tema ?? '';
     if (paletaEmCache?.tema === tema) return paletaEmCache.paleta;
     const css = getComputedStyle(raiz);

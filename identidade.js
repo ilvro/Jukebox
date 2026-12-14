@@ -1,5 +1,6 @@
-// A identidade de recorte da plataforma (Fase 11 da Mesa, RC18): tema da plataforma (avulso e embutido, seguindo a Mesa
+// (Só na aparência "novo"; no "classico" aplica os tokens clássicos e nada mais.) A identidade de recorte da plataforma (Fase 11 da Mesa, RC18): tema da plataforma (avulso e embutido, seguindo a Mesa
 // pelo localStorage) e o desenho dos papéis e recortes. Carregado no <head>, para o tema valer antes da primeira pintura.
+import { TOKENS_CLASSICOS } from './aparencia.mjs';
 import { aplicarTemaDaPlataforma, iniciarIdentidade, lerTemaDaPlataforma, observarTemaDaPlataforma } from './vendor/mesa-core/index.js';
 
 const raiz = document.documentElement;
@@ -16,6 +17,10 @@ function aplicarTemaComTurquesa(tema) {
     raiz.style.setProperty('--sinal-texto', claro ? '#ffffff' : '#031413');
 }
 
-aplicarTemaComTurquesa(lerTemaDaPlataforma(armazenamento));
-observarTemaDaPlataforma(window, armazenamento, aplicarTemaComTurquesa);
-iniciarIdentidade();
+if (raiz.dataset.aparencia === 'classico') {
+    for (const [nome, valor] of Object.entries(TOKENS_CLASSICOS)) raiz.style.setProperty(nome, valor);
+} else {
+    aplicarTemaComTurquesa(lerTemaDaPlataforma(armazenamento));
+    observarTemaDaPlataforma(window, armazenamento, aplicarTemaComTurquesa);
+    iniciarIdentidade();
+}
