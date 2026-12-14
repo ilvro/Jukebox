@@ -7,8 +7,8 @@
  *
  * Regras:
  * - Todo seletor começa em `.mc-`: nada de elemento solto, para não vazar sobre o CSS dos aplicativos.
- * - A FORMA vem de `papel.ts` (`iniciarIdentidade`): `--corte` e `--giro` nas peças de recorte, e um `svg.mc-pf` dentro
- *   de cada papel. Antes do JS (ou sem ele), cada peça tem uma reserva em CSS: polígono com `calc()` nos recortes, e fio
+ * - A FORMA vem de `papel.ts` (`iniciarIdentidade`): `--corte` e `--giro` nas peças de recorte, e uma camada `.mc-pf`
+ *   (o papel assado num `<img>`) dentro de cada papel. Antes do JS (ou sem ele), cada peça tem uma reserva em CSS: polígono com `calc()` nos recortes, e fio
  *   de tinta mais sombra nos papéis. Quando o JS desenha, ele marca o papel com `data-papel` e a reserva some.
  * - O papel é uma massa cheia (`--massa`) com uma faixa de tinta na borda (`--tinta`); o recorte é osso (`--recorte`),
  *   e o sinal do tema (`--sinal`) marca o que é feito ou primário. Sem borda, sem textura, sem brilho.
@@ -29,13 +29,35 @@
 .mc-rolagem::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--texto) 12%, transparent); border-radius: 4px; }
 .mc-rolagem::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--texto) 28%, transparent); }
 
-/* ---------- Entrada escalonada (`--i` é a posição na fila; curta, sem brilho) ---------- */
+/* ---------- Movimento ----------
+ * Só `transform` e `opacity` (o compositor anima sem repintar). Nada fica em `fill: forwards`, para não prender os
+ * `position: fixed` de dentro. Com `prefers-reduced-motion`, tudo some no fim deste arquivo. */
+:root { --mc-mola: cubic-bezier(.2, .7, .2, 1); --mc-assenta: cubic-bezier(.3, 1.35, .5, 1); }
+
+/* Entrada escalonada (`--i` é a posição na fila): o papel cai na mesa e assenta. */
 .mc-entra {
-  animation: var(--mc-entra-nome, mc-entra) .7s cubic-bezier(.2, .7, .2, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 70ms);
+  animation: var(--mc-entra-nome, mc-entra) .62s var(--mc-mola) backwards;
+  animation-delay: calc(var(--i, 0) * 60ms);
 }
-@keyframes mc-entra { from { opacity: 0; transform: translateY(10px); } }
-@media (prefers-reduced-motion: reduce) { .mc-entra { animation: none; } }
+@keyframes mc-entra { from { opacity: 0; transform: translateY(14px) rotate(-.4deg); } 55% { opacity: 1; } }
+
+/* O papel assado aparece em tinta na primeira vez (a reserva em CSS fica por baixo até o fim). */
+.mc-pf--surge > .mc-pf__img { animation: mc-pf-surge .28s ease-out backwards; }
+/* Enquanto a tinta surge, a reserva fica só na massa: o fio reto não aparece por baixo da borda rasgada. */
+:is(.mc-papel, .mc-painel, .mc-menu, .mc-dialogo, .mc-aviso, .mc-cartao):not([data-papel]):has(> .mc-pf--surge) { box-shadow: none; }
+@keyframes mc-pf-surge { from { opacity: 0; } }
+
+/* Menus e popovers se desdobram do ponto de onde saíram; diálogos sobem um pouco; avisos chegam pela direita. */
+.mc-menu { transform-origin: top left; animation: mc-desdobra .22s var(--mc-mola) backwards; }
+@keyframes mc-desdobra { from { opacity: 0; transform: translateY(-6px) scale(.96); } }
+.mc-dialogo { animation: mc-dialogo-abre .32s var(--mc-mola) backwards; }
+@keyframes mc-dialogo-abre { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+.mc-aviso { animation: mc-aviso-entra .38s var(--mc-assenta) backwards; }
+@keyframes mc-aviso-entra { from { opacity: 0; transform: translateX(18px); } }
+
+/* O recorte ativo de filtros e abas desliza do antigo para o novo (`deslize.ts`): o fantasma é o osso em movimento. */
+.mc-deslize { position: absolute; z-index: -1; pointer-events: none; background: var(--recorte); transform-origin: 0 0; }
+[data-mc-chegando]::before { opacity: 0; }
 
 /* ---------- Rótulo de seção (`.rot` da v10) e tecla ---------- */
 .mc-rot, .mc-rotulo {
@@ -72,6 +94,7 @@
   background: none;
 }
 .mc-botao:hover:not(:disabled) { transform: rotate(var(--giro, 0deg)) translateY(-1px) scale(1.03); }
+.mc-botao:active:not(:disabled) { transform: rotate(var(--giro, 0deg)) translateY(1px) scale(.97); transition-duration: .06s; }
 .mc-botao:disabled { cursor: default; --cor: var(--massa-2); --cor-texto: var(--sutil); }
 
 /* ---------- Botão leve (`.btn.texto`): só texto, na mesma tipografia ---------- */
@@ -131,6 +154,8 @@
   transition: background var(--tempo-rapido), color var(--tempo-rapido);
 }
 .mc-menu__item:hover { background: var(--massa-2); }
+.mc-menu__item > :first-child { transition: transform var(--tempo-rapido) var(--mc-mola); }
+.mc-menu__item:hover > :first-child { transform: translateX(3px); }
 .mc-menu__item i { font-size: var(--tipo-13); font-style: normal; color: var(--sutil); }
 .mc-menu__item--perigo, .mc-menu__item--perigo:hover { color: var(--perigo); }
 .mc-menu__sep { margin: 5px 0; border: 0; border-top: 1px solid var(--linha); }
@@ -175,6 +200,7 @@
   background: none; border: 0; transition: color .2s;
 }
 .mc-abas > .mc-botao-leve:hover, .mc-filtros button:hover { color: var(--texto); }
+.mc-abas > .mc-botao-leve:active, .mc-filtros button:active { transform: translateY(1px); }
 .mc-abas > .mc-botao-leve[aria-pressed="true"], .mc-filtros button[aria-pressed="true"] { color: var(--recorte-texto); }
 .mc-abas > .mc-botao-leve[aria-pressed="true"]::before, .mc-filtros button[aria-pressed="true"]::before {
   content: ""; position: absolute; inset: 0; z-index: -1; background: var(--recorte); clip-path: var(--corte, var(--corte-reserva));
@@ -187,6 +213,7 @@
 /* ---------- Cartão de grade (`.papel.leve.cartao`): capa recortada, título em Cinzel, meta ---------- */
 .mc-cartao { padding: 10px 10px 14px; cursor: pointer; transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
 .mc-cartao:hover { transform: translateY(-4px) rotate(-.3deg); }
+.mc-cartao:active { transform: translateY(-1px) scale(.99); transition-duration: .08s; }
 .mc-cartao:hover .mc-pf__acesa { opacity: 1; }
 .mc-cartao__capa { aspect-ratio: 16 / 10; background-repeat: no-repeat; background-size: cover; background-position: center; clip-path: var(--corte, none); }
 /* Borda rasgada em qualquer peça (capa, retrato, cartão de mapa): o polígono vem do `iniciarIdentidade`. */
@@ -200,4 +227,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mc-botao, .mc-botao-leve, .mc-campo, .mc-menu__item, .mc-cartao { transition-duration: 1ms; }
+  .mc-entra, .mc-pf--surge > .mc-pf__img, .mc-menu, .mc-dialogo, .mc-aviso { animation: none; }
 }

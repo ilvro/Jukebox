@@ -39,7 +39,7 @@ export declare const escurecer: (hex: string, t: number) => string;
 export type Tokens = Record<`--${string}`, string>;
 /** Os tokens CSS de um tema. Puro: serve ao runtime, aos testes e a quem não tem DOM. */
 export declare function tokensDoTema(tema: Tema): Tokens;
-export declare const TEMAS_DA_PLATAFORMA: readonly ['ardosia', 'floresta', 'papel', 'ceu'];
+export declare const TEMAS_DA_PLATAFORMA: readonly ['ardosia', 'floresta', 'abissal', 'ceu', 'vinho', 'papel', 'linho', 'pergaminho'];
 export type TemaDaPlataforma = (typeof TEMAS_DA_PLATAFORMA)[number];
 export declare const TEMA_DA_PLATAFORMA_PADRAO: TemaDaPlataforma;
 /** Preferência do usuário (não da campanha), na origem comum: o evento `storage` leva a troca aos espaços embutidos. */

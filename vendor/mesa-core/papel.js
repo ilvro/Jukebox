@@ -6,6 +6,7 @@
  * - Em cada papel (`SELETOR_DO_PAPEL`) põe uma camada `.mc-pf` com o bitmap da massa e das faixas de tinta.
  * - Em cada peça de recorte (`SELETOR_DO_RECORTE`) põe `--corte` (e `--giro`, nas peças que giram).
  *
+ * - Liga o deslize do recorte ativo em filtros e abas (`deslize.ts`).
  * - Em `.mc-rasgado` e `.mc-cartao__capa` põe em `--corte` uma borda rasgada (polígono denso, sem filtro).
  *
  * Desempenho: cada papel é ASSADO num bitmap. Um worker (OffscreenCanvas, `papel-pintura.ts`) pinta massa, faixas,
@@ -19,6 +20,7 @@
  */
 import { corteDaPeca, corteRasgado, desenhoDoPapel, semente } from './recorte.js';
 import { codigoDoTrabalhador, pintarPapel } from './papel-pintura.js';
+import { ligarDeslize } from './deslize.js';
 /** Elementos que ganham papel com faixa de tinta (o gabarito é `.papel` da v10). */
 export const SELETOR_DO_PAPEL = '.mc-papel, .mc-painel, .mc-menu, .mc-dialogo, .mc-aviso, .mc-cartao';
 /** Elementos que ganham recorte (`.recorte`, `.corta` e os filtros da v10). */
@@ -112,6 +114,7 @@ export function iniciarIdentidade(raiz = document.body) {
     /** Os registrados, para redesenhar todos quando o tema muda. */
     const registrados = new Set();
     const html = doc.documentElement;
+    const reduzido = janela.matchMedia('(prefers-reduced-motion: reduce)');
     // Os filtros, uma vez, num svg oculto.
     const existente = doc.getElementById('mc-filtros');
     const filtros = existente ?? doc.createElementNS(NS, 'svg');
@@ -176,7 +179,25 @@ export function iniciarIdentidade(raiz = document.body) {
         const vez = ++est.vez;
         const pedido = { w, h, margem: MARGEM_DA_SOMBRA, dpr: Math.min(2, janela.devicePixelRatio || 1), papel: d.papel, faixa: d.faixa, faixa2: d.faixa2, cores: m.cores, leve, seca, acesa: false };
         const pedidos = acesa ? [pedido, { ...pedido, acesa: true }] : [pedido];
-        void Promise.all(pedidos.map(pintar)).then(urls => {
+        void Promise.all(pedidos.map(pintar)).then(async (urls) => {
+            if (est.vez !== vez || !camada.isConnected) {
+                urls.forEach(u => u && URL.revokeObjectURL(u));
+                return;
+            }
+            const M = MARGEM_DA_SOMBRA, estilo = `left:${-M}px;top:${-M}px;width:${w + 2 * M}px;height:${h + 2 * M}px`;
+            const imgs = urls.map((u, i) => {
+                if (!u)
+                    return null;
+                const img = doc.createElement('img');
+                img.className = i ? 'mc-pf__acesa' : 'mc-pf__img';
+                img.alt = '';
+                img.decoding = 'async';
+                img.setAttribute('style', estilo);
+                img.src = u;
+                return img;
+            }).filter((i) => !!i);
+            // Decodifica antes de trocar: o papel antigo só sai quando o novo já pode ser mostrado (sem quadro vazio).
+            await Promise.all(imgs.map(i => i.decode().catch(() => undefined)));
             if (est.vez !== vez || !camada.isConnected) {
                 urls.forEach(u => u && URL.revokeObjectURL(u));
                 return;
@@ -184,10 +205,16 @@ export function iniciarIdentidade(raiz = document.body) {
             for (const u of est.urls)
                 URL.revokeObjectURL(u);
             est.urls = urls.filter((u) => !!u);
-            const M = MARGEM_DA_SOMBRA, estilo = `left:${-M}px;top:${-M}px;width:${w + 2 * M}px;height:${h + 2 * M}px`;
-            camada.innerHTML = urls.map((u, i) => u ? `<img class="${i ? 'mc-pf__acesa' : 'mc-pf__img'}" alt="" decoding="async" style="${estilo}" src="${u}">` : '').join('');
-            // A reserva em CSS (fio e sombra) só sai quando o bitmap já está pronto: nada pisca.
-            if (est.urls.length)
+            const primeira = !('papel' in el.dataset);
+            camada.classList.toggle('mc-pf--surge', primeira);
+            camada.replaceChildren(...imgs);
+            if (!est.urls.length)
+                return;
+            // A reserva em CSS (fio e sombra) só sai quando o bitmap já está pronto e, na primeira vez, já apareceu: nada pisca.
+            if (primeira && !reduzido.matches)
+                janela.setTimeout(() => { if (est.vez === vez)
+                    el.dataset.papel = ''; }, 300);
+            else
                 el.dataset.papel = '';
         });
     }
@@ -268,7 +295,6 @@ export function iniciarIdentidade(raiz = document.body) {
     mo.observe(raiz, { childList: true, subtree: true });
     varrer(raiz, registrar);
     // Modo leve e movimento reduzido: sem tinta seca e sem entrada escalonada.
-    const reduzido = janela.matchMedia('(prefers-reduced-motion: reduce)');
     const aplicarModoLeve = () => {
         const leve = html.classList.contains('modo-leve') || html.hasAttribute('data-modo-leve') || reduzido.matches;
         for (const p of ['--mc-seca', '--mc-seca-forte', '--mc-entra-nome']) {
@@ -297,11 +323,13 @@ export function iniciarIdentidade(raiz = document.body) {
     });
     moLeve.observe(html, { attributes: true, attributeFilter: ['class', 'data-modo-leve', 'data-tema', 'data-claro'] });
     reduzido.addEventListener('change', aplicarModoLeve);
+    const desligarDeslize = ligarDeslize(raiz);
     desligarAtual = () => {
         mo.disconnect();
         moLeve.disconnect();
         io.disconnect();
         ro.disconnect();
+        desligarDeslize();
         if (agendado)
             janela.cancelAnimationFrame(agendado);
         if (redesenhoAgendado)
