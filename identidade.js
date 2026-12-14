@@ -7,6 +7,15 @@ const armazenamento = (() => {
     try { return window.localStorage; } catch { return { getItem: () => null }; }
 })();
 
-aplicarTemaDaPlataforma(raiz, lerTemaDaPlataforma(armazenamento));
-observarTemaDaPlataforma(window, armazenamento, tema => aplicarTemaDaPlataforma(raiz, tema));
+/** O turquesa da Jukebox como sinal em todo tema (mais escuro no Papel, para ler sobre o papel claro). O perigo guarda o sinal original do tema. */
+function aplicarTemaComTurquesa(tema) {
+    aplicarTemaDaPlataforma(raiz, tema);
+    const claro = raiz.dataset.claro !== undefined;
+    raiz.style.setProperty('--perigo', raiz.style.getPropertyValue('--sinal'));
+    raiz.style.setProperty('--sinal', claro ? '#0c7f72' : '#14b3ae');
+    raiz.style.setProperty('--sinal-texto', claro ? '#ffffff' : '#031413');
+}
+
+aplicarTemaComTurquesa(lerTemaDaPlataforma(armazenamento));
+observarTemaDaPlataforma(window, armazenamento, aplicarTemaComTurquesa);
 iniciarIdentidade();
