@@ -42,6 +42,29 @@ export function corteDaPeca(w, h, s) {
     return { corte: poligonoCss(pts), giro: Number((aleatorio(s + 3)() * 3 - 1.5).toFixed(2)) };
 }
 /**
+ * Borda rasgada de uma capa (o `#rasgo-p` da v10 sem filtro): um ponto a cada ~3,5 px em volta do retângulo,
+ * recuado 1,5 px, com uma onda curta de ±1 px e um serrilhado fino por cima. Cantos quase retos.
+ */
+export function corteRasgado(w, h, s) {
+    const r = aleatorio(s), recuo = 1.5, amp = 1;
+    // Ruído 1D suave: valores sorteados a cada ~9 px, interpolados.
+    const passo = 9, n = Math.ceil((2 * (w + h)) / passo) + 2, nos = Array.from({ length: n }, () => r() * 2 - 1);
+    const ruido = (t) => { const i = Math.floor(t / passo), f = t / passo - i, a = nos[i % n], b = nos[(i + 1) % n], k = f * f * (3 - 2 * f); return a + (b - a) * k + (r() - .5) * .9; };
+    const pts = [];
+    const lado = (x0, y0, x1, y1, nx, ny, t0) => {
+        const comp = Math.hypot(x1 - x0, y1 - y0), q = Math.max(2, Math.round(comp / 3.5));
+        for (let i = 0; i < q; i++) {
+            const f = i / q, d = recuo + amp * ruido(t0 + f * comp);
+            pts.push([x0 + (x1 - x0) * f + nx * d, y0 + (y1 - y0) * f + ny * d]);
+        }
+    };
+    lado(0, 0, w, 0, 0, 1, 0);
+    lado(w, 0, w, h, -1, 0, w);
+    lado(w, h, 0, h, 0, -1, w + h);
+    lado(0, h, 0, 0, 1, 0, 2 * w + h);
+    return poligonoCss(pts);
+}
+/**
  * Densifica o polígono em pontos (com a normal para dentro e a distância ao vértice), com uma onda
  * bem leve no meio dos lados e nenhuma perto dos vértices.
  */

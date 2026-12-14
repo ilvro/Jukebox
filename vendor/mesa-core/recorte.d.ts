@@ -23,6 +23,11 @@ export declare function corteDaPeca(w: number, h: number, s: number): {
     corte: string;
     giro: number;
 };
+/**
+ * Borda rasgada de uma capa (o `#rasgo-p` da v10 sem filtro): um ponto a cada ~3,5 px em volta do retângulo,
+ * recuado 1,5 px, com uma onda curta de ±1 px e um serrilhado fino por cima. Cantos quase retos.
+ */
+export declare function corteRasgado(w: number, h: number, s: number): string;
 export interface PontoDeContorno {
     x: number;
     y: number;

@@ -112,10 +112,9 @@
   background: none; box-shadow: none; border-color: transparent;
 }
 .mc-pf { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; overflow: visible; pointer-events: none; }
-.mc-pf__p { fill: var(--papel-cor, var(--massa)); filter: drop-shadow(0 16px 24px var(--sombra-cor)) drop-shadow(0 2px 2px var(--sombra-cor)); }
-.mc-pf__fx { fill: var(--tinta); filter: var(--mc-seca, url(#seca)); transition: fill .3s; }
-.mc-pf__fx2 { fill: var(--tinta); opacity: .45; filter: var(--mc-seca-forte, url(#seca-forte)); }
-.mc-pf--leve .mc-pf__p { filter: drop-shadow(0 8px 14px var(--sombra-cor)); }
+.mc-pf > img { position: absolute; max-width: none; display: block; user-select: none; }
+/* O papel vem ASSADO numa imagem (massa, faixas, tinta seca e sombra): rasterizada uma vez, sem filtro por repintura. */
+.mc-pf__acesa { opacity: 0; transition: opacity .3s var(--curva, ease); }
 
 /* ---------- Painel ---------- */
 .mc-painel__cab { padding: 14px 20px 10px; border-bottom: 1px solid var(--linha); }
@@ -188,9 +187,11 @@
 /* ---------- Cartão de grade (`.papel.leve.cartao`): capa recortada, título em Cinzel, meta ---------- */
 .mc-cartao { padding: 10px 10px 14px; cursor: pointer; transition: transform .35s cubic-bezier(.2, .7, .2, 1); }
 .mc-cartao:hover { transform: translateY(-4px) rotate(-.3deg); }
-.mc-cartao:hover .mc-pf__fx { fill: var(--sinal); }
-.mc-cartao__capa { aspect-ratio: 16 / 10; background-repeat: no-repeat; background-size: cover; background-position: center; filter: url(#rasgo-p); }
-.mc-cartao__capa--glifo { display: grid; place-items: center; color: var(--cor); background-color: var(--massa-2); filter: none; }
+.mc-cartao:hover .mc-pf__acesa { opacity: 1; }
+.mc-cartao__capa { aspect-ratio: 16 / 10; background-repeat: no-repeat; background-size: cover; background-position: center; clip-path: var(--corte, none); }
+/* Borda rasgada em qualquer peça (capa, retrato, cartão de mapa): o polígono vem do `iniciarIdentidade`. */
+.mc-rasgado { clip-path: var(--corte, none); }
+.mc-cartao__capa--glifo { display: grid; place-items: center; color: var(--cor); background-color: var(--massa-2); }
 .mc-cartao__capa--glifo svg { width: 30%; height: 48%; }
 .mc-cartao__titulo { margin: 12px 6px 2px; font: 600 18px/1.25 var(--f-titulo); letter-spacing: .04em; }
 .mc-cartao__meta { display: flex; align-items: center; gap: 8px; margin: 0 6px; font-size: 14.5px; color: var(--apagado); }
