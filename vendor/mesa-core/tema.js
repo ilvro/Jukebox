@@ -53,7 +53,7 @@ const ESCALA_DA_PLATAFORMA = {
     '--tempo-rapido': '120ms', '--tempo-medio': '220ms', '--tempo-lento': '380ms', '--curva': 'cubic-bezier(.16,1,.3,1)',
 };
 // ===== Temas da plataforma (identidade v10, prancha-mesa-10) =====
-export const TEMAS_DA_PLATAFORMA = ['ardosia', 'floresta', 'abissal', 'ceu', 'vinho', 'papel', 'linho', 'pergaminho'];
+export const TEMAS_DA_PLATAFORMA = ['ardosia', 'floresta', 'abissal', 'ceu', 'papel', 'linho', 'pergaminho'];
 export const TEMA_DA_PLATAFORMA_PADRAO = 'ardosia';
 /** Preferência do usuário (não da campanha), na origem comum: o evento `storage` leva a troca aos espaços embutidos. */
 export const CHAVE_TEMA_PLATAFORMA = 'mesa:tema-plataforma';
@@ -78,11 +78,6 @@ export const DADOS_DOS_TEMAS = {
         nome: 'Céu noturno', descricao: 'azul de tinta, ouro', claro: false, amostra: ['#0d1119', '#161b26', '#d2a656'],
         tokens: { '--fundo': '#0d1119', '--trilho': '#0a0d14', '--massa': '#161b26', '--massa-2': '#1d2330', '--texto': '#e6e8ee', '--osso': '#e8e4d8', '--osso-texto': '#121621', '--sinal': '#d2a656', '--sinal-texto': '#15130d', '--sombra-cor': 'rgba(0,0,8,.6)' },
     },
-    // Vinho: preto de vinho, osso quente, ouro velho
-    vinho: {
-        nome: 'Vinho', descricao: 'preto de vinho, ouro velho', claro: false, amostra: ['#140d0f', '#1f1517', '#c9a25a'],
-        tokens: { '--fundo': '#140d0f', '--trilho': '#0f0a0b', '--massa': '#1f1517', '--massa-2': '#281b1e', '--texto': '#efe6e2', '--osso': '#ece2d4', '--osso-texto': '#1a1112', '--sinal': '#c9a25a', '--sinal-texto': '#1a1208', '--sombra-cor': 'rgba(8,0,2,.6)' },
-    },
     // Papel (claro): branco quente e limpo, tinta quase preta, vermelho de lacre
     papel: {
         nome: 'Papel', descricao: 'claro, tinta preta', claro: true, amostra: ['#e9e7e2', '#fbfaf7', '#1c1d1f'],
@@ -93,10 +88,10 @@ export const DADOS_DOS_TEMAS = {
         nome: 'Linho', descricao: 'claro frio, índigo', claro: true, amostra: ['#e4e6ea', '#f8f9fb', '#3b4fa8'],
         tokens: { '--fundo': '#e4e6ea', '--trilho': '#dcdfe4', '--massa': '#f8f9fb', '--massa-2': '#eef0f4', '--texto': '#1b1e26', '--osso': '#1b1e26', '--osso-texto': '#f4f5f8', '--sinal': '#3b4fa8', '--sinal-texto': '#fff', '--sombra-cor': 'rgba(25,30,45,.18)' },
     },
-    // Pergaminho (claro): papel envelhecido, tinta sépia, verde de musgo
+    // Pergaminho (claro): marfim acinzentado de livro velho, tinta castanha quase preta, ocre de iluminura
     pergaminho: {
-        nome: 'Pergaminho', descricao: 'claro quente, sépia', claro: true, amostra: ['#e6dcc6', '#f4ecd9', '#3c6b4f'],
-        tokens: { '--fundo': '#e6dcc6', '--trilho': '#ddd2ba', '--massa': '#f4ecd9', '--massa-2': '#ece2cc', '--texto': '#2a2117', '--osso': '#2a2117', '--osso-texto': '#f4ecd9', '--sinal': '#3c6b4f', '--sinal-texto': '#fff', '--sombra-cor': 'rgba(60,40,20,.22)' },
+        nome: 'Pergaminho', descricao: 'marfim, tinta castanha, ocre', claro: true, amostra: ['#dad4c8', '#ede8de', '#8a5a1c'],
+        tokens: { '--fundo': '#dad4c8', '--trilho': '#d2ccbf', '--massa': '#ede8de', '--massa-2': '#e4ded2', '--texto': '#29241e', '--osso': '#29241e', '--osso-texto': '#ede8de', '--sinal': '#8a5a1c', '--sinal-texto': '#fff', '--sombra-cor': 'rgba(50,40,28,.2)' },
     },
 };
 /** Id desconhecido (ou vazio) vira `ardosia`. */
