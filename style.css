@@ -3099,8 +3099,8 @@ html[data-casca="1"] .som-palco {
     padding: 18px 36px 0;
 }
 
-/* embutida, a casca já tem a arte de fundo */
-html[data-casca="1"] .som-atmosfera {
+/* embutida, a arte do preset continua; só o fundo liso dos Ajustes da Mesa a esconde */
+html[data-casca="1"][data-fundo="liso"] .som-atmosfera {
     display: none;
 }
 
