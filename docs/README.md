@@ -1,0 +1,50 @@
+# Jukebox — planos de implementação
+
+Proposta de 11/12/2026. Todas as tarefas estão abertas. Os códigos são estáveis para organizar entregas. As fases são internas a cada plano. A tabela abaixo ordena as entregas entre os três.
+
+| Plano | Resultado para o mestre | Primeira tarefa |
+| --- | --- | --- |
+| [Studio](studio.md) | Montar uma trilha, ouvir e publicar uma versão independente do projeto | ST01 |
+| [Separação e substituição de instrumentos](instrumentos.md) | Isolar uma parte, corrigir as notas e escolher outro instrumento | IN01 |
+| [Música adaptativa](musica-adaptativa.md) | Preparar estados musicais e mudar a intensidade durante a sessão | MA01 |
+
+## Ordem recomendada
+
+| Entrega | Tarefas em ordem | Demonstração que libera a próxima entrega |
+| --- | --- | --- |
+| 1. Projeto recuperável | ST01–04 | Reabrir duas fontes alinhadas e recuperar uma fonte ausente. |
+| 2. Primeira trilha | ST05–08, ST11–13 | Editar, ouvir e publicar uma mixagem simples que toca após reiniciar. |
+| 3. Autoria completa | ST09–10, ST14 | Exportar a mixagem com automação e efeitos e recuperar o projeto em outra instalação. |
+| 4. Troca controlada | IN01–03, IN09, IN11–14 | Trocar uma melodia com canal separado e arquivo MIDI fornecidos pelo usuário. |
+| 5. Trilha dinâmica | MA01–12 | Alternar três estados a partir de canais preparados, inclusive sem os modelos instalados. |
+| 6. Música pronta | IN04–08, IN10, IN15–18 | Partir de uma gravação estéreo, avaliar a separação, corrigir a transcrição e publicar a troca. |
+| 7. Ensaio integrado | MA13–15 | Ensaiar e executar a trilha com o Studio fechado na Mesa desktop. |
+| 8. Fluxos musicais avançados | MA16–19 | Programar decisões no Studio, testar caminhos e publicar para o player. |
+
+**Dois modos de autoria** — MA03–04 oferecem a matriz e a transição simples. MA16–19 integram o [editor compartilhado](../../Atlas/docs/plano/editor-de-fluxos.md) com FG13–15. O trabalho no canvas pode começar após MA04 e FG13. A reprodução básica, a separação e a substituição de instrumentos funcionam sem o editor avançado.
+
+A ordem antecipa uma troca de timbre verificável. A avaliação de modelos em IN04 pode começar logo após IN01. A música adaptativa pode avançar após ST13 e IN03, mesmo se a pesquisa de separação automática atrasar. ST11 deve funcionar com a cadeia básica antes de ST09–10 e ser revalidada com efeitos em ST14.
+
+## Contratos compartilhados
+
+- **Projeto** é o rascunho editável. Cada revisão guarda fontes por identificador e hash, pistas, clipes, automação e extensões versionadas. Fontes originais são imutáveis. Nunca persistir URLs temporárias.
+- **Grupo sincronizado** reúne canais separados da mesma composição, os *stems*. Todos usam o mesmo início, taxa de amostragem e comprimento em quadros de áudio. Um quadro contém uma amostra de cada canal. Intervalos usam início inclusivo e fim exclusivo. Converter segundos apenas nas interfaces. Mudanças de andamento ficam em uma grade separada.
+- **Derivado** é um arquivo reconstruível. Registrar origem, intervalo, parâmetros, versão da ferramenta e hash do resultado. Uma edição invalida apenas os descendentes afetados. O cache pode ser descartado se o resultado publicado e as edições manuais estiverem preservados.
+- **Publicação** congela uma revisão, áudio e metadados validados. O player recebe uma faixa convencional ou um pacote adaptativo com mixagem estéreo de reserva. Uma publicação continua tocando se o projeto mudar ou o processador for removido. Substituir uma versão em uso só com confirmação e depois de validar todos os arquivos.
+- **Limite de execução**. Separação, transcrição, síntese e renderização pertencem à preparação. Na sessão o mestre só inicia, escolhe estados e encerra a reprodução. Nenhuma ação da prévia pode publicar no barramento da Mesa.
+
+## Roteiro comum de validação
+
+Produzir material de teste próprio com oito compassos a 120 BPM em 4/4, duração de 16 segundos, a 48 kHz. Usar piano, ambiente e percussão em canais separados, MIDI conhecido do piano e uma soma estéreo. Guardar também uma versão de 44,1 kHz, uma com silêncio inicial e outra com reverberação longa.
+
+1. Montar a cena “Casa vazia”, salvar e reabrir. Confirmar os 768.000 quadros por canal na versão de 48 kHz.
+2. Trocar o piano por uma caixa de música só nos compassos 5–8. Ouvir original, acompanhamento e resultado. Conferir os limites e desfazer.
+3. Publicar exploração, tensão e combate. Mudar de estado no meio de um compasso, manter a exploração em repetição e encerrar com uma cauda.
+4. Fechar o Studio, reiniciar o desktop sem processador e repetir. Verificar ainda uma cena antiga, um efeito por atalho e o caso de arquivo ausente.
+
+## Como executar as tarefas
+
+- Cada tarefa tem um responsável. Reaproveitar o mesmo subagente para tarefas relacionadas ao mesmo módulo. Registrar dependências, arquivos alterados, testes e evidências de escuta antes de marcar a caixa.
+- Seguir [AGENTS.md](../AGENTS.md). Módulos novos com `// @ts-check`, testes puros em `tests/*.test.mjs`. Rodar `npm run typecheck` e `npm test` no Jukebox a cada entrega de código. Atualizar a preparação desktop conforme as regras da plataforma e validar navegador e WebKitGTK.
+- Não editar `vendor/`. Se uma extensão do contrato da Mesa se tornar necessária, especificá-la primeiro em Atlas/mesa-core e testar compatibilidade com clientes antigos.
+- Os nomes de módulos, tecnologias candidatas e metas de qualidade neste diretório são propostas. Registrar os resultados dos experimentos antes de fixar dependências ou prometer suporte a um instrumento.
