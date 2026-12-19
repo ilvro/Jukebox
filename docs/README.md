@@ -1,6 +1,6 @@
 # Jukebox — planos de implementação
 
-Proposta de 11/12/2026. Todas as tarefas estão abertas. Studio detalhado tecnicamente em 12/12/2026; instrumentos e música adaptativa ainda precisam de detalhamento por ficha antes da execução. Os códigos são estáveis para organizar entregas. As fases são internas a cada plano. A tabela abaixo ordena as entregas entre os três.
+Proposta de 11/12/2026, com os três planos detalhados tecnicamente em 12/12/2026. Todas as tarefas estão abertas; não há funcionalidades, modelos ou limites de áudio homologados por estes documentos. ST01–14, IN01–18 e MA01–19 são marcos estáveis; fichas com sufixo são as unidades de execução. A tabela abaixo ordena as entregas entre os três; as dependências e a ordem técnica dentro de cada plano prevalecem sobre a ordem numérica dos IDs.
 
 | Plano | Resultado para o mestre | Primeira tarefa |
 | --- | --- | --- |
@@ -15,15 +15,17 @@ Proposta de 11/12/2026. Todas as tarefas estão abertas. Studio detalhado tecnic
 | 1. Projeto recuperável | ST01–04 | Reabrir duas fontes alinhadas e recuperar uma fonte ausente. |
 | 2. Primeira trilha | ST05–08, ST11–13 | Editar, ouvir e publicar uma mixagem simples que toca após reiniciar. |
 | 3. Autoria completa | ST09–10, ST14 | Exportar a mixagem com automação e efeitos e recuperar o projeto em outra instalação. |
-| 4. Troca controlada | IN01–03, IN09, IN11–14 | Trocar uma melodia com canal separado e arquivo MIDI fornecidos pelo usuário. |
-| 5. Trilha dinâmica | MA01–12 | Alternar três estados a partir de canais preparados, inclusive sem os modelos instalados. |
+| 4. Troca controlada | IN01–03, IN09, IN13, IN11–12, IN14 | Trocar uma melodia com canal separado e arquivo MIDI fornecidos pelo usuário; renderizador disponível antes da escuta de notas. |
+| 5. Trilha dinâmica | MA01–12 e MA14a, na ordem técnica do plano | Alternar três estados com canais preparados, comandos globais e política de reserva remota comprovados, sem modelos instalados. |
 | 6. Música pronta | IN04–08, IN10, IN15–18 | Partir de uma gravação estéreo, avaliar a separação, corrigir a transcrição e publicar a troca. |
-| 7. Ensaio integrado | MA13–15 | Ensaiar e executar a trilha com o Studio fechado na Mesa desktop. |
+| 7. Ensaio integrado | MA13, MA14b–c, MA15 | Ensaiar e executar a trilha com o Studio fechado na Mesa desktop. |
 | 8. Fluxos musicais avançados | MA16–19 | Programar decisões no Studio, testar caminhos e publicar para o player. |
 
 **Dois modos de autoria** — MA03–04 oferecem a matriz e a transição simples. MA16–19 integram o [editor compartilhado](../../Atlas/docs/plano/editor-de-fluxos.md) com FG13–15. O trabalho no canvas pode começar após MA04 e FG13. A reprodução básica, a separação e a substituição de instrumentos funcionam sem o editor avançado.
 
 A ordem antecipa uma troca de timbre verificável. A avaliação de modelos em IN04 pode começar logo após IN01. A música adaptativa pode avançar após ST13 e IN03, mesmo se a pesquisa de separação automática atrasar. ST11 deve funcionar com a cadeia básica antes de ST09–10 e ser revalidada com efeitos em ST14.
+
+**Exceções intencionais de numeração:** IN13 precede IN11 para fornecer escuta no piano roll; MA09 precede MA06 para limitar memória antes do transporte; MA14a precede MA11–12 para definir compatibilidade remota antes da entrega de sessão. IN15 permite troca regional manual sem IN08/IN10; esses marcos são exigidos quando a origem for automática. MA16 pode iniciar com MA04/FG13, mas publicação avançada espera runtime e homologação FG15.
 
 ## Contratos compartilhados
 
@@ -44,7 +46,7 @@ Produzir material de teste próprio com oito compassos a 120 BPM em 4/4, duraç�
 
 ## Como executar as tarefas
 
-- Cada tarefa tem um responsável. Executar uma ficha por vez; delegação e paralelismo só quando solicitados. Registrar dependências, arquivos alterados, testes e evidências de escuta antes de marcar a caixa. No Studio, ST01–14 são marcos: concluir todas as fichas com sufixo antes de marcar o marco como entregue.
+- Cada tarefa tem um responsável. Executar uma ficha por vez; delegação e paralelismo só quando solicitados. Registrar dependências, arquivos alterados, testes e evidências de escuta antes de marcar a caixa. Nos três planos, concluir todas as fichas de um marco antes de marcá-lo como entregue. Experimento sem alvo aprovado registra decisão negativa e limites; não marcar capacidade inexistente como implementada.
 - Seguir [AGENTS.md](../AGENTS.md). Módulos novos com `// @ts-check`, testes puros em `tests/*.test.mjs`. Rodar `npm run typecheck` e `npm test` no Jukebox a cada entrega de código. Atualizar a preparação desktop conforme as regras da plataforma e validar navegador e WebKitGTK.
 - Não editar `vendor/`. Se uma extensão do contrato da Mesa se tornar necessária, especificá-la primeiro em Atlas/mesa-core e testar compatibilidade com clientes antigos.
 - Os nomes de módulos, tecnologias candidatas e metas de qualidade neste diretório são propostas. Registrar os resultados dos experimentos antes de fixar dependências ou prometer suporte a um instrumento.

@@ -1,131 +1,358 @@
 # Música adaptativa — preparar estados e conduzir a intensidade
 
-[Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Instrumentos](instrumentos.md)
+[Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Instrumentos](instrumentos.md) · [Editor compartilhado](../../Atlas/docs/plano/editor-de-fluxos.md)
 
-**Objetivo** — preparar a música no Studio e conduzi-la com poucos controles no player. O grupo pode investigar uma sala por dois minutos ou meia hora. O mestre escolhe quando avançar. A composição continua no tempo musical.
+Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Nenhuma tarefa implementada nem limite homologado.** MA01–19 continuam sendo marcos; fichas com sufixo são unidades de execução. A ordem técnica abaixo antecipa a análise de compatibilidade remota de MA14, preservando os IDs existentes.
 
-## Dois modos de preparar a música
+**Objetivo** — preparar versões musicais no Studio e conduzir intensidade pelo player com áudio pronto, inclusive offline. Durante a sessão não separar, transcrever, sintetizar ou renderizar. O Studio e o canvas podem permanecer fechados.
 
-[Editor de fluxos compartilhado](../../Atlas/docs/plano/editor-de-fluxos.md) · [Entrada pelo Studio](studio.md)
+**Fluxo simples** — importar camadas alinhadas → matriz de ganhos → regras por par de estados → ensaiar → publicar pacote e reserva → iniciar cena → pedir estado, cancelar, agora ou encerrar. Fluxo avançado acrescenta decisões ao mesmo transporte, sem criar um segundo motor de áudio.
 
-**Simples** é o padrão. O mestre combina camadas na matriz e escolhe como passar de um estado para outro. Por exemplo, “Exploração → Tensão no próximo compasso, com fade de dois tempos”. O player continua oferecendo botões de intensidade, cancelar, agora e encerrar.
+## Diagnóstico do código atual
 
-**Avançado** abre um canvas dedicado no Studio. Cada regra começa com um evento, como o pedido de um estado, a chegada a um marcador ou o fim de um ciclo. Decisões escolhem o caminho musical. Um nó pode apontar para um marcador da timeline, uma passagem já renderizada ou uma variação preparada no [editor de instrumentos](instrumentos.md). Durante a sessão o player resolve essas escolhas com áudio pronto.
+| Ponto conferido | Consequência para a implementação |
+| --- | --- |
+| `scene-build.js` e `scenes.js` usam listas de faixas convencionais; `resolveSceneTrack` resolve identidades legadas e `estadoDaCena` conta referências faltantes. | Extensão adaptativa deve conservar reserva convencional, mas validar também o pacote completo. Não considerar presença de cena suficiente para iniciar canais. |
+| `player.js:getMixSources` só enumera faixas renderizadas com `HTMLAudioElement` e estado tocando/pausado. | `AudioBufferSourceNode` adaptativo não entra automaticamente no mix remoto, na UI ou nos comandos globais. Criar adaptador explícito, sem forjar elemento de áudio. |
+| `mixing/audio-context.js` tem contexto e barramento mestre privados; `createRecordingTap` conecta esse barramento. | Adicionar acesso controlado ao barramento para o runtime de sessão. O Studio mantém seu contexto privado; não encaminhar sua prévia a essa saída. |
+| `mixing/motor.js:criarMotor` prepara elementos de áudio e registra o contexto compartilhado. | Reusar planejamento puro, curvas e fábricas compatíveis, não invocar esse motor como transporte multifaixa de buffers. |
+| `mixing/fades.js:stopAllWithFade`, controles de pausa e parada em `player.js` percorrem faixas convencionais. `mesa.js:pedidoDeParar` usa esse fluxo. | Integrar runtime adaptativo a todos esses comandos antes de habilitar cena publicada. Parada não pode depender apenas do cartão adaptativo. |
+| `mesa.js` publica `jukebox.mix` a partir de `getMixSources`; `mix.mjs` descreve áudio, posição, taxa e efeitos de elementos. | Reservar política de compatibilidade remota antes da entrega de sessão. Não anunciar adaptação para o ouvinte como se o contrato atual já a executasse. |
+| `song-state.mjs` limita pool de elementos, não memória de canais PCM simultâneos. | Preflight mede bytes reais de todos os canais, buffers anteriores ainda ativos e reserva; recusar antes de interromper a cena anterior. |
+| Há módulos locais em andamento de superfície, escuta e documento do Studio; `studio/projeto.mjs` usa extensões com `schemaVersion` e `data`. Importação de stems e integração FG continuam futuras. | Adaptativa ainda não existe; caminhos abaixo são propostos. Dependências significam entregas verificadas, sem importar diretamente código do Atlas nem editar `vendor/`. |
 
-### Exemplo avançado — A caixa de música
+Diagnóstico por leitura; não há medidas de latência, RAM ou estabilidade de áudio adaptativo nesta revisão. Revalidar funções e contratos ao iniciar cada ficha.
 
-O mestre solicita tensão. Na primeira passagem, toca apenas a caixa de música. A partir do terceiro ciclo, entram também as cordas. O contador pertence à reprodução atual. A escolha usa o número do ciclo no instante do pedido, começando em 1.
+## Decisões de arquitetura
+
+### Documento privado e pacote de reprodução
+
+- Extensão `extensions.adaptativa = { schemaVersion: 1, data: { id, revision, groupId, grid, markers, loop, initialStateId, layers, states, transitions, exit, advancedRules? } }`, compatível com o envelope opaco de ST02. Posições são quadros inteiros na taxa do projeto, intervalos `[início,fim)`. IDs de estados/camadas/marcadores não mudam com nomes ou ordem visual.
+- Camada referencia fonte/render publicado, ganho de preparação e modo `additive` ou `exclusive`, com `exclusiveGroupId` quando necessário. Uma matriz não pode ativar duas mixagens completas do mesmo grupo exclusivo em ganho pleno; substituição é escolha explícita com crossfade entre versões. Stems somáveis e versões completas não são intercambiáveis.
+- Estado tem ID, nome, ícone e ganho linear não negativo por camada; ausência de ganho significa silêncio. UI usa dB e texto, sem persistir `−Infinity` em JSON. Solo é monitoração privada, nunca altera matriz publicada. Validar ganho máximo configurado e pico da soma; não normalizar estados silenciosamente.
+- Transição tem ID, origem/destino ou regra padrão, fronteira (`now/beat/bar/marker/cycle`), marcador opcional, duração em quadros ou pulsos declarados, curva e prioridade. Grade inicial usa andamento fixo, numerador/denominador e unidade de pulso explícitos. Alterações de andamento são extensão posterior de MA14b.
+- Pacote runtime V1: versão de formato, catálogo e motor, ID/revisão da composição, taxa, origem/quadros, referências/hash/formato dos canais, matriz, regras compiladas, loop, saída e reserva estéreo escolhida. WAV PCM é caminho básico. Layout, notas, receita de instrumentos, fontes privadas, modelos e histórico ficam fora do pacote.
+- Pacote privado ST14 e pacote de reprodução MA10 são distintos. Publicação conserva dados e blobs necessários fora do cache reconstruível; IDs de publicação/versão identificam a revisão inteira. Alterar projeto não muda runtime já iniciado. Formato futuro fica indisponível para execução adaptativa, preservando reserva válida.
+
+### Tempo musical e pedidos
+
+- Grade declara `pulseUnit` como denominador de figura: 4 = semínima, 8 = colcheia. BPM mede essa unidade. Em 6/8 inicial, usar pulso de colcheia explicitamente; pulso composto pode ser opção futura, sem interpretar 120 BPM de dois modos. Duração do compasso = `numerator * pulseUnit / denominator` pulsos.
+- `firstBeatFrame` ancora a grade, incluindo anacruse declarada. Converter índice musical absoluto para quadros sem acumular deltas arredondados. Loop mapeia posição absoluta para quadro local e ciclo; contador começa em 1 e só reinicia em nova execução, não em troca de estado.
+- Pedido guarda ID, execução/revisão, instante recebido, origem/prioridade e destino. Escolher fronteira **não anterior** a `agora + antecedência mínima`; exatamente na borda só é válido se ainda houver margem técnica. Sem marcador futuro, usar a política declarada (próxima visita no loop ou erro), nunca espera infinita.
+- Antes da fronteira vale o último pedido de mesma prioridade; destino igual ao atual estável cancela pendência. Pedido idêntico já pendente não duplica agendamento. Durante fade, novo pedido calcula ganhos efetivos naquele instante e começa nova transição na próxima fronteira válida; o estado anterior não é tomado como ganho de partida.
+- Prioridade: parada global > saída solicitada > pedido manual > regra automática. Pedidos automáticos de mesma prioridade que conflitam são erro de configuração; não depender da ordem acidental de listeners. “Agora” respeita a menor antecedência técnica e rampa anticlíque, indicada como imediata possível, sem prometer latência zero.
+- Pausa congela posição musical e cancela fontes/eventos; retomar recria fontes e recalcula pedidos. Suspensão do contexto entra em pausa explícita. Busca muda playhead na prévia; execução publicada V1 não precisa de seek na interface, mas a reconstrução temporal deve ser testável.
+
+### Motor comum e integração de sessão
+
+| Módulos propostos | Responsabilidade |
+| --- | --- |
+| `adaptativa/documento.mjs`, `validacao.mjs` | Documento/runtime e validação, sem DOM ou I/O. |
+| `adaptativa/tempo.mjs`, `pedidos.mjs`, `curvas.mjs` | Posição, fronteiras, arbitragem e envelope efetivo puro. |
+| `adaptativa/recursos.mjs`, `preparo.js`, `pacote.js` | Preflight, resolução de mídia e publicação verificada. |
+| `adaptativa/transporte.js`, `grafo.js` | Execução sobre contexto/saída fornecidos; não importar UI do Studio. |
+| `adaptativa/sessao.js`, `compatibilidade.mjs` | Dono da execução ativa e adaptação aos comandos/capacidades do player. |
+| `studio/adaptativa/matriz.js`, `transicoes.js`, `ensaio.js` | Autoria e escuta privada com comandos/revisões ST06. |
+| `studio/adaptativa/fluxos.js`, `catalogo.mjs`, `adaptativa/regras.mjs` | Adaptador FG, catálogo e plano musical sem canvas no runtime. |
+
+Módulos novos usam `// @ts-check`. Incluir `adaptativa/` em `jsconfig.json`; `studio/` já é entrega ST01. Planejamento temporal e validação são puros; adaptadores recebem repositório, relógio, contexto e destino.
+
+- MA06a acrescenta `abrirSaidaDeSessao()` em `mixing/audio-context.js`, nome proposto, que devolve contexto compartilhado e entrada do barramento mestre, criados sob gesto/capacidade de reprodução. O runtime liga soma de camadas → ganho da composição → barramento existente. Não cria outro mestre em paralelo. Tap de gravação passa a incluir essa saída automaticamente e deve ser testado.
+- Prévia usa o mesmo transporte com contexto/saída privados do Studio. Não chama `abrirSaidaDeSessao`, não registra execução ativa, não emite prontidão/tocando/mix nem responde a comandos da sessão.
+- Uma composição adaptativa ativa por sessão na V1, além dos SFX/ambientes convencionais permitidos. Runtime expõe `preparar`, `iniciar`, `pedirEstado`, `pausar`, `retomar`, `encerrar`, `parar`, `estado` e `descartar`. Nenhum método finge `HTMLAudioElement`. Descartar não fecha o contexto compartilhado.
+- Cada execução tem token, revisão congelada, fontes pinadas e disposers. Preparo é cancelável; conclusão tardia não troca cena. Pré-carregar canais admitidos e agendar todos no mesmo relógio; canais com ganho zero continuam em fase. Ganho linear é padrão para sinais correlacionados, potência constante exige escolha explícita para materiais distintos.
+- Capturar estado/mix atual não deve salvar canais internos como faixas soltas e depois duplicar áudio ao reativar cena. `Save Current Mix` registra referência do pacote+revisão ou reserva compatível; controles e exportação distinguem composição de faixa convencional.
+
+### Recursos, prontidão e compatibilidade remota
+
+- Reusar cálculo de PCM e guardas ST03, sem presumir que 8 elementos equivalem a 8 canais seguros. Cache de sessão conta buffers de entrada, conversão, cópias e execução anterior; limite inicial conservador vem da política injetada do Studio até MA09 medir um perfil próprio. Não habilitar streaming longo ou decode parcial por fatiar MP3.
+- Validar manifesto, hashes, duração, canais, taxa, loop, grade e reserva antes de ativar. Estados de preparo: não carregado/carregando/completo/reserva/indisponível. Erro num canal permite reserva validada com escolha visível, nunca mistura pacote parcial. Troca de cena só para a anterior após o novo caminho estar pronto.
+- Handlers síncronos atuais continuam síncronos: iniciar preparo em segundo plano e informar faltante/enfileirado conforme contrato existente, sem retornar Promise como resultado de `pedidoDeCena`. Pedido durante preparo retorna indisponibilidade temporária e exige novo pedido/ação explícita; conclusão não inicia som por conta própria. MA12 define a contagem pública sem inventar um evento novo em `vendor/`.
+- **Política inicial para ouvintes remotos:** sessão com protocolo legado usa a reserva estéreo como reprodução convencional para todos; controles de intensidade ficam indisponíveis nesse modo. Não tocar stems localmente e reserva remotamente como se fossem a mesma execução. Registrar limitação antes de iniciar e exigir escolha de modo local adaptativo ou compatível.
+- Se um ouvinte for ligado durante modo local adaptativo, não confirmar transmissão como funcional. Mostrar necessidade de migrar para reserva e pedir confirmação para interromper a composição; só após parar suas fontes e iniciar a reserva pelo player habilitar a transmissão. Se o chamador legado não conseguir exibir a recusa/estado, manter modo compatível como requisito para aquela integração. Não afetar SFX independentes.
+- MA14a prova essa política **antes de MA12**. Transmissão adaptativa real requer extensão de contrato na fonte do Atlas, executor remoto e testes legados em ficha posterior própria. MA14c pesquisa essa evolução, sem condicionar a entrega local à implementação do protocolo novo.
+
+## Cena de referência e ensaio avançado
+
+“Casa vazia”: oito compassos a 120 BPM de semínima em 4/4, ciclo de 16 s/768.000 quadros a 48 kHz. Valores ilustrativos em dB relativos ao preparo das camadas; “—” significa silêncio.
+
+| Estado | Ambiente | Caixa de música | Cordas | Bateria |
+| --- | ---: | ---: | ---: | ---: |
+| Exploração | 0 | −3 | — | — |
+| Tensão | −3 | −6 | −3 | — |
+| Combate | −6 | — | 0 | −3 |
+| Desfecho | −3 | −3 | — | — |
+
+Pedir tensão aos 5,3 s escolhe 6 s se a antecedência permitir. Pedir perto demais da borda mostra a próxima fronteira válida. Desfecho é saída opcional, não duração máxima de exploração.
+
+No modo avançado, “A caixa de música” escolhe tensão só com caixa nos ciclos 1–2 e caixa+cordas no ciclo 3 em diante. As duas variações estão prontas e alinhadas; a decisão usa fotografia do contador no instante do pedido, não na execução tardia do canvas.
 
 ```mermaid
 flowchart TD
-    A([Pedir tensão]) --> B{Terceiro ciclo ou posterior?}
-    B -->|Não| C[Escolher tensão com caixa de música]
-    B -->|Sim| D[Escolher tensão com caixa de música e cordas]
-    C --> E[Agendar para o próximo compasso]
+    A([Pedir tensão]) --> B{Ciclo atual é 3 ou posterior?}
+    B -->|Não| C[Escolher caixa de música]
+    B -->|Sim| D[Escolher caixa de música e cordas]
+    C --> E[Agendar próximo compasso]
     D --> E
-    E --> F[Aplicar fade de dois tempos]
-    F --> G([Manter o ciclo até novo pedido])
+    E --> F[Fade de dois tempos]
+    F --> G([Concluir intenção])
 ```
 
-Os dois destinos são variações previamente sincronizadas do estado “Tensão”. A reprodução em loop pertence ao transporte. O grafo termina após entregar a transição. Um novo pedido pode substituir a intenção agendada segundo MA08, sem precisar desenhar uma conexão circular.
+O grafo termina ao produzir intenção; loop pertence ao transporte. Não desenhar ciclo livre para sustentar a música.
 
-**Conversão** — abrir no avançado gera um rascunho da transição selecionada. Manter a matriz de camadas e as demais transições. Ao salvar, substituir somente a regra correspondente. A política simples de reserva continua disponível quando nenhum fluxo se aplica. Uma regra avançada e sua versão simples nunca disparam juntas. Voltar ao simples exige equivalência de destino, fronteira musical, curva, duração e prioridade. Para caminhos incompatíveis, destacar o impedimento e oferecer uma cópia simplificada desativada sem sobrescrever o fluxo.
+## Ordem de execução e portões
 
-## Cena de referência
+| Entrega | Ordem técnica | Evidência |
+| --- | --- | --- |
+| Autoria simples | MA01a–b → MA02a–b → MA03 → MA04a–b | Matriz e regras salvas/reabertas sem comando à sessão. |
+| Tempo e recursos | MA05a–b → MA09a–b → MA06a–b → MA07 → MA08a–b | Impulsos alinhados, cancelamento e preflight sob orçamento. |
+| Sessão convencional/adaptativa | MA10a–b → MA14a → MA11a–b → MA12a–b | Reinício offline, controles globais e reserva remota compatível comprovados. |
+| Estrutura e homologação | MA13a–b → MA14b–c → MA15a–b | Introdução/saída, grade variável e limites reais registrados. |
+| Canvas opcional | MA16a–b → MA17a–b → MA18a–b → MA19a–b | Simulação e execução compilada equivalentes, sem editor no player. |
 
-“Casa vazia” usa o mesmo ciclo de oito compassos em três estados. Valores iniciais ilustrativos em dB relativos à mixagem de cada pista. O traço indica silêncio.
+MA16 pode começar após MA04 e FG13, sem exigir motor completo. MA17 depende de FG14; MA18 usa FG11–12; MA19 espera FG15 e runtime homologado. Não criar ciclo de dependências exigindo MA19 para concluir FG15: fornecer fixtures candidatas de publicação para ensaio do adaptador, e só liberar a publicação final depois da homologação comum.
 
-| Estado | Ambiente | Caixa de música | Cordas | Bateria | Entrada sugerida |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Exploração | 0 | −3 | — | — | Início ou próximo compasso |
-| Tensão | −3 | −6 | −3 | — | Próximo compasso |
-| Combate | −6 | — | 0 | −3 | Próximo tempo ou agora |
-| Desfecho | −3 | −3 | — | — | Frase final sem repetição |
-
-Ao pedir tensão aos 5,3 segundos em 4/4 a 120 BPM, a próxima barra começa aos 6 segundos. As cordas entram no ponto correspondente da gravação. O mestre pode cancelar antes da entrada ou forçar uma mudança imediata. Desfecho é uma saída opcional, não um prazo para encerrar a investigação.
+Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulos/testes de `Arquivos`, mais consumidores imediatos. Escopo padrão exclui outros marcos, modelos/síntese, servidor obrigatório e alterações no core. Dividir ficha grande antes de editar, alvo aproximado 400 linhas/6 arquivos; exceções de integração são registradas. Código exige `npm run typecheck`, `npm test` e validação específica. Mensagens de commit são propostas por entrega.
 
 ## Fase 1 — Autoria no Studio
 
-### Bloco A — Documento e fontes
+### MA01 — Documento adaptativo
 
-- [ ] **MA01 — Definir a composição adaptativa.** Após ST02, criar extensão versionada com grupo sincronizado, grade, início do primeiro tempo, compasso, marcadores, intervalo de repetição, estado inicial, estados, transições e saída. Usar IDs estáveis e nomes editáveis. Começar com andamento fixo e marcadores manuais.
-  - **Aceite** — validar estado inicial, destinos, intervalos, BPM positivo, compassos válidos e fontes disponíveis. Uma cena antiga abre sem extensão.
-- [ ] **MA02 — Preparar as camadas.** Após ST11 e IN03, importar canais alinhados ou versões completas da mesma música. Distinguir camadas somáveis de versões mutuamente exclusivas. Pré-renderizar efeitos e instrumentos. Conferir origem, taxa, comprimento, grade e pontos de loop. Permitir corrigir no Studio.
-  - **Aceite** — construir a cena sem separação automática. Detectar atraso e duração incompatível. Nunca somar duas mixagens completas como se fossem canais independentes.
-- [ ] **MA03 — Editar estados.** Criar matriz de ganhos por camada com duplicação, renomeação, ordem, ícone, solo de ensaio e prévia de cada estado. Indicar picos e permitir ajustar intensidade sem apagar a dinâmica entre estados. Salvar a matriz com a revisão do Studio.
-  - **Aceite** — montar exploração, tensão e combate, alternar em prévia, desfazer e reabrir sem emitir pedidos à Mesa.
+- [ ] **MA01a — Modelo e validação pura.**
+  - **Depende de:** ST02. **Ler:** contratos de projeto ST02 e grupo IN03.
+  - **Arquivos:** criar `adaptativa/documento.mjs`, `validacao.mjs`, `tests/adaptativa-documento.test.mjs`; incluir `adaptativa/` no typecheck.
+  - **Como:** extensão e manifesto runtime separados; IDs, referências, intervalos, matriz, exclusividade e grade explícitos. Permitir rascunho incompleto com erros localizados; bloquear publicação inválida. Reserva convencional não legitima manifesto adaptativo corrompido.
+  - **Testes/pronto quando:** formato futuro protegido, cena antiga sem extensão, estado inicial ausente, NaN/BPM inválido e destinos inexistentes tratados sem correção silenciosa. **Commit:** `(feature) define versioned adaptive music documents`.
+- [ ] **MA01b — Comandos e persistência da extensão.**
+  - **Depende de:** MA01a, ST04 e ST06. **Arquivos:** documento e comandos/editor do Studio; testes da extensão.
+  - **Como:** comandos reversíveis criam/renomeiam/removem estados e referências; remoção mostra dependências antes de confirmar. Salvar pela revisão ST04; view state, ensaio e contador ficam fora da definição.
+  - **Pronto quando:** editar/desfazer/reabrir mantém IDs, matriz e extensão desconhecida sem perder dados. **Commit:** `(feature) persist reversible adaptive composition edits`.
 
-### Bloco B — Regras de mudança
+### MA02 — Camadas prontas
 
-- [ ] **MA04 — Editar transições no modo simples.** Definir regra padrão e exceção por par de estados. Escolher agora, próximo tempo, próximo compasso, marcador ou fim do ciclo. Configurar duração em segundos ou tempos e curva do fade. Exibir contagem até a mudança e a regra usada quando não houver marcador futuro.
-  - **Aceite** — simular ida e volta entre cada par, inclusive perto da emenda. Sem grade, oferecer agora ou marcador válido. Bloquear configurações sem saída alcançável para um pedido.
+- [ ] **MA02a — Validação de grupo e mídia.**
+  - **Depende de:** MA01, IN03 e ST11. **Arquivos:** criar `adaptativa/preparo.js`; validação e `tests/adaptativa-camadas.test.mjs`.
+  - **Como:** importar stems ou versões completas, validar origem/taxa/quadros e exclusividade; registrar pico e intervalo de loop. Converter no Studio e verificar depois de decodificar. Não corrigir deriva esticando ou normalizando camadas em segredo.
+  - **Pronto quando:** fixture soma como referência; versão atrasada ou mixagens exclusivas sobrepostas são bloqueadas até correção. **Commit:** `(feature) validate synchronized adaptive music layers`.
+- [ ] **MA02b — Ligação com timeline e instrumentos.**
+  - **Depende de:** MA02a e ST08; IN14 somente para camada sintetizada. **Arquivos:** criar `studio/adaptativa/camadas.js`; biblioteca/timeline.
+  - **Como:** localizar camada na timeline, substituir fonte por revisão pronta e invalidar só manifesto dependente. Pré-renderizar efeitos/instrumentos antes da publicação; importação manual funciona sem banco/modelo. Mostrar fonte indisponível, sem inventar estado tocável.
+  - **Pronto quando:** três estados podem ser preparados só com canais próprios; trocar timbre não destrói versão anterior. **Commit:** `(feature) prepare adaptive layers from studio renders`.
 
-## Fase 2 — Execução sincronizada
+### MA03 — Matriz de estados
 
-### Bloco C — Transporte compartilhado
+- [ ] **MA03 — Editar e ouvir a matriz.**
+  - **Depende de:** MA02 e ST07–08. **Arquivos:** criar `studio/adaptativa/matriz.js`; comandos/documento e testes da matriz.
+  - **Como:** duplicar, nomear, ordenar e escolher ícone; ganhos numéricos em dB, silêncio explícito e exclusividade validada. Prévia usa saída privada; alternância inicial pode parar/reiniciar ensaio até MA06–08 fornecer transições. Rotular essa limitação, sem emular sincronismo por timers de UI.
+  - **Testes/pronto quando:** montar referência por teclado/mouse, salvar/desfazer/reabrir e ouvir sem emitir mix/pedido à Mesa. **Commit:** `(feature) add adaptive state matrix authoring`.
 
-- [ ] **MA05 — Calcular a posição musical.** Implementar módulo puro que converte a posição absoluta em ciclo, quadro, tempo e compasso. Usar a origem do transporte para cada cálculo, evitando somar durações arredondadas. Separar instante do pedido, antecedência mínima do agendador e início musical escolhido.
-  - **Aceite** — cobrir 4/4, 3/4, 6/8 com unidade de pulso definida, BPM fracionário, anacruse, pedido sobre a borda e marcadores que só voltam no próximo ciclo. No exemplo, 5,3 s leva a 6 s.
-- [ ] **MA06 — Agendar os canais.** Integrar com [audio-context.js](../mixing/audio-context.js) e [motor.js](../mixing/motor.js) após ST07. Usar o mesmo relógio e [início agendado](https://developer.mozilla.org/en-US/docs/Web/API/AudioBufferSourceNode/start) para todas as fontes. Manter canais silenciosos em fase no modo básico. A interface apenas acompanha o transporte. Recriar fontes na posição correta ao buscar ou retomar.
-  - **Aceite** — impulsos de referência permanecem alinhados entre canais em render offline após 100 ciclos. Verificar em saída real troca de aba, pausa, suspensão e retomada no desktop.
-- [ ] **MA07 — Aplicar transições sem reiniciar.** Automatizar ganhos a partir do valor efetivo no instante da troca. Usar curva linear para sinais correlacionados e permitir potência constante em materiais distintos. Tratar cruzamento do fim do loop e impedir que o mesmo canal seja tocado duas vezes.
-  - **Aceite** — capturar a saída, verificar continuidade com sinal conhecido e ouvir uma nota sustentada atravessar duas mudanças. O ganho final deve coincidir com a matriz.
+### MA04 — Transições simples
 
-### Bloco D — Pedidos concorrentes e recursos
+- [ ] **MA04a — Regras e resolução padrão.**
+  - **Depende de:** MA03. **Arquivos:** documento/validação; criar `adaptativa/transicoes.mjs`, `tests/adaptativa-transicoes.test.mjs`.
+  - **Como:** uma exceção por par, senão regra padrão; IDs e prioridades estáveis. Duração explicitamente em segundos convertidos a quadros ou pulsos da grade. Sem grade, só agora/marcador válido; sem marcador futuro usar fallback declarado ou erro. Rascunho inválido pode salvar, não publicar.
+  - **Pronto quando:** cada par tem saída alcançável; conflitos, marcador removido e fronteira indefinida localizados. **Commit:** `(feature) define deterministic adaptive transition rules`.
+- [ ] **MA04b — Editor de regras e prévia das escolhas.**
+  - **Depende de:** MA04a. **Arquivos:** criar `studio/adaptativa/transicoes.js`; comandos e testes de conversão de formulário.
+  - **Como:** formulário por par, duração/curva, origem/destino e regra efetiva. Exibir intenção musical sem som antes do scheduler; contagem real só depois de MA05–08. Abrir/cancelar não muda a publicação.
+  - **Pronto quando:** percorrer ida/volta de todos os pares, ajustar e desfazer, com indicação de padrão/exceção. **Commit:** `(feature) edit simple adaptive music transitions`.
 
-- [ ] **MA08 — Resolver pedidos sucessivos.** Distinguir estado atual, solicitado e em transição. Antes da fronteira, vale o último pedido. Repetir o mesmo pedido é idempotente. Durante o fade, reagendar a partir dos ganhos atuais. Parar cancela fontes, automações e pedidos futuros. Manter opção “Agora”.
-  - **Aceite** — pedir tensão, combate e exploração antes da mesma barra. Somente a última escolha permanece. Parar no meio de um fade não pode disparar a música depois.
-- [ ] **MA09 — Definir limites de carga.** Medir memória decodificada por duração, taxa, canais e bytes por amostra. Comparar camadas simultâneas com versões estéreo prontas. Respeitar as políticas do [pool do player](../song-state.mjs) sem expulsar uma fonte ativa. Dimensionar a carga antes de iniciar. Oferecer mixagem de reserva se os recursos forem insuficientes.
-  - **Aceite** — testar equipamento de referência em três tamanhos de projeto e registrar limites. Simular erro de decodificação, falta de memória e alternância de aba com áudio. Não interromper a cena anterior antes de validar a nova.
+## Fase 2 — Tempo, memória e transporte
 
-## Fase 3 — Publicação e sessão
+### MA05 — Relógio musical
 
-### Bloco E — Integrar com o Jukebox
+- [ ] **MA05a — Grade e posição absoluta.**
+  - **Depende de:** MA04. **Arquivos:** criar `adaptativa/tempo.mjs`, `tests/adaptativa-tempo.test.mjs`.
+  - **Como:** converter quadro↔pulso/compasso/ciclo com origem e unidade explícitas; loop usa índice absoluto sem acumular arredondamento. Separar anacruse, posição local e contador. Retorno de posição traz unidade, não número ambíguo de “tempo”.
+  - **Testes/pronto quando:** 4/4, 3/4, 6/8 com pulso de colcheia, BPM fracionário, silêncio inicial e 100 ciclos conservam posição esperada. **Commit:** `(feature) compute adaptive musical position from absolute frames`.
+- [ ] **MA05b — Fronteiras e antecedência.**
+  - **Depende de:** MA05a. **Arquivos:** tempo/transições; `tests/adaptativa-fronteiras.test.mjs`.
+  - **Como:** retornar fronteira válida e motivo de adiamento a partir de pedido/relógio/antecedência. Começar com 100 ms centralizados, medidos em MA15; não é promessa de latência. Marcador no loop pode aparecer no ciclo seguinte; fim do ciclo tem semântica exclusiva.
+  - **Testes/pronto quando:** 5,3→6 s; pedido em 15,9 s com margem estritamente suficiente; igualdade na borda, atraso de agendador e marcador sem próxima visita. **Commit:** `(feature) select schedulable adaptive transition boundaries`.
 
-- [ ] **MA10 — Gerar pacote de reprodução.** Após ST12–13, exportar manifesto, canais sincronizados, hashes e faixa estéreo de reserva escolhida pelo mestre. Preferir áudio sem perdas para os canais. Validar alinhamento após decodificação, inclusive se houver atraso de codificação. Preservar os arquivos necessários fora do cache do editor.
-  - **Aceite** — reabrir em outro perfil sem modelos. Quando faltar um canal, indicar o problema e permitir a reserva. Se a reserva também faltar, sinalizar indisponibilidade.
-- [ ] **MA11 — Criar controles de sessão.** No cartão da cena, mostrar estado atual, botões de destino, mudança pendente, cancelar, agora e encerrar. Permitir atalhos configuráveis sem tomar as teclas de SFX existentes. Indicar estados por texto além de cor. Respeitar volume mestre, pausa, parada global e troca de cena.
-  - **Aceite** — operar por teclado e mouse com o Studio fechado. Tocar SFX durante um fade, trocar de cena e confirmar que a música anterior não reaparece.
-- [ ] **MA12 — Integrar cenas e prontidão.** Preservar o formato convencional de [scene-build.js](../scene-build.js) com referência à reserva e extensão opcional lida por [scenes.js](../scenes.js). Conferir caminhos de salvar, atualizar, importar e excluir. Adaptar `pedidoDeCena`, `pedidoDeProntidao` e parada em [mesa.js](../mesa.js). Diferenciar disponibilidade completa, reserva e indisponibilidade na interface local.
-  - **Aceite** — tocar pela Mesa usando o pedido existente, iniciar no estado correto e parar. Ler cenas antigas inalteradas. Garantir que a reserva e os canais não toquem em paralelo.
+### MA09 — Limites de recursos
 
-## Fase 4 — Expressão musical e ensaio
+- [ ] **MA09a — Orçamento e preflight.**
+  - **Depende de:** MA05 e MA02, ST03. **Arquivos:** criar `adaptativa/recursos.mjs`; preparo e `tests/adaptativa-recursos.test.mjs`.
+  - **Como:** estimar canais PCM, conversões/cópias, cache pinado e sobreposição de troca. Reusar política ST03 inicialmente, sem elevar tetos por duração comprimida pequena. Declarar impossibilidade de garantir ausência de OOM; recusas devem ocorrer antes de alocar o que excede estimativa.
+  - **Testes/pronto quando:** mono/estéreo, taxa diferente, metadados desconhecidos e cena anterior ativa entram na conta; decisão completa/reserva/erro é determinística. **Commit:** `(feature) preflight adaptive music memory and media requirements`.
+- [ ] **MA09b — Carregamento cancelável e reserva.**
+  - **Depende de:** MA09a. **Arquivos:** preparo; criar `tests/adaptativa-preparo.test.mjs`.
+  - **Como:** fila de decode, cache por hash/taxa, pin por execução e token por tentativa. Falha não expulsa fonte ativa; liberar só recursos próprios. Se não houver memória para preparar nova cena com anterior ativa, oferecer reserva ou parada confirmada antes de novo preparo, sem parar automaticamente.
+  - **Pronto quando:** cancelar/trocar pedido durante decode não inicia cena antiga depois; fonte corrompida oferece somente reserva validada. **Commit:** `(feature) prepare adaptive packages without interrupting active audio`.
 
-### Bloco F — Estrutura horizontal
+### MA06 — Execução sincronizada
 
-- [ ] **MA13 — Adicionar introdução, ciclo e saída.** Reproduzir introdução uma vez, sustentar o ciclo até comando e tocar desfecho uma vez. Admitir passagem curta entre estados e acento musical opcional. Definir prioridade de parada global, saída solicitada e mudança comum. Tratar pedidos durante introdução e passagem.
-  - **Aceite** — ensaiar uma investigação longa, sair durante o último tempo do ciclo e verificar a cauda final. O encerramento não reinicia o loop. Parada global sempre prevalece.
-- [ ] **MA14 — Testar grade variável e condições externas.** Primeiro permitir âncoras manuais para mudanças de andamento. Depois avaliar pedidos de estado pela Mesa com ID da composição e revisão. Auditar também o mix publicado para ouvintes remotos, que hoje deriva das fontes do player. Onde não houver sincronização compatível, indicar a limitação e oferecer a versão estéreo convencional antes de iniciar a sessão.
-  - **Aceite** — validar uma mudança de BPM e rejeitar pedidos de uma versão antiga. Documentar o que o ouvinte remoto ouve. Qualquer mudança de contrato deve ter teste com cliente legado antes de ser habilitada.
+- [ ] **MA06a — Saídas e propriedade do áudio.**
+  - **Depende de:** MA09 e ST07. **Ler:** `mixing/audio-context.js`, `motor.js`, `player.js:getMixSources` e tap de gravação.
+  - **Arquivos:** criar `adaptativa/grafo.js`, adaptar API de barramento em `mixing/audio-context.js`, `tests/adaptativa-saida.test.mjs`; adaptar ensaio privado.
+  - **Como:** implementar contrato de saída definido acima e conectar ganho da composição ao mestre compartilhado; manter prévia em contexto privado injetado. Sem fechar contexto do player, criar `HTMLAudioElement` falso ou duplicar barramento mestre. Separar extração da API de sua integração se exceder a ficha.
+  - **Testes/pronto quando:** mestre/duck e tap incluem composição de sessão, prévia fica ausente; descarte não afeta SFX ou faixas antigas. Captura real é obrigatória. **Commit:** `(feature) route adaptive session audio through the shared master bus`.
+- [ ] **MA06b — Fontes, loop e reconstrução.**
+  - **Depende de:** MA06a e MA05. **Arquivos:** criar `adaptativa/transporte.js`, `tests/adaptativa-transporte.test.mjs`.
+  - **Como:** mesmo contexto/start para todas as fontes, offsets em quadros convertidos só na borda Web Audio. Agendar janela de antecipação por relógio; manter canais silenciosos em fase. Recriar fontes ao retomar/buscar, invalidando tokens antigos; em atraso irrecuperável pausar com erro, sem reiniciar música escondido.
+  - **Testes/pronto quando:** render de impulsos de teste prova alinhamento de 100 ciclos dentro de um quadro; saída real em segundo plano e suspensão é validada em MA15. **Commit:** `(feature) schedule phase-aligned adaptive layers and loops`.
 
-### Bloco G — Homologação
+### MA07 — Curvas de transição
 
-- [ ] **MA15 — Executar ensaio integrado.** Repetir o [roteiro comum](README.md) no navegador e na Mesa desktop. Fazer uma execução de 30 minutos com mudanças rápidas e outra com a aba em segundo plano. Gravar versão do ambiente, memória máxima, atrasos, falhas de áudio e limites para o tutorial.
-  - **Aceite** — passar pela matriz abaixo e registrar evidência de escuta. Confirmar que separar, transcrever e sintetizar não são ações necessárias durante a sessão.
+- [ ] **MA07 — Aplicar ganhos contínuos.**
+  - **Depende de:** MA06. **Arquivos:** criar `adaptativa/curvas.mjs`; grafo e `tests/adaptativa-curvas.test.mjs`.
+  - **Como:** função pura de ganho efetivo por camada em qualquer instante; scheduler usa a mesma curva. Cancelar eventos futuros e ancorar valor calculado antes de substituir envelope. Linear padrão para correlacionados; potência constante explícita para distintos, com pico potencial mostrado. Uma camada compartilhada não ganha fonte duplicada durante fade.
+  - **Testes/pronto quando:** ganho final igual à matriz, interrupção no meio contínua, cruzamento do loop e nota sustentada sem salto técnico; clipping da soma detectado. **Commit:** `(feature) apply continuous adaptive layer transition envelopes`.
+
+### MA08 — Pedidos e cancelamento
+
+- [ ] **MA08a — Máquina de estados pura.**
+  - **Depende de:** MA07. **Arquivos:** criar `adaptativa/pedidos.mjs`, `tests/adaptativa-pedidos.test.mjs`.
+  - **Como:** estados preparado/tocando/pausado/transicionando/encerrando/parado, mais destino pendente; aplicar prioridades definidas. Cada redução produz intenções de agendamento/cancelamento e novo estado, sem tocar áudio. Distinguir estado estável de mistura intermediária para retorno durante fade.
+  - **Testes/pronto quando:** tensão→combate→exploração antes da mesma borda mantém só última intenção; duplicata é idempotente; parada vence saída e automação. **Commit:** `(feature) arbitrate adaptive music requests deterministically`.
+- [ ] **MA08b — Ligar estado e scheduler.**
+  - **Depende de:** MA08a. **Arquivos:** transporte/pedidos; criar `adaptativa/sessao.js` e testes de execução.
+  - **Como:** aplicar intenções com token/revisão e snapshot dos ganhos; pausa remove eventos e retoma com posição congelada. Parada invalida qualquer pedido futuro antes de soltar nós; descarte repetido é seguro. Edição do projeto não muda a execução congelada.
+  - **Pronto quando:** parar no fade e trocar projeto não ressuscitam fontes; ensaio e sessão usam mesma lógica com donos distintos. **Commit:** `(feature) bind adaptive request state to cancellable audio scheduling`.
+
+## Fase 3 — Publicação e integração de sessão
+
+### MA10 — Pacote independente
+
+- [ ] **MA10a — Compilar e validar manifesto.**
+  - **Depende de:** MA08 e ST12–13. **Arquivos:** criar `adaptativa/pacote.js`; documento/validação e `tests/adaptativa-pacote.test.mjs`.
+  - **Como:** congelar composição/revisão, extrair só runtime e áudio pronto, verificar taxa/quadros/hashes após decode admitido. Reserva estéreo explicitamente escolhida é obrigatória. Não considerar hash de arquivo prova suficiente de alinhamento.
+  - **Pronto quando:** pacote sem modelos abre em validador independente; falta de canal, reserva, ID ou versão tem erro localizável. **Commit:** `(feature) compile self-contained adaptive playback packages`.
+- [ ] **MA10b — Persistir e transportar.**
+  - **Depende de:** MA10a. **Arquivos:** pacote/publicação ST12, formato de preset ST13 e testes de persistência.
+  - **Como:** guardar manifesto e blobs duráveis antes de referência de cena, integração pendente idempotente como ST12. Exportação de preset inclui canais e reserva por nome explícito/hash; leitor legado só precisa da reserva convencional. Não apagar arquivo compartilhado nem substituir execução ativa por edição.
+  - **Testes/pronto quando:** outro perfil com inventário completo, disco/quota e interrupção entre mídia/manifesto mantêm publicação anterior válida. **Commit:** `(feature) persist portable adaptive publications and stereo fallback`.
+
+### MA14 — Compatibilidade antecipada e evoluções
+
+- [ ] **MA14a — Provar política remota antes de liberar sessão.**
+  - **Depende de:** MA10. **Ler:** `mesa.js:pedidoDeOuvir/montarMixAtual`, `mix.mjs`, executor remoto em Mesa e formato de `jukebox.mix` na fonte do Atlas, sem ler cópia compilada.
+  - **Arquivos:** criar `adaptativa/compatibilidade.mjs`, `tests/adaptativa-compatibilidade.test.mjs`; adaptar ligação `mesa.js` e documentar ensaio remoto. Mudança de cliente remoto necessária exige ficha no projeto anfitrião antes de homologar essa integração.
+  - **Como:** provar reserva convencional para todos no modo remoto legado; habilitação tardia solicita migração visível. Não reconhecer transmissão funcional enquanto pacote local estiver fora do protocolo. Identificar suporte do chamador à recusa/aviso; sem suporte comprovado, exigir modo compatível naquela sessão.
+  - **Testes/pronto quando:** ouvinte antes e depois do início, desconexão, reserva ausente e cliente legado sem extensão; nunca reserva+stems simultâneos nem áudio divergente anunciado como sincronizado. **Commit:** `(feature) gate adaptive sessions on verified remote compatibility`.
+- [ ] **MA14b — Grade variável manual.**
+  - **Depende de:** MA13. **Arquivos:** tempo/validação/editor de transições e testes de grade.
+  - **Como:** âncoras explícitas de andamento/compasso por quadro com ordem estrita, continuidade de pulsos e política na emenda do loop. Recalcular fronteiras a partir de segmentos, nunca deformar áudio automaticamente. Migração conhecida conserva grade fixa anterior.
+  - **Pronto quando:** fixture com mudança de BPM, busca e transição perto da âncora conserva posicionamento e contagem; sem grade válida, publicação bloqueada. **Commit:** `(feature) support explicit adaptive tempo map anchors`.
+- [ ] **MA14c — Pedidos externos e evolução remota.**
+  - **Depende de:** MA14a–b e MA12. **Arquivos:** compatibilidade/pedidos e relatório `docs/adaptativa-integracao.md`.
+  - **Como:** avaliar pedido externo com composição/revisão/token e rejeitar versão antiga. Especificar eventual transporte adaptativo remoto com executor, capacidades, relógios e fallback; alterações de contrato só na fonte `Atlas/mesa-core` com compatibilidade legada. Sem acordo/teste entre projetos, preservar modo reserva; relatório não conta como protocolo implementado.
+  - **Pronto quando:** matriz de capacidades e decisão de implementar em ficha posterior ou manter limitação, com erro de pedido obsoleto testado. **Commit:** `(docs) specify adaptive external requests and remote protocol evolution`.
+
+### MA11 — Controles de sessão
+
+- [ ] **MA11a — Dono do runtime e controles globais.**
+  - **Depende de:** MA10 e MA14a. **Ler:** `player.js` controles globais, `mixing/fades.js`, `mesa.js:pedidoDeParar`, `scenes.js:captureCurrentMix`.
+  - **Arquivos:** sessão e adaptadores pontuais em player/fades/mesa/scenes; testes de integração. Dividir comandos globais e captura de cena em commits separados se necessário.
+  - **Como:** registrar composição como fonte de sessão com interface explícita. Pausar/retomar/parar/duck e trocar cena afetam runtime; tap captura saída; `Save Current Mix` guarda pacote ou reserva sem repetir canais. Não adulterar o significado de `getMixSources` para fingir áudio convencional; transmissão usa política MA14a.
+  - **Pronto quando:** controles locais e pedido da Mesa não deixam áudio residual; faixas antigas, ambientes pinados e SFX continuam operando. **Commit:** `(feature) integrate adaptive playback with global session controls`.
+- [ ] **MA11b — Cartão e atalhos.**
+  - **Depende de:** MA11a. **Arquivos:** criar `adaptativa/controles.js`; UI/CSS de cenas e testes de mapeamento puro.
+  - **Como:** estado atual, mistura em transição, destino/contagem pendente, cancelar, agora e encerrar. Texto além de cor; atalhos configuráveis sem capturar teclas de SFX ou do Studio. Modo reserva mostra limitação e desativa intensidade. Interface segue relógio, não agenda áudio.
+  - **Pronto quando:** teclado/mouse operam Studio fechado; SFX durante fade e troca de cena não reativam composição anterior. **Commit:** `(feature) add adaptive scene controls and conflict-free shortcuts`.
+
+### MA12 — Cenas e prontidão
+
+- [ ] **MA12a — Identidade e prontidão real.**
+  - **Depende de:** MA11. **Arquivos:** scene-build/scenes/mesa e pacote/preparo; testes de cenas/prontidão existentes e novos adaptativos.
+  - **Como:** cena convencional referencia reserva e extensão opcional do pacote. Resolver publicação por ID/versão; classificações locais completo/reserva/indisponível. No protocolo legado, contar referências convencionais da reserva, mas só indicar zero faltantes quando o modo escolhido estiver validado. Handlers síncronos usam estado preparado; preparo ainda em andamento não inicia automaticamente.
+  - **Pronto quando:** cena antiga intacta; pacote parcial só toca reserva explicitamente selecionada; prontidão não depende de Studio aberto. **Commit:** `(feature) validate adaptive scene readiness before activation`.
+- [ ] **MA12b — Ativação, substituição e falha.**
+  - **Depende de:** MA12a. **Arquivos:** cenas/sessão/publicação/preset; testes de integração.
+  - **Como:** preparar antes de substituir, iniciar estado inicial correto e manter revisão antiga em execução até troca explícita. Excluir/importar/atualizar cena respeita publicações compartilhadas. Não usar ativação legada parcial para começar só alguns canais. Token invalida preparo cancelado ou cena já trocada.
+  - **Pronto quando:** iniciar/parar pela Mesa, falha de decode/quota e atualização em uso conservam a cena anterior ou deixam erro claro sem dupla reprodução. **Commit:** `(feature) activate adaptive scenes atomically after preparation`.
+
+## Fase 4 — Estrutura horizontal e homologação
+
+### MA13 — Introdução, ciclo e saída
+
+- [ ] **MA13a — Máquina de seções.**
+  - **Depende de:** MA12. **Arquivos:** documento/tempo/pedidos; criar `tests/adaptativa-secoes.test.mjs`.
+  - **Como:** introdução uma vez, ciclo sustentado e desfecho uma vez; transições e acento opcionais referenciam áudio pronto. Definir pedidos durante intro/passagem: manter último destino para próxima fronteira válida; saída cancela mudança comum, parada global interrompe tudo. Confirmar compatibilidade de origem/taxa/duração de cada seção.
+  - **Pronto quando:** relógio simulado cobre saída no último tempo, intro cancelada e passagem interrompida; nenhuma seção reinicia por callback antigo. **Commit:** `(feature) define adaptive intro loop passage and exit sections`.
+- [ ] **MA13b — Tocar e editar seções.**
+  - **Depende de:** MA13a. **Arquivos:** transporte/grafo/editor/controles; testes de render de seções.
+  - **Como:** programar seções no mesmo relógio com cauda e margem declaradas; UI mostra próximo trecho e motivo de adiamento. Encerrar toca saída apenas quando disponível, senão fade de parada configurado. Não duplicar camada entre fim do ciclo e passagem.
+  - **Pronto quando:** captura de nota sustentada e cauda final confere continuidade; desfecho termina e libera recursos sem reiniciar loop. **Commit:** `(feature) play and author adaptive musical sections`.
+
+### MA15 — Ensaio integrado
+
+- [ ] **MA15a — Capturas e limites por ambiente.**
+  - **Depende de:** MA13 e MA14. **Arquivos:** criar `docs/adaptativa-validacao.md`, harness em `tests/` ou `scripts/` com comando documentado.
+  - **Como:** Chromium e Mesa/WebKitGTK, três tamanhos de pacote, uma sessão de 30 min com mudanças rápidas e outra em segundo plano. Registrar SO/versões/CPU/RAM/dispositivo, taxa, memória estimada/observada, atraso de pedido e falhas de áudio. Ajustar antecedência/tetos só com evidência; recusas não contam como suporte ao pacote.
+  - **Pronto quando:** matriz abaixo comprovada com captura/escuta real; dublê não substitui saída de áudio nem prova de modo remoto legado. **Commit:** `(test) validate adaptive playback timing and resource limits`.
+- [ ] **MA15b — Tutorial e liberação simples.**
+  - **Depende de:** MA15a. **Arquivos:** tutorial, este plano, README e relatório de capacidades.
+  - **Como:** documentar preparo, cancelamento, reserva remota, compatibilidade e limites. Ensaiar roteiro comum sem processador, reiniciar e tocar sem Studio. Pendência de ambiente/escuta mantém homologação pendente, mesmo com testes puros verdes.
+  - **Pronto quando:** typecheck/testes, ensaio de navegador/desktop, evidências e `desktop:prep` registrados. **Commit:** `(docs) document verified adaptive session workflows`.
+
+## Fase 5 — Editor avançado opcional
+
+### MA16 — Integração e conversão
+
+- [ ] **MA16a — Montar editor sob demanda.**
+  - **Depende de:** MA04 e FG13. **Ler:** contrato do editor compartilhado FG01–05/13, montagem/desmontagem ST01.
+  - **Arquivos:** criar `studio/adaptativa/fluxos.js`; adaptadores/UI e teste de montagem.
+  - **Como:** usar distribuição compilada pelo processo da plataforma, sem importar fonte do Atlas ou editar `vendor/`. Carregar só ao abrir avançado, estilos isolados e recursos locais. Guardar seleção, zoom, playhead e escuta da timeline; fechar libera editor e callbacks sem parar sessão.
+  - **Pronto quando:** abrir/fechar dez vezes em navegador/desktop estático sem CDN, listeners duplicados ou som involuntário. **Commit:** `(feature) mount the optional musical flow editor in studio`.
+- [ ] **MA16b — Conversão por regra.**
+  - **Depende de:** MA16a e FG02. **Arquivos:** fluxos/transições/documento; `tests/adaptativa-conversao.test.mjs`.
+  - **Como:** projetar regra selecionada em rascunho, manter ID/matriz/demais regras; só salvar troca representação ativa. Equivalência exige destino, fronteira, curva, duração e prioridade iguais. Ramo incompatível impede volta direta e oferece resumo/cópia simplificada desativada; abrir/cancelar não grava.
+  - **Pronto quando:** duas idas/voltas mantêm semântica; layout não muda execução; regra simples e avançada nunca disparam juntas. **Commit:** `(feature) preserve musical transition semantics across flow conversion`.
+
+### MA17 — Catálogo e decisões
+
+- [ ] **MA17a — Catálogo tipado e limites.**
+  - **Depende de:** MA16, MA05–08 e FG14. **Arquivos:** criar `studio/adaptativa/catalogo.mjs`, `adaptativa/regras.mjs`, `tests/adaptativa-regras.test.mjs`.
+  - **Como:** eventos pedido/visita a marcador/fim de ciclo; condições estado/contador; sorteio ponderado com semente; saídas destino/passagem/fade/encerrar. Tipos e referências validados, sem scripts ou nós de processamento. Política inicial: até 256 nós e 1.024 passos por avaliação, ajustável só com teste; recusar ciclos livres e paralelismo de comandos musicais.
+  - **Pronto quando:** regra inválida informa nó/porta; duas intenções incompatíveis são erro antes de agendar qualquer som. **Commit:** `(feature) define typed musical flow decisions and execution limits`.
+- [ ] **MA17b — Eventos e arbitragem no tempo musical.**
+  - **Depende de:** MA17a. **Arquivos:** regras/pedidos/tempo; testes de eventos e catálogo.
+  - **Como:** snapshot do pedido guarda ciclo/estado/revisão; uma visita de marcador identificada por execução+ciclo+ID dispara no máximo uma vez. Resolver no máximo uma intenção por ocorrência; decisões automáticas não reavaliam em loop sem avanço musical. Parada/saída/manual prevalecem e cancelam intenções inferiores.
+  - **Pronto quando:** exemplo caixa de música nos ciclos 1/2/3, dois pedidos rápidos e marcador removido não geram áudio duplicado nem sequência infinita. **Commit:** `(feature) resolve musical flow events into prioritized transition intents`.
+
+### MA18 — Simulação e escuta
+
+- [ ] **MA18a — Relógio e ensaio silencioso.**
+  - **Depende de:** MA17 e FG11–12. **Arquivos:** criar `studio/adaptativa/ensaio.js`; regras/tempo e testes de simulação.
+  - **Como:** mesmo avaliador com relógio controlado, semente fixa e adaptador sem efeitos; avançar passo/tempo/compasso/marcador/ciclo. Mostrar caminho, valores, destino, instante previsto e motivo de adiamento. Semente e histórico de ensaio ficam privados e separados de contadores da sessão.
+  - **Pronto quando:** 5,3→6 s e repetição com mesma semente dão resultado idêntico; nenhum pedido/barramento/áudio real é emitido. **Commit:** `(feature) simulate musical flows with deterministic time and choices`.
+- [ ] **MA18b — Escuta privada equivalente.**
+  - **Depende de:** MA18a e MA08. **Arquivos:** ensaio e transporte privado do Studio; testes de cancelamento/integração.
+  - **Como:** intenções da simulação são executadas no contexto privado pelo mesmo scheduler; relógio do canvas só desenha. Reiniciar ensaio recria tokens/contadores; sair encerra fontes privadas e restaura timeline. Não registrar runtime de sessão no ensaio.
+  - **Pronto quando:** simulação e captura privada concordam em fronteira/destino/fade; fechar não altera sessão ao vivo. **Commit:** `(feature) audition musical flow simulations through private transport`.
+
+### MA19 — Publicação sem canvas
+
+- [ ] **MA19a — Compilar regras e validar pacote.**
+  - **Depende de:** MA18, MA10–15 e FG15. **Arquivos:** regras/pacote/validação; testes de compilação.
+  - **Como:** plano musical versionado só com operações autorizadas e áudio pronto; separar versão de catálogo/motor/formato. Remover layout, comentários e histórico. Validar destinos, passos máximos, fallback e políticas de eventos antes de gravar publicação. Não incluir runtime de edição no pacote.
+  - **Pronto quando:** fixture compilada percorre os dois caminhos com mesmo resultado do ensaio; formato incompatível recusa adaptação e identifica reserva válida. **Commit:** `(feature) compile validated musical flows into playback packages`.
+- [ ] **MA19b — Runtime independente e regressões.**
+  - **Depende de:** MA19a. **Arquivos:** sessão/regras/preparo e harness de validação.
+  - **Como:** executar sem carregar editor/Studio/modelos, congelando revisão e semente de execução. Atualizar publicação só afeta próxima ativação confirmada. Repetir MA15 com regras automáticas, modos simples/avançado e reserva remota; verificar por rede/módulos carregados que UI do canvas não entrou no player.
+  - **Pronto quando:** desktop offline reinicia e toca ambos os caminhos; parar invalida todos os eventos; cliente legado conserva reserva. **Commit:** `(test) verify adaptive flow playback without authoring dependencies`.
+
+## Matriz de validação
 
 | Caso | Resultado esperado |
 | --- | --- |
-| Ciclo de 16 s, pedido aos 15,9 s com antecedência suficiente | Entrada no começo do ciclo seguinte, sem salto perceptível. |
-| Pedido tarde demais para a fronteira agendada | Interface indica a próxima fronteira possível ou permite entrada imediata. |
-| Retorno ao estado atual antes da troca | Cancelamento da transição pendente. |
-| Mudança com pausa ativa | A posição fica congelada e a regra é recalculada ao retomar. |
-| Canal ausente ou corrompido | Reserva identificada, sem misturar fragmentos do pacote. |
-| Fechar o Studio e remover o processador | Mesma reprodução da revisão publicada. |
-| Revisar a composição enquanto ela toca | A execução atual mantém a revisão que iniciou. |
-| Trocar para uma cena convencional e disparar SFX | Sem canal residual, dupla reprodução ou atalho perdido. |
+| Pedido 5,3 s em 120 BPM/4/4 | Próxima barra em 6 s se antecedência suficiente, igual no domínio, prévia e runtime. |
+| Loop de 16 s, pedido aos 15,9 s | Fronteira de 16 s só quando margem técnica permitir; caso contrário adiar e indicar motivo. |
+| Busca/pausa/suspensão e 100 ciclos de impulsos | Canais alinhados até um quadro no teste de referência; áudio real sem retomada inesperada. |
+| Destinos sucessivos e retorno ao estado atual | Último pedido prevalece antes da borda, pendência cancelada quando apropriado; fade interrompido parte dos ganhos efetivos. |
+| Parada global no meio do fade/desfecho | Todas as fontes/eventos da composição cancelados; SFX e comportamentos globais legados conforme comando solicitado. |
+| Canal ausente/corrompido, reserva válida ou ausente | Reserva explicitamente selecionada ou indisponibilidade; nenhum pacote parcial toca. |
+| Studio/processador fechado e projeto revisado | Publicação congelada continua tocando sem autoria; nova revisão só após troca explícita. |
+| Nova cena excede memória disponível | Cena anterior não interrompida automaticamente; reserva ou parada confirmada antes do preparo. |
+| Gravação e ouvinte remoto antes/depois do início | Gravação inclui saída de sessão; prévia ausente; legado usa reserva para todos, sem divergência anunciada como sincronismo. |
+| Pacote/preset antigo, formato futuro e nomes iguais | Identidade por publicação/revisão e fallback convencional preservados; futuro não executa regras desconhecidas. |
+| Grade variável, anacruse, 6/8 e marcador sem próxima visita | Unidade explícita, sem deriva acumulada ou espera sem saída. |
+| Simples↔avançado, sorteio e limites | Equivalência ou impedimento explicado, semente reproduzível, uma intenção por ocorrência e execução finita. |
 
-## Fase 5 — Programação visual de música adaptativa
+## Registro de execução e limites
 
-### Bloco H — Eventos e decisões musicais
+Adicionar **Nota:** em cada ficha com arquivos reais, versões, comandos/resultados, captura/escuta e desvios. Testes puros em `tests/*.test.mjs`; harness real tem comando documentado e fixtures próprias. Não preencher medidas por estimativa nem marcar homologação de áudio a partir de dublês.
 
-- [ ] **MA16 — Integrar o editor ao Studio.** Após MA04 e FG13, abrir o componente compilado sob demanda no navegador e no desktop estático. Converter com FG02 a transição padrão ou exceção selecionada. Manter IDs estáveis, prioridade, controles de sessão e estado da timeline. Permitir localizar uma camada ou marcador na timeline e voltar ao nó selecionado.
-  - **Aceite** — alternar duas vezes entre os modos na regra simples preserva o mesmo instante, destino e fade. Mover um nó altera só o layout. Cancelar a edição não modifica a publicação nem dispara som.
-- [ ] **MA17 — Registrar o catálogo musical.** Após MA05–08, MA16 e FG14, oferecer pedido de intensidade, marcador, fim de ciclo, estado atual, contador de ciclos, sorteio ponderado, destino, passagem, fade e saída. Validar referências e antecedência mínima. Gerar uma única intenção por pedido. Priorizar parada, encerramento ou escolha explícita do mestre sobre mudanças automáticas. Detectar conflitos entre regras de mesma prioridade. Impedir que um marcador dispare novamente na mesma visita e proibir sequências automáticas sem avanço de tempo.
-  - **Aceite** — montar “A caixa de música” e conferir os ciclos 1, 2 e 3. Simular dois pedidos rápidos, marcador removido e mudança perto da emenda. Parar cancela a transição e nenhuma faixa reinicia por conta própria.
-
-### Bloco I — Ensaio e publicação
-
-- [ ] **MA18 — Ensaiar no tempo musical.** Após MA17 e FG11–12, permitir simulação silenciosa passo a passo e escuta privada pelo transporte do Studio. Avançar ao próximo tempo, compasso, marcador ou ciclo. Mostrar caminho percorrido, valores, destino, posição prevista e motivo de adiamento. Fixar semente para repetir sorteios. Não usar o relógio das animações do canvas para agendar áudio.
-  - **Aceite** — aos 5,3 s do exemplo de 120 BPM, simulação e prévia indicam a entrada aos 6 s quando há antecedência suficiente. Repetir ensaio conserva a escolha. Fechar a prévia cancela seus agendamentos sem interferir no player.
-- [ ] **MA19 — Publicar e executar sem o canvas.** Após MA10–15, MA18 e FG15, validar todas as saídas e compilar o fluxo em regras musicais versionadas, com referências a áudio pronto e à reserva estéreo. Excluir layout, comentários, modelos, arquivos de edição e histórico de teste. Separar versão do catálogo e versão do motor. Não permitir separação, transcrição ou síntese durante a execução. Tratar incompatibilidade antes de trocar a cena ativa.
-  - **Aceite** — reabrir no desktop offline com o Studio fechado e reproduzir os dois caminhos. Confirmar ausência do editor no carregamento do player. Versão incompatível oferece a reserva e explica a limitação. Repetir o ensaio de MA15 com automação, comandos manuais e cancelamento.
+Primeira entrega não promete transmissão adaptativa remota pelo protocolo legado, camadas de duração arbitrária por streaming, edição colaborativa ou síntese durante sessão. A reserva é funcionalidade de compatibilidade explícita; não prova execução adaptativa no cliente antigo. Capacidades futuras exigem fichas próprias e preservação de publicações existentes.

@@ -2,112 +2,305 @@
 
 [Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Música adaptativa](musica-adaptativa.md)
 
-**Objetivo** — escolher um trecho, ouvir um instrumento isolado e recriar sua execução com outro timbre. O trabalho acontece na preparação da campanha. A publicação contém áudio pronto. O player continua funcionando em uma máquina sem modelos, sintetizador ou conexão.
+Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Nenhuma tarefa implementada nem modelo homologado.** IN01–18 são marcos estáveis; fichas com sufixo são as unidades de execução. Não marcar um marco antes de concluir suas fichas e evidências.
 
-## Experiência desejada
+**Objetivo** — escolher um trecho, ouvir uma parte isolada e recriar sua execução com outro timbre. Preparação acontece no Studio; publicação contém áudio pronto e toca sem modelo, sintetizador, banco de sons ou conexão.
 
-O mestre quer transformar o piano de uma música de exploração em uma caixa de música quando os investigadores encontram uma boneca.
+**Fluxo** — selecionar região → fornecer canal ou avaliar separação → importar/criar/revisar notas → escolher timbre → comparar com acompanhamento → aplicar como edição reversível → publicar. A primeira entrega usa stems e MIDI conhecidos. A separação automática não bloqueia esse caminho.
 
-1. Seleciona oito compassos no Studio e escolhe **Trocar instrumento**.
-2. Indica o canal de piano ou solicita uma prévia de separação. Ouve **Original**, **Piano isolado** e **Sem piano**. Se o piano ainda domina o acompanhamento, pode rever o isolamento antes de prosseguir.
-3. Importa MIDI, desenha as notas ou pede transcrição. Corrige duas notas fantasmas e escolhe se preserva as pequenas variações de tempo.
-4. Experimenta caixa de música, harpa e cordas sobre o mesmo acompanhamento. Compara volumes equivalentes, ajusta oitava, duração e espaço acústico.
-5. Aplica a troca no trecho, mantém o restante intacto e publica duas versões alinhadas para [música adaptativa](musica-adaptativa.md). Pode voltar ao original a qualquer momento.
+| Material disponível | Caminho e limite visível |
+| --- | --- |
+| MIDI e acompanhamento sem a parte original | Renderizar outro timbre; qualidade depende de execução e banco. |
+| Canal isolado e demais stems | Importar/transcrever notas e substituir o canal, com revisão. |
+| Música estéreo pronta | Separar e avaliar antes de transcrever; pode haver vazamento/perda do fundo. |
+| MIDI e mistura ainda contendo o instrumento | Obter acompanhamento primeiro ou oferecer sobreposição claramente identificada. |
+| Vários instrumentos no mesmo canal | Não prometer isolamento individual de uma seção ou nota de acorde. |
+| Bateria | Revisar ataques/peças; altura estimada não basta para identificar cada peça. |
 
-### Qual caminho oferecer
+## Diagnóstico do código atual
 
-| Material disponível | Caminho | Limite que a interface deve mostrar |
+| Ponto conferido | Consequência para a implementação |
+| --- | --- |
+| `package.json` não declara parser MIDI, sampler, separador ou transcritor; não existem módulos de instrumentos. | Definir contratos e fixtures antes de adicionar bibliotecas. Não confundir efeitos de pitch do player com transcrição ou síntese de notas. |
+| Há implementação local em andamento de `studio/editor.js`, `escuta.js`, `projeto.mjs`, `tempo.mjs` e `validacao.mjs`; persistência, comandos e publicação continuam dependências futuras. O envelope de extensão atual usa `schemaVersion` e `data`. | Reusar esses contratos após a entrega ST correspondente. Módulos de instrumentos abaixo ainda são propostos; existência de arquivo não comprova conclusão/homologação do marco. |
+| `mixing/motor.js` e `EffectsRegistry` usam elementos de áudio e o contexto compartilhado. | A escuta de notas deve passar pelo contexto privado do Studio; não criar voz no player nem alterar seu volume ou seus efeitos. |
+| `song-state.mjs` protege o player contra carga e decode grandes; o Studio prevê orçamento próprio e recusa antes de alocar. | Modelos podem trabalhar por janelas fora do navegador; isso não elimina o custo de ler, transferir ou decodificar o resultado na UI. |
+| `server.js` tem rotas de edição/exportação com FFmpeg e dependências locais. Não fornece protocolo de jobs de modelos. | Não executar modelos pelas rotas genéricas nem presumir que servidor/FFmpeg estejam no desktop. |
+| `../Mesa/scripts/fila-de-montagem.mjs` copia o Jukebox inteiro com exclusões específicas, sem excluir qualquer diretório de modelos automaticamente. | Pesos, ambientes Python, bancos grandes e caches ficam fora da árvore copiada. Novo código auxiliar exige empacotamento explícito, não uma pasta solta na raiz. |
+| Presets pressupõem MP3 em vários caminhos de `upload-song.js`; ST13 prevê formato explícito com compatibilidade legada. | Instrumentos publicam pelo catálogo ST12–13; não criar segundo caminho que renomeie WAV ou dependa de receita para tocar. |
+
+Diagnóstico por leitura, sem benchmark ou escuta. As fontes primárias consultadas são referências de pesquisa, não aprovação de suporte: o repositório original do [Demucs está arquivado e descreve limitações no piano](https://github.com/facebookresearch/demucs); [Basic Pitch recomenda material de um instrumento por vez](https://github.com/spotify/basic-pitch). Revalidar manutenção, licença e versões ao executar IN04/IN10.
+
+## Decisões de arquitetura
+
+### Documento, notas e proveniência
+
+- Extensão privada `extensions.instrumentos = { schemaVersion: 1, data: { groups, takes, scores, recipes } }` dentro do documento ST02, compatível com `criarEnvelopeExtensao` e o validador atuais. IDs estáveis e revisões próprias dos resultados. Dados de job, progresso e seleção não entram na definição musical.
+- Grupo sincronizado identifica composição, fontes, origem comum, taxa do projeto, comprimento em quadros e papéis musicais. Deslocamento/atraso é inteiro com sinal; comprimento final inclui padding de silêncio. Fontes originais não são alteradas. Correção de deriva exige decisão explícita, sem time-stretch automático.
+- Tomada de análise guarda hash da origem, intervalo `[startFrame,endFrame)`, contexto extra, versão do protocolo, ferramenta/modelo, hash dos pesos, parâmetros, semente quando suportada, compensação medida e hashes das saídas. Marcar origem manual/estimada e avaliação aceita/rejeitada separadamente.
+- Partitura editável: `{ id, revision, sourceTakeId?, sampleRate, notes, controls, midiOrigin? }`. Nota tem ID, `startFrame`, `durationFrames`, altura MIDI 0–127, velocidade 1–127, canal 0–15 e origem manual/inferida. Controles temporais têm quadros e valores tipados. Confiança só existe quando fornecida pelo modelo; ausência não equivale a certeza.
+- MIDI original conserva bytes, divisão temporal, eventos e mapa de tempo. Edição musical canônica usa quadros do projeto; exportar reconverte com um mapa explícito. Não arredondar incrementos sucessivos. Mapa MIDI não muda automaticamente a grade adaptativa MA01.
+- Receita de síntese referencia revisão de notas, instrumento/banco por hash, parâmetros, taxa, latência e cauda. Chave de derivado usa todos esses dados; trocar timbre reutiliza notas e separação; editar nota invalida só síntese dependente. Nova análise não substitui correções manuais.
+- Dependências de derivados formam DAG validado. Publicação conserva áudio independente; projeto portátil deve incluir notas, receitas, fontes necessárias e banco quando redistribuível, ou indicar banco ausente. Um projeto abre para edição de notas mesmo sem conseguir sintetizar.
+
+### Fronteiras de módulos
+
+Todos os caminhos são propostos sob `studio/instrumentos/`. Núcleo `.mjs` puro com `// @ts-check`; adaptadores `.js` isolam I/O. Incluir subdiretório no typecheck pelo caminho `studio/` de ST01.
+
+| Módulos | Responsabilidade |
+| --- | --- |
+| `documento.mjs`, `derivados.mjs`, `alinhamento.mjs` | Extensão, validação, invalidação e grupos em quadros; sem áudio ou armazenamento. |
+| `midi.mjs`, `tempo-midi.mjs`, `notas.mjs` | Importação/exportação, conversão de tempo e comandos de notas, com erros por item. |
+| `sintese-plano.mjs`, `instrumentos.mjs` | Catálogo de capacidades e plano determinístico de vozes/controles. |
+| `sintese.js`, `bancos.js` | Carregar banco admitido e executar plano no contexto privado/offline fornecido. |
+| `processador.js`, `jobs.mjs`, `cache.js` | Cliente de capacidades, máquina de estados e resultados verificados. Transporte não vaza para o domínio. |
+| `piano-roll.js`, `comparacao.js`, `troca.js` | UI, comandos e aplicação de resultado como nova pista/clipe. |
+| `separacao.mjs`, `transcricao.mjs`, `articulacao.mjs` | Normalizar resultados, escolher regiões e políticas musicais explícitas. |
+
+### Processador opcional e orçamento
+
+- Cliente comum: `capacidades()`, `registrarMidia(blob, hash, signal)`, `iniciarJob(request)`, `estado(jobId)`, `cancelar(jobId)` e `obterResultado(jobId, signal)`. Pedido contém IDs opacos, tipo da operação, intervalo na taxa declarada, ferramenta/versionamento e parâmetros permitidos. Não recebe comandos de shell ou caminhos do cliente.
+- Resposta de capacidades declara versão de protocolo, operações/alvos, formatos, limites de bytes/duração, CPU/GPU disponível e modelos instalados com hashes. Sem processador, importação manual, piano roll e renderizador básico continuam disponíveis. Instalar é fluxo separado e consentido; não instalar modelo ao abrir um projeto.
+- IN05 compara ponte nativa e serviço loopback e registra a escolha antes de IN06. Se HTTP, validar origem, sessão e tamanho, autenticar o cliente, restringir CORS e loopback; não presumir que loopback por si autoriza qualquer página. Usar allowlist de operações e diretório privado de trabalho. Sem áudio enviado a serviço remoto.
+- Uma execução pesada por vez inicialmente; estados `queued/running/cancelling/cancelled/failed/completed`. Cancelar não apaga correções nem aceita conclusão tardia. Jobs sobreviventes a reinício são reconciliados por ID; resultado só entra no projeto após hashes, duração, canais e alinhamento verificados.
+- Arquivo grande que o Studio não consegue copiar/hashear/decodificar continua bloqueado pelo orçamento ST03. IN05 deve provar registro/transferência em streaming ou preparação externa antes de habilitar esse caminho; não montar `arrayBuffer` gigante para contornar a guarda. Resultado longo também passa pelas mesmas guardas de importação.
+- Instalação, runtime, pesos e temporários ficam em área de dados externa à pasta copiada do app. Medir disco/RAM/VRAM por operação; tetos iniciais são os do Studio para UI e os declarados pelo processador para jobs. Não aumentar limites para fazer um teste passar. Se não couber, oferecer trecho menor apenas quando a cadeia de leitura e decode também couber.
+
+### Síntese e troca
+
+- Começar por plano offline e um sampler simples de amostras WAV locais com mapeamento explícito por nota/faixa, envelope e loop opcional. Um timbre simples de teste pode provar contrato e escuta; não deve ser apresentado como piano realista aprovado.
+- IN13a avalia implementação de bancos SF2/SFZ, custo de distribuição e recursos efetivamente suportados; habilitar importação só para formato/subconjunto comprovado. Síntese básica não depende de modelo neural ou processador. Banco escolhido e amostras são identificados por hash, sem CDN.
+- Plano de vozes define note-on/off, velocidade, controles, canal, pitch bend e latência/cauda. Limites de notas, polifonia e tamanho são capacidades, não descarte silencioso. Em excesso, bloquear ou pedir simplificação explícita, sem voice stealing não declarado. Render e escuta usam a mesma receita e agendamento.
+- Troca integral exclui o canal original, mantendo acompanhamento; sobreposição é modo distinto visível. Troca de região define margens de transição, pedal e caudas de notas que cruzam limites. Publicação tem áudio seco intacto fora da seleção mais margens declaradas; efeitos globais podem mudar a cauda e precisam ser comparados separadamente.
+
+## Ordem de execução e portões
+
+| Entrega | Ordem de fichas | Evidência |
 | --- | --- | --- |
-| MIDI e acompanhamento sem a parte original | Selecionar canal, ajustar tempo e renderizar outro instrumento | O resultado depende das articulações e do banco de sons. |
-| Canal de áudio isolado e demais pistas | Transcrever ou importar notas, silenciar o canal e renderizar | Erros de notas são editáveis. |
-| Música estéreo pronta | Separar, avaliar vazamento, transcrever e remixar | Pode sobrar instrumento no fundo ou desaparecer parte do acompanhamento. |
-| MIDI e música pronta sem canal isolado | Obter acompanhamento primeiro ou oferecer sobreposição | Adicionar o novo som por cima mantém o original audível. |
-| Instrumento misturado a vários outros no mesmo canal | Tentar separação especializada, delimitar região ou recriar manualmente | Não prometer isolamento individual de uma seção orquestral. |
-| Bateria ou percussão | Mapear ataques para peças de um kit | Altura de nota não identifica de forma confiável cada peça. |
+| Base verificável | IN01a–b → IN02a–b → IN03a–b | Fontes e grupo alinhados, proveniência e reabertura corretas. |
+| Troca manual | IN09a–b → IN13a–b → IN11a–b → IN12 → IN14a–b | MIDI conhecido vira outro timbre e publicação independente. IN13 vem antes da escuta do piano roll. |
+| Pesquisa opcional | IN04a–b → IN05a–b → IN06a–b | Decisão por alvo, instalação limpa e protocolo local comprovados. Pode começar após IN01 sem bloquear o caminho manual. |
+| Música estéreo | IN07a–b → IN08a–b → IN10a–b → IN15a–b | Separar amostra, revisar notas e trocar região sem destruir correções. |
+| Casos difíceis e entrega | IN16a–b → IN17 → IN18a–b | Bateria/articulações avaliadas e limites documentados. |
 
-A primeira troca completa usa uma melodia limpa e um timbre de destino conhecido. Polifonia, percussão e instrumentos expressivos têm critérios próprios. Conversão neural direta de timbre pode ser pesquisada depois, sem condicionar o editor a um modelo específico.
+O título de cada ficha indica o objetivo. `Ler`, quando não repetido, inclui contratos acima e módulos/testes de `Arquivos`, mais os consumidores imediatos. Escopo padrão exclui outros marcos, mudança de protocolo da Mesa e novas dependências não aprovadas pelo experimento da ficha. Executar uma ficha por vez; dividir antes de editar se exceder aproximadamente 400 linhas/6 arquivos. Código exige `npm run typecheck`, `npm test` e evidência específica. Commits abaixo são sugestões para a entrega correspondente.
 
-## Fase 1 — Material de referência e edição manual
+## Fase 1 — Material, documento e canais
 
-### Bloco A — Como julgar o resultado
+### IN01 — Conjunto de avaliação
 
-- [ ] **IN01 — Produzir um conjunto de avaliação.** Além da [cena comum](README.md), gravar ou sintetizar exemplos próprios de baixo monofônico, piano com acordes e pedal, violino com vibrato, bateria, cordas sobrepostas e mixagem com eco. Guardar canais, soma, notas, andamento, ataques e trechos sem instrumento. Separar exemplos de ajuste e de avaliação final.
-  - **Aceite** — cada caso tem uma referência reproduzível, origem registrada e uma pergunta de escuta. Incluir uma mistura difícil em que recusar a troca é uma resposta válida.
-- [ ] **IN02 — Definir resultados e rastreabilidade.** Após ST02–04, versionar grupo, canal, função musical, origem manual ou estimada, compensação de atraso, intervalo, revisão de notas, instrumento, parâmetros, arquivo renderizado e relação com o original. Distinguir análise automática de correção manual.
-  - **Aceite** — mudar o timbre reutiliza notas e separação. Alterar uma nota invalida a síntese correspondente. Reanalisar cria nova versão sem apagar correções.
+- [ ] **IN01a — Fixtures reproduzíveis.**
+  - **Depende de:** —. **Ler:** roteiro comum em `README.md` e testes de áudio existentes.
+  - **Arquivos:** criar `scripts/gerar-fixtures-instrumentos.mjs`, inventário em `tests/fixtures/instrumentos/README.md` e fixtures pequenas de notas/metadados.
+  - **Como:** gerar a cena de 16 s/48 kHz, versão 44,1 kHz, silêncio inicial e cauda; incluir baixo, acordes/pedal, vibrato, bateria e sobreposição difícil. Guardar seed, fontes/bancos licenciados e comandos de geração. Áudio volumoso é gerado localmente fora de `sample/`, sem entrar na cópia desktop; não baixar modelos no teste padrão.
+  - **Testes/pronto quando:** inventário confere hashes, canais, notas e 768.000 quadros da versão seca de 48 kHz. **Commit:** `(test) add reproducible instrument replacement fixtures`.
+- [ ] **IN01b — Protocolo e baseline manual.**
+  - **Depende de:** IN01a. **Arquivos:** criar `docs/instrumentos-validacao.md`, `scripts/avaliar-instrumentos.mjs`.
+  - **Como:** separar material de ajuste/avaliação; registrar baseline de troca manual conhecida, tempo de correção e rejeição válida em mistura difícil. Definir pareamento determinístico de notas e normalização de comparação sem alterar fontes. Executar protocolo ao fim deste plano, sem preencher resultados presumidos.
+  - **Pronto quando:** outro ambiente reproduz medidas e ordem de escuta a partir do inventário. **Commit:** `(test) define instrument evaluation and manual baseline`.
 
-### Bloco B — Canais independentes
+### IN02 — Documento e rastreabilidade
 
-- [ ] **IN03 — Importar e alinhar stems.** Após ST06–08, agrupar arquivos, escolher referência, converter taxa, ajustar deslocamento em quadros e preencher silêncio nas extremidades. Oferecer alinhamento por marcador, audição solo, mudo e reprodução conjunta. Avisar se duas versões apresentam deriva. Não esticar automaticamente.
-  - **Aceite** — a soma de canais PCM de referência coincide com a mistura original dentro da tolerância de arredondamento. Silenciar o piano conserva baixo e percussão. Cortes de grupo mantêm a fase relativa.
+- [ ] **IN02a — Extensão e validação pura.**
+  - **Depende de:** IN01b, ST02 e ST04. **Ler:** `studio/projeto.mjs`, `validacao.mjs` previstos em ST02.
+  - **Arquivos:** criar `studio/instrumentos/documento.mjs`, `derivados.mjs`, `tests/instrumentos-documento.test.mjs`.
+  - **Como:** implementar envelopes e IDs definidos acima; validar referências, intervalos, DAG e distinção dado ausente/erro estrutural. Preservar extensões futuras em leitura protegida; não armazenar blobs nem estado de jobs no JSON musical.
+  - **Testes/pronto quando:** round-trip, ciclo e referência inválida localizados; hashes/revisões mudam somente derivados dependentes. **Commit:** `(feature) define versioned instrument editing documents`.
+- [ ] **IN02b — Salvar análises e correções sem sobrescrever.**
+  - **Depende de:** IN02a. **Arquivos:** documento/derivados e repositório ST04; criar `tests/instrumentos-revisoes.test.mjs`.
+  - **Como:** incorporar análises como novas tomadas; revisão manual e inferência bruta têm identidades distintas. Atualização de receita não remove áudio publicado. Comandos de extensão passam pelo histórico ST06 quando ele estiver disponível; salvamento usa conflito transacional de ST04.
+  - **Testes/pronto quando:** reanalisar e cancelar não apaga notas editadas; abrir sem modelo/banco conserva documento e identifica indisponibilidade. **Commit:** `(feature) preserve instrument analysis and manual revisions`.
 
-**Primeira demonstração** — seguir para IN09 e IN11–14 com MIDI conhecido. Essa entrega permite provar a troca de instrumento mesmo antes de instalar um separador.
+### IN03 — Stems e alinhamento
 
-## Fase 2 — Separação de uma gravação pronta
+- [ ] **IN03a — Operações de grupo em quadros.**
+  - **Depende de:** IN02b, ST06 e ST08. **Arquivos:** criar `studio/instrumentos/alinhamento.mjs`, `tests/instrumentos-alinhamento.test.mjs`.
+  - **Como:** escolher origem, converter pela variante ST03 e aplicar deslocamento/padding explícitos. Comprimento comum é união dos intervalos após ajuste. Preservar offsets relativos em cortes de grupo; medir atraso com impulsos conhecidos, sem inferir correção só por nome/duração.
+  - **Testes/pronto quando:** soma PCM conhecida coincide até 1e−6 em float; grupos com silêncio e taxas diferentes não acumulam deriva. **Commit:** `(feature) align synchronized instrument stems in project frames`.
+- [ ] **IN03b — Importação e revisão visual.**
+  - **Depende de:** IN03a. **Arquivos:** criar `studio/instrumentos/comparacao.js`; integrar biblioteca/timeline ST05–08.
+  - **Como:** selecionar referência, nomear papéis, deslocar por quadro ou marcador; solo/mudo privados e soma conjunta. Mostrar deriva medida e impedir aceitação como sincronizado quando exceder tolerância. Não esticar automaticamente.
+  - **Testes/pronto quando:** salvar/reabrir grupo, remover piano e conservar baixo/percussão; desfazer restaura todas as pistas. **Commit:** `(feature) review and group imported instrument stems`.
 
-### Bloco C — Pesquisa e processamento local
+## Fase 2 — MIDI, síntese e primeira troca
 
-- [ ] **IN04 — Comparar separadores com o mesmo material.** Testar uma referência de quatro fontes e uma opção especializada. O [Demucs](https://github.com/facebookresearch/demucs) documenta baixo, bateria, voz e outros, além de uma variante experimental com guitarra e piano que relata vazamento no piano. Avaliar também uma alternativa mantida na data de implementação. Medir por instrumento e tipo de música.
-  - **Aceite** — produzir tabela de qualidade, tempo por minuto de áudio, pico de RAM/VRAM, espaço, custo de instalação e suporte CPU/GPU. Documentar licença de código, pesos e redistribuição separadamente. Só habilitar os alvos aprovados.
-- [ ] **IN05 — Prototipar o processador opcional.** Comparar processo auxiliar local no desktop e integração com o servidor de desenvolvimento. O [empacotamento da Mesa](../../Mesa/scripts/build-desktop.ts) copia o Jukebox estático. Não presumir Node, Python, GPU ou FFmpeg instalados. Definir descoberta de capacidades, versão de protocolo, instalação consentida, verificação de integridade, atualização e remoção.
-  - **Aceite** — instalação limpa permite importação manual. Com processador instalado, executar um teste em CPU sem internet. Não incluir pesos, ambientes virtuais ou caches na pasta copiada para o desktop.
-- [ ] **IN06 — Implementar fila e cache.** Receber IDs de mídia, intervalo, modelo e parâmetros validados. Estados de espera, execução, cancelamento, erro e conclusão. Se houver serviço HTTP, restringi-lo ao loopback, validar origem e sessão e impedir comandos ou caminhos arbitrários. Não expor processamento pelas rotas genéricas de [server.js](../server.js). Usar temporários privados, limites de espaço e publicação atômica.
-  - **Aceite** — cancelar e reiniciar não deixa canais parciais válidos. Repetir trabalho idêntico reutiliza o resultado. Atualizar pesos invalida o cache correspondente. Nenhum áudio sai da máquina.
+### IN09 — Notas e tempo MIDI
 
-### Bloco D — Escuta, refinamento e aprovação
+- [ ] **IN09a — Parser e mapa temporal.**
+  - **Depende de:** IN03 e ST06. **Arquivos:** criar `midi.mjs`, `tempo-midi.mjs`, `notas.mjs` sob `studio/instrumentos/`, `tests/instrumentos-midi.test.mjs`.
+  - **Como:** SMF tipo 0/1 com PPQ, seleção de pista/canal, tempos, compassos, note-on/off, velocidade, CC64 e pitch bend; note-on de velocidade zero é note-off. Tempo padrão anterior ao primeiro evento é 500.000 µs/semínima. Integrar segmentos com precisão racional e arredondar só ao converter o instante absoluto para quadros. Preservar eventos não editáveis e bytes originais. Tipo 2 e divisão SMPTE ficam em leitura protegida com explicação, sem conversão silenciosa. Limitar bytes, eventos e varints antes de alocar; registrar tetos no módulo e testes.
+  - **Testes/pronto quando:** pausa inicial, andamento variável, acorde, pedal, eventos simultâneos, running status, truncamento e nota sem fechamento geram resultado ou erro explícito. **Commit:** `(feature) parse midi scores with explicit project time conversion`.
+- [ ] **IN09b — Importar, criar e exportar.**
+  - **Depende de:** IN09a. **Arquivos:** MIDI/notas e editor; criar `tests/instrumentos-midi-roundtrip.test.mjs`.
+  - **Como:** ancorar primeira nota; criar partitura manual vazia; exportar com mapa/PPQ escolhidos e preservação de eventos compatíveis. Recurso não representável bloqueia exportação ou exige escolha de simplificar, mantendo cópia anterior. Avisar curvas de altura sem faixa de bend conhecida; não presumir semitons. Controles de canal afetam todas as notas daquele canal, não bends independentes por nota.
+  - **Testes/pronto quando:** reimportação conserva ataques até um tick MIDI e controles suportados; mudanças de mapa não deslocam áudio sem comando explícito. **Commit:** `(feature) import and export editable midi performances`.
 
-- [ ] **IN07 — Separar uma amostra antes da música inteira.** Permitir selecionar de 10 a 30 segundos com contexto extra de ambos os lados. Exibir alvos suportados, estimativa baseada no dispositivo e progresso. Para áudio longo, processar janelas sobrepostas, compensar latência e recortar o contexto antes de montar os canais.
-  - **Aceite** — o trecho volta à posição original, sem alterar taxa, duração, estéreo ou silêncio inicial. Comparar uma nota sustentada que atravessa a emenda. Processar o arquivo completo apenas após escolha do mestre.
-- [ ] **IN08 — Revisar a separação.** Alternar original, alvo, acompanhamento e soma reconstruída em loop com volumes comparáveis. Oferecer soma dos demais canais ou subtração do alvo alinhado da mistura. Ouvir o resíduo da reconstrução antes de escolher. Permitir atenuação parcial, reparo por região, fades e importação de um canal melhor.
-  - **Aceite** — demonstrar um caso de vazamento e um de perda do acompanhamento. Permitir salvar como camada adicional, voltar ao original ou recusar a operação. Uma soma perfeita por subtração não comprova bom isolamento.
+### IN13 — Renderizador de instrumentos
 
-## Fase 3 — Recuperar e editar a execução musical
+- [ ] **IN13a — Contrato e experimento de banco.**
+  - **Depende de:** IN09 e ST11. **Arquivos:** criar `studio/instrumentos/instrumentos.mjs`, `sintese-plano.mjs`, `docs/instrumentos-bancos.md`, `tests/instrumentos-sintese-plano.test.mjs`.
+  - **Como:** compilar notas/controles em vozes com ordem estável, envelopes, latência, cauda e orçamento. Provar sampler WAV pequeno; comparar suporte SF2/SFZ por compatibilidade, licença, tamanho e comportamento offline no WebKitGTK. Registrar decisão e subconjunto antes de escolher dependência; falha de formato avançado não bloqueia sampler básico.
+  - **Testes/pronto quando:** acordes, pedal e pitch bend respeitam capacidade declarada; polifonia excedida gera erro reproduzível. **Commit:** `(feature) define deterministic instrument synthesis plans and capabilities`.
+- [ ] **IN13b — Executar, importar banco e ouvir notas.**
+  - **Depende de:** IN13a, ST07 e ST11. **Arquivos:** criar `studio/instrumentos/sintese.js`, `bancos.js`, `tests/instrumentos-sintese.test.mjs`; adicionar dependência somente conforme decisão de IN13a.
+  - **Como:** banco local por hash, descarte de vozes e buffers, cancelamento e cache por receita. Um plano para contexto privado e offline, sem hardware MIDI. Preparar três timbres de referência: piano, caixa de música e cordas, com origem/direitos registrados. Habilitar banco próprio apenas nos formatos comprovados; voz de teste não conta como validação de timbre realista.
+  - **Testes/pronto quando:** mesma frase nos três timbres renderizada offline; banco ausente e notas fora da extensão são explícitos. Medir alinhamento com impulso/ataque de referência e garantir parada de todas as vozes. **Commit:** `(feature) render and audition local instrument banks`.
 
-### Bloco E — Notas e tempo
+### IN11 — Piano roll
 
-- [ ] **IN09 — Importar, criar e exportar MIDI.** Após IN03, suportar seleção de pista e canal, andamento variável, compasso, início, duração, intensidade, pedal e curvas de altura. Manter o mapa de tempo original e o posicionamento em quadros do projeto. Permitir ancorar a primeira nota manualmente. Sinalizar eventos sem suporte.
-  - **Aceite** — importar e reexportar uma frase com pausa inicial, mudança de andamento, acorde e pedal. Conferir os ataques contra o áudio, com tolerância de um pulso MIDI na reconversão.
-- [ ] **IN10 — Transcrever o canal escolhido.** Após IN06 e IN09, comparar transcrição melódica e polifônica. Avaliar [Basic Pitch](https://github.com/spotify/basic-pitch), cujo projeto recomenda um instrumento por vez. Preservar saída bruta, confiança disponível, curvas e parâmetros. Permitir refazer apenas uma região e escolher como conciliar correções anteriores.
-  - **Aceite** — medir precisão e cobertura de notas contra IN01, erros de oitava, duração e ataques perdidos. Exibir trechos duvidosos para revisão. Silêncio não deve gerar uma sequência de notas espúrias.
+- [ ] **IN11a — Comandos de notas.**
+  - **Depende de:** IN09 e IN13. **Arquivos:** notas/documento e histórico ST06; criar `tests/instrumentos-notas.test.mjs`.
+  - **Como:** desenhar, mover, apagar, dividir, unir notas compatíveis, transpor, selecionar por altura e editar velocidade/duração. Validar antes do lote e produzir inversa; manter procedência e IDs nas notas editadas. Unir canais/alturas diferentes exige conversão explícita.
+  - **Testes/pronto quando:** corrigir oitava, duplicata e nota ausente; desfazer restaura notas e controles sem tocar fonte bruta. **Commit:** `(feature) add reversible instrument note editing commands`.
+- [ ] **IN11b — Visualização e escuta privada.**
+  - **Depende de:** IN11a e ST05. **Arquivos:** criar `studio/instrumentos/piano-roll.js`; editor/CSS do Studio.
+  - **Como:** sobrepor notas e waveform disponível, zoom/seleção sincronizados, edição numérica e teclado, loop de frase e escuta de nota via IN13b. Confiança inferida é textual além de cor. Trocar de tela cancela notas de teste; não altera player nem publicação.
+  - **Testes/pronto quando:** mesmos comandos por mouse/teclado; salvar/reabrir conserva correções e vista; cancelar gesto não deixa voz tocando. **Commit:** `(feature) add accessible instrument piano roll and private audition`.
 
-### Bloco F — Editor de notas
+### IN12 — Interpretação
 
-- [ ] **IN11 — Construir o piano roll.** Após IN09, sobrepor notas à forma de onda, tocar em loop, desenhar, apagar, dividir, unir, transpor, selecionar por altura e ajustar intensidade e duração. Oferecer escuta de uma nota, desfazer e comparação com a tomada original. Destacar notas inferidas de baixa confiança quando houver.
-  - **Aceite** — corrigir uma oitava, remover duplicatas e recuperar uma nota ausente pelo teclado e pelo mouse. Reabrir com todas as correções preservadas.
-- [ ] **IN12 — Preservar a interpretação.** Quantização opcional com intensidade ajustável, filtro de notas breves, legato, pedal, dinâmica e escolha da voz principal em acordes. Manter uma cópia anterior. Mostrar conflitos quando um instrumento monofônico recebe várias notas simultâneas.
-  - **Aceite** — com ajustes neutros, a execução conserva o tempo original. Converter um acorde em melodia exige escolha explícita. Nunca descartar notas silenciosamente.
+- [ ] **IN12 — Transformações opcionais.**
+  - **Depende de:** IN11. **Arquivos:** notas/tempo-midi/piano-roll; criar `tests/instrumentos-interpretacao.test.mjs`.
+  - **Como:** quantização com força 0…1 em grade escolhida, filtro de notas curtas, legato, pedal e dinâmica por comandos com prévia. Força zero é identidade. Perfil monofônico aponta acordes; escolher voz principal preserva cópia e lista notas removidas, sem ocultá-las. Não substituir microtempo pela grade durante importação.
+  - **Testes/pronto quando:** execução neutra conserva quadros; transformação e inversa reconstituem partitura; seleção parcial não muda notas externas. **Commit:** `(feature) preserve and explicitly transform instrument expression`.
 
-## Fase 4 — Substituição e publicação
+### IN14 — Troca integral e publicação
 
-### Bloco G — Instrumentos virtuais
+- [ ] **IN14a — Receita aplicada ao acompanhamento.**
+  - **Depende de:** IN11, IN12, IN13 e ST12. **Arquivos:** criar `studio/instrumentos/troca.js`; documento/derivados/comandos.
+  - **Como:** nova pista com áudio sintetizado, fonte/receita identificadas e estado original preservado. Escolha explícita entre substituir e dobrar; substituição silencia apenas o alvo original na versão editada. Compensar latência medida, não duração do ataque artístico. Comparar volumes com ajuste de monitoração, sem normalização destrutiva.
+  - **Testes/pronto quando:** trocar piano por caixa de música sem duplicar melodia; original/resultado/desfazer mantêm sincronismo e fontes. **Commit:** `(feature) replace instrument stems through reversible render recipes`.
+- [ ] **IN14b — Publicação e recuperação sem banco.**
+  - **Depende de:** IN14a, ST13; efeitos adicionais exigem ST10. **Arquivos:** troca/publicação ST12 e testes de publicação.
+  - **Como:** publicar WAV ou cena pelo catálogo existente; efeitos já impressos não reaplicam. Salvar projeto conserva notas/receita; sem banco oferece religação para nova síntese, mantendo áudio publicado. Falha de quota/render não substitui versão anterior.
+  - **Testes/pronto quando:** reiniciar sem processador/banco, tocar faixa/cena/SFX e reabrir edição de notas. **Commit:** `(feature) publish instrument replacements independently of synthesis assets`.
 
-- [ ] **IN13 — Criar um renderizador de instrumentos.** Após IN09 e ST11, definir interface para notas, controles, timbre, taxa e cauda. Comparar sampler local com banco SF2/SFZ compatível e síntese simples. Começar com piano, caixa de música e cordas sustentadas. Verificar direitos de distribuição dos bancos e do áudio renderizado. Permitir importar banco próprio.
-  - **Aceite** — renderizar a mesma frase com três timbres offline. Informar extensão das notas, limites de polifonia e banco ausente. Uma versão já publicada continua tocando sem o banco.
-- [ ] **IN14 — Trocar o instrumento em contexto.** Após IN11–13 e ST12, ouvir o novo timbre sobre o acompanhamento, ajustar registro, dinâmica, panorama, articulação e reverberação. Mostrar ganho do original e do substituto. Salvar receita e áudio em nova pista. Excluir o alvo antigo da soma quando a troca for integral.
-  - **Aceite** — com canais conhecidos, trocar piano por caixa de música sem duplicar a melodia. Alternar original e versão, desfazer e publicar uma faixa que toca sem o Studio.
+## Fase 3 — Pesquisa e processador opcional
 
-### Bloco H — Casos musicais difíceis
+### IN04 — Comparação de separadores
 
-- [ ] **IN15 — Trocar somente parte da execução.** Após IN08, IN10 e IN14, oferecer seleção por região ou notas. Tratar ataques anteriores, pedal e caudas posteriores. Aplicar transição nas bordas e compensar a latência do timbre. Se uma nota estiver misturada a outras no mesmo áudio, explicar que o isolamento pode atingir o acorde inteiro.
-  - **Aceite** — substituir os compassos 5–8 do exemplo. Fora da seleção e das margens de transição declaradas, o áudio seco permanece idêntico. Testar uma nota atravessando a borda.
-- [ ] **IN16 — Criar fluxo próprio para bateria.** Detectar ataques, atribuir peças com revisão manual, ajustar sensibilidade, preservar variação de intensidade e permitir trocar só bumbo ou caixa. Quando não for possível remover uma peça, oferecer reforço em camada.
-  - **Aceite** — ouvir a bateria original, o kit novo e a mistura. Verificar batidas próximas, notas fracas, duplicação de ataques e manutenção do andamento.
-- [ ] **IN17 — Adaptar articulações.** Tratar notas fora da extensão, respirações, ataques lentos, vibrato, curvas de altura e sustentação. Oferecer perfis de destino e audição por frase. Permitir dobrar uma linha com outro instrumento sem destruir a tomada existente.
-  - **Aceite** — comparar piano para cordas e baixo para sintetizador. Sinalizar incompatibilidades e permitir retornar à execução neutra.
+- [ ] **IN04a — Harness e candidatos fixados.**
+  - **Depende de:** IN01. **Arquivos:** criar `scripts/avaliar-separadores.mjs`, entradas em `docs/instrumentos-validacao.md`.
+  - **Como:** comparar baseline de quatro fontes e candidato especializado mantido na execução. Demucs é referência histórica, não escolha automática. Fixar versão, hashes dos pesos, parâmetros e ambiente; manter instalações/outputs fora da cópia desktop. Registrar licença de código, pesos e redistribuição separadamente. Proibir normalização independente oculta dos stems; registrar ganho aplicado para comparação/soma.
+  - **Pronto quando:** um comando reproduz tempo por minuto, disco, pico RAM/VRAM e saída por alvo. Sem GPU, medir CPU e marcar GPU não testada. **Commit:** `(test) add reproducible source separation benchmark harness`.
+- [ ] **IN04b — Decisão por instrumento.**
+  - **Depende de:** IN04a. **Arquivos:** relatório de validação e inventário de capacidades proposto.
+  - **Como:** avaliar isolamento, fundo e resíduos contra IN01, no material reservado; ouvir vazamento e artefatos. Não usar soma por subtração como prova de isolamento. Aprovar só alvos que atendam ao protocolo; registrar recusa e manter modo experimental quando necessário. Escolher candidato por qualidade e custo medidos, sem prometer piano por suportar baixo.
+  - **Pronto quando:** decisão por alvo tem amostras, medidas, tempo de correção e limites; pode aprovar nenhum. **Commit:** `(docs) record source separation quality and deployment decisions`.
 
-### Bloco I — Qualidade e entrega
+### IN05 — Processo auxiliar
 
-- [ ] **IN18 — Homologar por cenário.** Repetir IN01 em CPU e, quando disponível, GPU. Publicar uma faixa estéreo e exportar canais alinhados para MA02. Registrar falhas, tempo de correção manual e resultado das escutas abaixo. Atualizar o tutorial com exemplos de troca, reforço e recuperação.
-  - **Aceite** — completar o fluxo estéreo até a publicação em pelo menos um alvo aprovado. Se nenhum atingir os critérios, manter a separação experimental e entregar o caminho manual de forma independente.
+- [ ] **IN05a — Prova de transporte e empacotamento.**
+  - **Depende de:** IN04 e IN02. **Ler:** build desktop da Mesa e rotas de `server.js`.
+  - **Arquivos:** cliente `studio/instrumentos/processador.js` com backend fictício; relatório `docs/instrumentos-processador.md`. Mudanças nativas necessárias viram ficha própria no repositório da Mesa, antes da implementação desse backend.
+  - **Como:** provar descoberta de capacidades, handshake, registro de mídia e job mínimo por ponte nativa ou loopback autenticado. Comparar navegador e desktop estático; validar CSP/origem quando aplicável. Medir transferência de fonte grande sem duplicação integral no JS. Decidir transporte, local dos dados e mecanismo de execução antes de IN05b/IN06.
+  - **Pronto quando:** contrato cliente é testável sem instalar modelo; decisão mostra limites e arquivos externos envolvidos. Não anunciar backend completo a partir do mock. **Commit:** `(docs) specify optional instrument processor transport and packaging`.
+- [ ] **IN05b — Instalação e ciclo de vida.**
+  - **Depende de:** IN05a. **Arquivos:** adaptador/instalador no local aprovado por IN05a, cliente e teste de integração isolado.
+  - **Como:** instalação consentida, versões fixadas, hashes, atualização com rollback e remoção preservando publicações. Capacidades não disponíveis ficam desabilitadas, com importação manual funcional. Não pôr Python/pesos/cache em `Jukebox/`; instalação limpa não presume dependências globais.
+  - **Testes/pronto quando:** CPU sem internet após instalação, modelo ausente/corrompido, update falho e desinstalação com áudio publicado íntegro. Registrar ambientes suportados; não declarar todos por testar um. **Commit:** `(feature) manage optional local instrument processor lifecycle`.
 
-## Protocolo de avaliação
+### IN06 — Fila e cache
+
+- [ ] **IN06a — Jobs e cancelamento.**
+  - **Depende de:** IN05 e IN02. **Arquivos:** criar `studio/instrumentos/jobs.mjs`, cliente e `tests/instrumentos-jobs.test.mjs`; backend definido em IN05.
+  - **Como:** máquina de estados, token por tentativa, fila de um job, IDs opacos e erro estruturado. Cancelar confirma pedido e reconcilia até estado terminal; parar processo auxiliar não para a sessão. Reinício recupera estado conhecido ou classifica resultado incerto, nunca como sucesso presumido.
+  - **Testes/pronto quando:** completar depois de cancelar, repetir pedido, perder conexão e reiniciar não cadastram resultado duas vezes nem aceitam parcial. **Commit:** `(feature) queue and cancel optional instrument processing jobs`.
+- [ ] **IN06b — Resultados e cache verificáveis.**
+  - **Depende de:** IN06a. **Arquivos:** criar `studio/instrumentos/cache.js`; derivados e testes.
+  - **Como:** chave inclui conteúdo, intervalo/contexto, modelo/pesos/parâmetros/versão; staging privado, validação e publicação atômica no backend. Cliente verifica inventário/hashes antes de criar tomada. Limpeza conserva resultados aceitos necessários à edição e publicações; cache pode desaparecer sem perder correções.
+  - **Testes/pronto quando:** repetir reutiliza resultado; alteração de modelo invalida cache; disco cheio, hash errado e arquivo incompleto não viram tomada válida. **Commit:** `(feature) validate and cache instrument processor results`.
+
+## Fase 4 — Separação, revisão e troca regional
+
+### IN07 — Amostra antes do arquivo inteiro
+
+- [ ] **IN07a — Planejar trecho e contexto.**
+  - **Depende de:** IN06 e IN03. **Arquivos:** criar `studio/instrumentos/separacao.mjs`, `tests/instrumentos-separacao.test.mjs`.
+  - **Como:** seleção inicial 10–30 s, margens conforme modelo, coordenadas origem/projeto declaradas. Modelo fornece tamanho/janela/overlap; montagem remove contexto e compensa atraso validado. Retorno tem mesma origem, taxa e quadros do intervalo final; rejeitar conversão estéreo→mono não declarada.
+  - **Testes/pronto quando:** seleção no início/fim, silêncio inicial e nota em emenda; erro acima de um quadro após compensação impede aceitação do grupo. **Commit:** `(feature) plan bounded instrument separation previews`.
+- [ ] **IN07b — Executar amostra e ampliar.**
+  - **Depende de:** IN07a. **Arquivos:** cliente/comparação/separação e integração de jobs.
+  - **Como:** mostrar alvo suportado, estimativa baseada no equipamento e progresso por etapas reais. Só ampliar ao arquivo completo após escuta e escolha do mestre; usar janelas sobrepostas no processador, com política fixada no adaptador. Resultado grande continua sujeito às guardas do Studio; preparar versão menor quando necessário.
+  - **Pronto quando:** cancelar/repetir/ampliar não muda o original nem publica automaticamente; saída volta ao quadro correto. **Commit:** `(feature) run reviewed separation previews before full processing`.
+
+### IN08 — Revisão da separação
+
+- [ ] **IN08a — Comparação sincronizada.**
+  - **Depende de:** IN07 e ST08. **Arquivos:** comparação/separação e `tests/instrumentos-comparacao.test.mjs`.
+  - **Como:** original, alvo, fundo e soma usam transporte privado comum e volume comparável; mostrar resíduo. Fundo pode ser soma dos demais canais ou mistura menos alvo alinhado, com modo registrado. Medir ganho/atraso antes da subtração; não chamar cancelamento de sinal de qualidade de separação.
+  - **Pronto quando:** fixture com vazamento e outra com perda de fundo deixam diferença audível/localizável; escolher modo não altera bytes originais. **Commit:** `(feature) compare separated targets and reconstruction residuals`.
+- [ ] **IN08b — Aceitação e reparos.**
+  - **Depende de:** IN08a e ST06. **Arquivos:** comparação/troca/documento e comandos.
+  - **Como:** atenuação parcial, reparo por região, fades e importação de canal melhor; salvar como camada, aprovar tomada ou recusar. Reparo cria nova revisão; não sobrescrever tomada inferida nem notas corrigidas.
+  - **Testes/pronto quando:** desfazer restaura grupo e avaliação; recusa conserva projeto anterior e não instala alvos como aprovados globalmente. **Commit:** `(feature) review and repair instrument separation takes`.
+
+### IN10 — Transcrição
+
+- [ ] **IN10a — Benchmark de notas.**
+  - **Depende de:** IN06, IN09 e IN01. **Arquivos:** criar `studio/instrumentos/transcricao.mjs`, `scripts/avaliar-transcricao.mjs`; relatório.
+  - **Como:** comparar via mesmo protocolo método melódico e polifônico, incluindo Basic Pitch como candidato. Fixar modelo/runtime e medir notas, oitavas, ataques e tempo de correção. Não requerer separação automática para canal manual limpo. Definir contrato de bends/confiança disponíveis, sem inventar valores ausentes.
+  - **Pronto quando:** decisão reproduzível por material, inclusive silêncio e acorde/pedal; backend só é habilitado se suportar custo e formato esperados. **Commit:** `(test) benchmark instrument transcription against known notes`.
+- [ ] **IN10b — Incorporar e conciliar correções.**
+  - **Depende de:** IN10a e IN11. **Arquivos:** transcrição/notas/piano-roll e `tests/instrumentos-transcricao.test.mjs`.
+  - **Como:** manter saída bruta, parâmetros e versão; mapear tempos absolutos para quadros. Nova transcrição de região gera candidata e diferenças; usuário escolhe manter manual, substituir região ou nova tomada. Não mesclar por altura/tempo apagando IDs manualmente corrigidos.
+  - **Testes/pronto quando:** ataques nas bordas, nota atravessando seleção, revisão manual e cancelamento conservam dados; silêncio não gera sequência espúria aceita sem revisão. **Commit:** `(feature) merge reviewed transcription candidates without losing edits`.
+
+### IN15 — Substituição parcial
+
+- [ ] **IN15a — Limites e notas que atravessam a seleção.**
+  - **Depende de:** IN14 e ST06; IN08/IN10 somente quando a origem for automática. **Arquivos:** troca/notas/separação e `tests/instrumentos-regiao.test.mjs`.
+  - **Como:** calcular nota ativa antes do início, pedal e cauda após fim; mostrar margem efetiva antes de aplicar. Trocar trecho de stem limpo funciona sem modelo. Isolar nota de acorde misturado pode afetar acorde inteiro; exigir escolha de ampliar ou recusar.
+  - **Testes/pronto quando:** trocar compassos 5–8 preserva áudio seco fora da região+margens; desfazer restaura fonte e receita. **Commit:** `(feature) bound partial instrument replacements and note tails`.
+- [ ] **IN15b — Aplicar com comparação e publicação.**
+  - **Depende de:** IN15a e IN10 para o caminho transcrito. **Arquivos:** troca/comparação/publicação; testes de troca.
+  - **Como:** ouvir bordas em loop, ajustar fades, comparar original e resultado sem duplicação da parte; registrar tomada e margens na receita. Publicar só depois de validar alinhamento e mídia, pelo fluxo ST12–13.
+  - **Pronto quando:** nota sustentada e pedal atravessam bordas sem corte técnico não declarado; troca regional manual e automática têm evidências separadas. **Commit:** `(feature) review and publish regional instrument replacements`.
+
+## Fase 5 — Casos difíceis e homologação
+
+### IN16 — Bateria
+
+- [ ] **IN16a — Ataques e mapa de peças.**
+  - **Depende de:** IN10, IN11 e IN13. **Arquivos:** criar `studio/instrumentos/bateria.mjs`, `tests/instrumentos-bateria.test.mjs`.
+  - **Como:** detectar ataques e mapear bumbo/caixa/pratos com revisão; não interpretar altura estimada como identidade confiável da peça. Parâmetros de sensibilidade e tolerância de duplicação entram na receita; manter intensidade e microtempo.
+  - **Pronto quando:** batidas próximas/fracas e duplicatas são localizáveis e corrigíveis, sem descarte silencioso. **Commit:** `(feature) model reviewed drum attacks and kit mappings`.
+- [ ] **IN16b — Troca de kit em contexto.**
+  - **Depende de:** IN16a e IN15. **Arquivos:** bateria/piano-roll/troca; testes e inventário de escuta.
+  - **Como:** render por peças; original/novo/soma comparáveis. Se não houver acompanhamento sem peça antiga, oferecer reforço identificado, sem prometer remoção. Desfazer troca de uma peça conserva demais ataques.
+  - **Pronto quando:** andamento e dinâmica preservados em fixture; evidência distingue substituição de reforço. **Commit:** `(feature) replace or reinforce reviewed drum parts`.
+
+### IN17 — Articulações
+
+- [ ] **IN17 — Perfis explícitos de destino.**
+  - **Depende de:** IN12, IN13 e IN14. **Arquivos:** criar `studio/instrumentos/articulacao.mjs`, testes; catálogo e piano-roll.
+  - **Como:** extensão, respiração, ataque lento, legato, vibrato e bend são capacidades/perfis editáveis. Aplicar transformação reversível por frase; respiração artificial não apaga notas sem prévia. Dobrar linha cria nova receita/pista, sem substituir original.
+  - **Testes/pronto quando:** piano→cordas e baixo→sintetizador com registro de limites; perfil neutro conserva notas/controles e retorna por desfazer. **Commit:** `(feature) adapt instrument articulations through reversible profiles`.
+
+### IN18 — Homologação e entrega
+
+- [ ] **IN18a — Ensaios técnicos e musicais.**
+  - **Depende de:** IN14–17, IN04–08 e IN10 para avaliar automação completa; ST14 para transporte do projeto. **Arquivos:** relatório, harness e fixtures.
+  - **Como:** repetir material reservado em CPU e GPU quando disponível; registrar qualidade, RAM/VRAM/disco, tempo e trabalho manual. Executar o protocolo abaixo e testar ausência de modelo/banco, quota e cancelamento. Se nenhum alvo automático passar, manter experimental e documentar caminho manual aprovado separadamente.
+  - **Pronto quando:** evidências reais por alvo, não um percentual genérico de confiança; publicação estéreo e stems para MA02 disponíveis e verificados. **Commit:** `(test) validate instrument workflows and offline publication`.
+- [ ] **IN18b — Tutorial e limites.**
+  - **Depende de:** IN18a. **Arquivos:** tutorial em `docs/`, este plano, `README.md` e inventário de suporte.
+  - **Como:** documentar troca, reforço, rejeição, recuperação, instalação/remoção e direitos dos bancos escolhidos. Registrar suporte por ambiente/instrumento e critérios não atingidos. Nenhuma capacidade experimental vira padrão apenas por concluir interface.
+  - **Pronto quando:** roteiro comum reproduzível sem consultar código; typecheck/testes, validações reais e preparação desktop registrados. **Commit:** `(docs) document verified instrument replacement workflows`.
+
+## Protocolo comum de validação
 
 | Etapa | Medição | Decisão |
 | --- | --- | --- |
-| Sincronismo | Comprimento, taxa, canais, impulsos de referência e deriva no fim | Reprovar se o grupo final tiver comprimentos diferentes ou deslocamento técnico acima de um quadro após compensação. |
-| Separação | Comparar alvo e fundo com referências conhecidas, medir SI-SDR onde aplicável e ouvir vazamento e artefatos | Avaliar por instrumento. Isolamento bom em baixo não aprova piano. |
-| Transcrição | Parear notas por altura e ataque com janela inicial de 50 ms. Registrar precisão, cobertura, erros de duração e tempo de correção | Comparar com transcrição manual. Manter revisão explícita quando a automação não economizar trabalho. |
-| Substituição | Escuta aleatória com volume equivalente em fones e caixas, com e sem acompanhamento | Avaliar inteligibilidade, melodia, dinâmica, resíduos e naturalidade de 1 a 5. Meta inicial de mediana 4 em cada item por alvo, com pelo menos três ouvintes. |
-| Publicação | Testar espaço insuficiente, fonte perdida, banco ausente e máquina sem processador | A versão anterior e o projeto original devem permanecer íntegros. |
+| Integridade e sincronismo | Hash, quadros, taxa, canais, impulsos e deriva final | Reprovar grupo com comprimentos divergentes ou erro técnico acima de um quadro após compensação. |
+| Separação | Alvo/fundo contra referência, SI-SDR quando aplicável, resíduo e escuta | Avaliar por alvo; soma perfeita não comprova isolamento. Silêncio usa erro absoluto, não razão indefinida. |
+| Transcrição | Pareamento um-a-um por altura/ataque com janela inicial de 50 ms; precisão, cobertura, duração, oitava e tempo manual | Fixar desempate no harness; reportar curvas/pedal separadamente e medir se automação economiza correção. |
+| Substituição | Escuta aleatória com volume equivalente, com/sem fundo, fones/caixas | Metas iniciais propostas: mediana 4/5 em inteligibilidade, melodia, dinâmica, resíduos e naturalidade por alvo, pelo menos três ouvintes. Sem ouvintes suficientes, resultado musical fica pendente. |
+| Robustez | Quota/disco, conexão perdida, hash errado, fonte/banco/modelo ausente, job tardio e reinício | Projeto/correções/publicação anterior íntegros; resultado parcial nunca entra como válido. |
+| Sessão e portabilidade | Studio fechado, processador removido, outro perfil e pacote ST14 | Publicação toca; autoria sem banco identifica dependência sem perder notas ou receita. |
 
-São metas propostas para os ensaios, sem resultados medidos até aqui. Registrar amostras e notas individuais, inclusive casos rejeitados. Não oferecer um percentual genérico de “qualidade” calculado apenas pela confiança do modelo.
+## Registro de execução e limites
+
+Adicionar **Nota:** por ficha com arquivos reais, versões, comandos/resultados, escutas e desvios. Testes puros em `tests/*.test.mjs`; modelos e benchmarks são comandos separados, sem downloads no `npm test`. Dublês não comprovam qualidade musical ou instalação limpa.
+
+Este plano não inclui processamento remoto, conversão neural direta de timbre, suporte universal de SF2/SFZ ou isolamento garantido de qualquer instrumento. Recursos avançados dependem das decisões documentadas nos experimentos, sem bloquear a primeira troca manual.
