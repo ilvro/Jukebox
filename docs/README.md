@@ -1,6 +1,6 @@
 # Jukebox — planos de implementação
 
-Proposta de 11/12/2026. Todas as tarefas estão abertas. Os códigos são estáveis para organizar entregas. As fases são internas a cada plano. A tabela abaixo ordena as entregas entre os três.
+Proposta de 11/12/2026. Todas as tarefas estão abertas. Studio detalhado tecnicamente em 12/12/2026; instrumentos e música adaptativa ainda precisam de detalhamento por ficha antes da execução. Os códigos são estáveis para organizar entregas. As fases são internas a cada plano. A tabela abaixo ordena as entregas entre os três.
 
 | Plano | Resultado para o mestre | Primeira tarefa |
 | --- | --- | --- |
@@ -44,7 +44,15 @@ Produzir material de teste próprio com oito compassos a 120 BPM em 4/4, duraç�
 
 ## Como executar as tarefas
 
-- Cada tarefa tem um responsável. Reaproveitar o mesmo subagente para tarefas relacionadas ao mesmo módulo. Registrar dependências, arquivos alterados, testes e evidências de escuta antes de marcar a caixa.
+- Cada tarefa tem um responsável. Executar uma ficha por vez; delegação e paralelismo só quando solicitados. Registrar dependências, arquivos alterados, testes e evidências de escuta antes de marcar a caixa. No Studio, ST01–14 são marcos: concluir todas as fichas com sufixo antes de marcar o marco como entregue.
 - Seguir [AGENTS.md](../AGENTS.md). Módulos novos com `// @ts-check`, testes puros em `tests/*.test.mjs`. Rodar `npm run typecheck` e `npm test` no Jukebox a cada entrega de código. Atualizar a preparação desktop conforme as regras da plataforma e validar navegador e WebKitGTK.
 - Não editar `vendor/`. Se uma extensão do contrato da Mesa se tornar necessária, especificá-la primeiro em Atlas/mesa-core e testar compatibilidade com clientes antigos.
 - Os nomes de módulos, tecnologias candidatas e metas de qualidade neste diretório são propostas. Registrar os resultados dos experimentos antes de fixar dependências ou prometer suporte a um instrumento.
+
+## Padrão de planejamento
+
+O [AGENTS.md](../AGENTS.md) define o processo. Um plano de produto descreve fluxos e resultados; uma ficha executável também define diagnóstico no código atual, decisões, dependências, arquivos a ler/alterar, passos técnicos, exclusões, testes, aceite e commit. Não usar extensão do documento como medida de qualidade.
+
+Detalhar mais as fronteiras de alto custo de mudança: persistência, tempo, mídia, áudio e compatibilidade. Dividir sistemas inteiros em entregas verificáveis, separando domínio puro, I/O e interface. Manter decisões compartilhadas no cabeçalho e referenciá-las nas fichas. Registrar capacidade ainda não medida como hipótese e dar ao experimento uma decisão de saída.
+
+Ao iniciar uma ficha futura, conferir suas referências contra o código e as entregas anteriores. O detalhamento reduz decisões improvisadas; não elimina revalidação nem autoriza implementar tarefas fora do pedido.
