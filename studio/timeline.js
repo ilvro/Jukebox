@@ -1,0 +1,718 @@
+// @ts-check
+// Timeline do Studio: biblioteca de fontes, régua e pistas em quadros inteiros, propriedades e mixer.
+// Só desenha a janela visível e só lê metadados do documento: nunca decodifica nem analisa áudio
+// (picos/forma de onda são a ficha ST05b; comandos de edição, a ST06a).
+// A vista (zoom, rolagem, seleção) é guardada por projeto fora do documento musical.
+
+import { alvoEditavel } from '../superficie.mjs';
+import {
+    QUADROS_POR_PIXEL_PADRAO,
+    ajustarVistaAoIntervalo,
+    aplicarZoomAncorado,
+    centralizarEmQuadro,
+    chaveVistaProjeto,
+    clipesVisiveis,
+    deslocarVista,
+    fimDosClipes,
+    formatarQuadroComoTempo,
+    janelaVisivel,
+    lerQuadroDigitado,
+    lerVistaPersistida,
+    marcasDaRegua,
+    normalizarVista,
+    pixelParaQuadro,
+    proximoClipeNavegacao,
+    quadroParaPixel,
+    retanguloDoIntervalo,
+    serializarVistaPersistida,
+    definirZoomAncorado,
+} from './geometria.mjs';
+import { fimDoIntervalo } from './tempo.mjs';
+
+const LARGURA_PADRAO_PX = 800;
+const FATOR_ZOOM_PASSO = 1.5;
+const FATOR_ZOOM_RODA = 1.15;
+const ATRASO_PERSISTENCIA_MS = 250;
+
+/** @typedef {import('./projeto.mjs').ProjetoStudioV1} Projeto */
+/** @typedef {Pick<Storage, 'getItem' | 'setItem'>} Armazenamento */
+
+/**
+ * @typedef {Object} OpcoesTimeline
+ * @property {HTMLElement} host Contêiner que receberá a timeline.
+ * @property {Projeto} projeto Documento em quadros (somente leitura aqui).
+ * @property {AbortSignal} signal Desmonta a timeline e seus listeners ao abortar.
+ * @property {Armazenamento | null} [armazenamento] Padrão: `localStorage`, se acessível.
+ */
+
+/** @returns {Armazenamento | null} */
+function armazenamentoPadrao() {
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * @param {string} tag
+ * @param {string} [classe]
+ * @param {string} [texto]
+ * @returns {HTMLElement}
+ */
+function el(tag, classe, texto) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+}
+
+/**
+ * @param {string} texto
+ * @param {string} rotuloAria
+ * @param {string} acao
+ * @returns {HTMLButtonElement}
+ */
+function botao(texto, rotuloAria, acao) {
+    const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', texto));
+    b.type = 'button';
+    b.setAttribute('aria-label', rotuloAria);
+    b.title = rotuloAria;
+    b.dataset.studioTl = acao;
+    return b;
+}
+
+/**
+ * Monta a timeline em `host`. Sem listeners globais: tudo usa `signal` e elementos próprios.
+ * @param {OpcoesTimeline} opcoes
+ */
+export function montarTimeline(opcoes) {
+    const { host, signal } = opcoes;
+    const armazenamento = opcoes.armazenamento === undefined ? armazenamentoPadrao() : opcoes.armazenamento;
+    /** @type {Projeto} */
+    let projeto = opcoes.projeto;
+    let destruida = false;
+
+    /** @type {import('./geometria.mjs').VistaTimeline} */
+    let vista = { inicioFrame: 0, quadrosPorPixel: QUADROS_POR_PIXEL_PADRAO };
+    /** @type {string | null} */
+    let selecionado = null;
+    let propriedadesAbertas = true;
+    let mixerAberto = false;
+    let scrollPistas = 0;
+    let larguraPx = LARGURA_PADRAO_PX;
+    /** @type {Map<string, import('./projeto.mjs').ClipeProjeto[]>} */
+    let clipesPorPista = new Map();
+    /** @type {Map<string, import('./projeto.mjs').FonteProjeto>} */
+    let fontesPorId = new Map();
+    let focarAposRender = false;
+    /** @type {number | null} */
+    let quadroPendente = null;
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    let timerPersistencia = null;
+    /** @type {ResizeObserver | null} */
+    let observador = null;
+    let rafId = 0;
+    let rafUsaTimeout = false;
+
+    host.textContent = '';
+    const raiz = el('section', 'studio__timeline');
+    raiz.setAttribute('aria-label', 'Timeline do projeto');
+    raiz.dataset.studioTimeline = 'raiz';
+
+    // Biblioteca de fontes (à esquerda).
+    const biblioteca = el('aside', 'studio__tl-biblioteca');
+    biblioteca.setAttribute('aria-label', 'Fontes do projeto');
+    const tituloBib = el('h3', 'studio__tl-titulo', 'Fontes');
+    const listaFontes = el('ul', 'studio__tl-fontes');
+    biblioteca.append(tituloBib, listaFontes);
+
+    // Centro: barra, régua e pistas.
+    const centro = el('div', 'studio__tl-centro');
+    const barra = el('div', 'studio__tl-barra');
+    barra.setAttribute('role', 'toolbar');
+    barra.setAttribute('aria-label', 'Navegação da timeline');
+    const btnMenos = botao('−', 'Afastar (mais tempo visível)', 'zoom-menos');
+    const btnMais = botao('+', 'Aproximar (menos tempo visível)', 'zoom-mais');
+    const btnAjustar = botao('Ajustar', 'Ajustar o zoom ao projeto inteiro', 'ajustar');
+    const btnInicio = botao('Início', 'Ir ao início do projeto', 'inicio');
+    const rotuloQuadro = el('label', 'studio__tl-campo', 'Ir ao quadro ');
+    const inputQuadro = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
+    inputQuadro.type = 'text';
+    inputQuadro.inputMode = 'numeric';
+    inputQuadro.dataset.studioTl = 'quadro';
+    inputQuadro.setAttribute('aria-label', 'Ir ao quadro (número inteiro)');
+    rotuloQuadro.appendChild(inputQuadro);
+    const btnIr = botao('Ir', 'Centralizar a vista no quadro digitado', 'ir-quadro');
+    const rotuloZoom = el('label', 'studio__tl-campo', 'Zoom (quadros/px) ');
+    const inputZoom = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
+    inputZoom.type = 'text';
+    inputZoom.inputMode = 'decimal';
+    inputZoom.dataset.studioTl = 'zoom';
+    inputZoom.setAttribute('aria-label', 'Zoom em quadros por pixel');
+    rotuloZoom.appendChild(inputZoom);
+    const btnZoom = botao('Aplicar', 'Aplicar o zoom digitado', 'aplicar-zoom');
+    const leituraJanela = el('span', 'studio__tl-leitura');
+    leituraJanela.setAttribute('role', 'status');
+    leituraJanela.dataset.studioTl = 'janela';
+    barra.append(btnMenos, btnMais, btnAjustar, btnInicio, rotuloQuadro, btnIr, rotuloZoom, btnZoom, leituraJanela);
+
+    const quadro = el('div', 'studio__tl-quadro');
+    const linhaRegua = el('div', 'studio__tl-linha-regua');
+    const cantoRegua = el('div', 'studio__tl-canto', 'Pistas');
+    const regua = el('div', 'studio__tl-regua');
+    regua.setAttribute('aria-hidden', 'true');
+    regua.dataset.studioTl = 'regua';
+    linhaRegua.append(cantoRegua, regua);
+    const pistas = el('div', 'studio__tl-pistas');
+    pistas.tabIndex = 0;
+    pistas.setAttribute('role', 'group');
+    pistas.setAttribute('aria-label', 'Pistas e clipes. Setas navegam entre clipes, mais e menos mudam o zoom, Page Up e Page Down rolam o tempo.');
+    pistas.dataset.studioTl = 'pistas';
+    quadro.append(linhaRegua, pistas);
+    centro.append(barra, quadro);
+
+    // Lateral: propriedades e mixer recolhíveis.
+    const lateral = el('aside', 'studio__tl-lateral');
+    const detProps = /** @type {HTMLDetailsElement} */ (el('details', 'studio__tl-painel'));
+    detProps.dataset.studioTl = 'propriedades';
+    detProps.append(el('summary', 'studio__tl-resumo', 'Propriedades'));
+    const corpoProps = el('div', 'studio__tl-painel-corpo');
+    detProps.appendChild(corpoProps);
+    const detMixer = /** @type {HTMLDetailsElement} */ (el('details', 'studio__tl-painel'));
+    detMixer.dataset.studioTl = 'mixer';
+    detMixer.append(el('summary', 'studio__tl-resumo', 'Mixer'));
+    const corpoMixer = el('div', 'studio__tl-painel-corpo');
+    detMixer.appendChild(corpoMixer);
+    lateral.append(detProps, detMixer);
+
+    raiz.append(biblioteca, centro, lateral);
+    host.appendChild(raiz);
+
+    // ---------- estado derivado ----------
+
+    function recalcularIndices() {
+        fontesPorId = new Map(projeto.sources.map((f) => [f.id, f]));
+        clipesPorPista = new Map();
+        for (const c of projeto.clips) {
+            const lista = clipesPorPista.get(c.trackId);
+            if (lista) lista.push(c);
+            else clipesPorPista.set(c.trackId, [c]);
+        }
+    }
+
+    function medirLargura() {
+        const w = regua.clientWidth;
+        if (w > 0) larguraPx = w;
+    }
+
+    function agendarPersistencia() {
+        if (!armazenamento || destruida) return;
+        if (timerPersistencia !== null) clearTimeout(timerPersistencia);
+        timerPersistencia = setTimeout(persistirAgora, ATRASO_PERSISTENCIA_MS);
+    }
+
+    function persistirAgora() {
+        if (timerPersistencia !== null) {
+            clearTimeout(timerPersistencia);
+            timerPersistencia = null;
+        }
+        if (!armazenamento) return;
+        try {
+            armazenamento.setItem(
+                chaveVistaProjeto(projeto.id),
+                serializarVistaPersistida(vista, {
+                    scrollPistas,
+                    clipeSelecionado: selecionado,
+                    propriedadesAbertas,
+                    mixerAberto,
+                })
+            );
+        } catch {
+            // Quota ou armazenamento bloqueado: a vista simplesmente não persiste.
+        }
+    }
+
+    function restaurarVista() {
+        let restaurado = null;
+        if (armazenamento) {
+            try {
+                restaurado = lerVistaPersistida(armazenamento.getItem(chaveVistaProjeto(projeto.id)), {
+                    clipIds: projeto.clips.map((c) => c.id),
+                    larguraPx,
+                });
+            } catch {
+                restaurado = null;
+            }
+        }
+        if (restaurado) {
+            vista = restaurado.vista;
+            selecionado = restaurado.clipeSelecionado;
+            scrollPistas = restaurado.scrollPistas;
+            propriedadesAbertas = restaurado.propriedadesAbertas;
+            mixerAberto = restaurado.mixerAberto;
+        } else {
+            vista = ajustarVistaAoIntervalo(0, Math.max(1, fimDosClipes(projeto.clips)), larguraPx);
+            selecionado = null;
+            scrollPistas = 0;
+        }
+        detProps.open = propriedadesAbertas;
+        detMixer.open = mixerAberto;
+    }
+
+    // ---------- renderização ----------
+
+    function agendarRender() {
+        if (destruida || rafId) return;
+        if (typeof requestAnimationFrame === 'function') {
+            rafUsaTimeout = false;
+            rafId = requestAnimationFrame(() => {
+                rafId = 0;
+                renderizar();
+            });
+        } else {
+            rafUsaTimeout = true;
+            rafId = /** @type {any} */ (setTimeout(() => {
+                rafId = 0;
+                renderizar();
+            }, 0));
+        }
+    }
+
+    /** @param {string} id */
+    function nomeFonte(id) {
+        return fontesPorId.get(id)?.name ?? 'Fonte desconhecida';
+    }
+
+    /** @param {string} id */
+    function nomePista(id) {
+        return projeto.tracks.find((p) => p.id === id)?.name ?? 'Pista';
+    }
+
+    /** @param {import('./projeto.mjs').ClipeProjeto} c */
+    function rotuloClipe(c) {
+        const taxa = projeto.sampleRate;
+        const fonte = fontesPorId.get(c.sourceId);
+        const indisponivel = fonte && fonte.availability !== 'disponivel' ? ', fonte indisponível' : '';
+        return `Clipe ${nomeFonte(c.sourceId)}, ${nomePista(c.trackId)}, início ${formatarQuadroComoTempo(c.startFrame, taxa)}, ` +
+            `duração ${formatarQuadroComoTempo(c.durationFrames, taxa)}${indisponivel}`;
+    }
+
+    function renderizarRegua() {
+        regua.textContent = '';
+        for (const m of marcasDaRegua(vista, larguraPx, projeto.sampleRate)) {
+            const marca = el('div', 'studio__tl-marca');
+            marca.style.left = `${m.x.toFixed(2)}px`;
+            marca.appendChild(el('span', 'studio__tl-marca-rotulo', m.rotulo));
+            regua.appendChild(marca);
+        }
+    }
+
+    function renderizarClipes() {
+        const janela = janelaVisivel(vista, larguraPx);
+        const ativo = document.activeElement;
+        const idFocado = ativo instanceof HTMLElement && raiz.contains(ativo) ? ativo.dataset.clipeId ?? null : null;
+        /** @type {HTMLElement | null} */
+        let primeiroVisivel = null;
+        const faixas = pistas.querySelectorAll('.studio__tl-faixa');
+        faixas.forEach((faixa) => {
+            const faixaEl = /** @type {HTMLElement} */ (faixa);
+            const idPista = faixaEl.dataset.pistaId ?? '';
+            faixaEl.textContent = '';
+            for (const c of clipesVisiveis(clipesPorPista.get(idPista) ?? [], janela)) {
+                const fim = fimDoIntervalo(c.startFrame, c.durationFrames);
+                if (fim === null) continue;
+                const ret = retanguloDoIntervalo(c.startFrame, fim, vista, larguraPx);
+                if (!ret) continue;
+                const fonte = fontesPorId.get(c.sourceId);
+                const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-clipe'));
+                b.type = 'button';
+                b.dataset.clipeId = c.id;
+                b.dataset.disponibilidade = fonte?.availability ?? 'desconhecida';
+                b.style.left = `${ret.x.toFixed(2)}px`;
+                b.style.width = `${Math.max(2, ret.largura).toFixed(2)}px`;
+                if (ret.cortadoEsquerda) b.dataset.cortadoEsquerda = '1';
+                if (ret.cortadoDireita) b.dataset.cortadoDireita = '1';
+                b.setAttribute('aria-label', rotuloClipe(c));
+                b.setAttribute('aria-pressed', c.id === selecionado ? 'true' : 'false');
+                b.tabIndex = -1;
+                if (c.id === selecionado) b.classList.add('studio__tl-clipe--selecionado');
+                const onda = el('span', 'studio__tl-onda');
+                onda.setAttribute('aria-hidden', 'true');
+                onda.title = 'Forma de onda: disponível na ficha ST05b';
+                b.append(el('span', 'studio__tl-clipe-nome', nomeFonte(c.sourceId)), onda);
+                faixaEl.appendChild(b);
+                if (!primeiroVisivel) primeiroVisivel = b;
+            }
+        });
+        // Roving tabindex: selecionado, senão o primeiro visível.
+        const alvo = pistas.querySelector('.studio__tl-clipe--selecionado') ?? primeiroVisivel;
+        if (alvo) /** @type {HTMLElement} */ (alvo).tabIndex = 0;
+        const querFocar = focarAposRender ? selecionado : idFocado;
+        focarAposRender = false;
+        if (querFocar) {
+            const e = pistas.querySelector(`[data-clipe-id="${CSS.escape(querFocar)}"]`);
+            if (e instanceof HTMLElement) e.focus({ preventScroll: true });
+        }
+    }
+
+    function renderizarFontes() {
+        listaFontes.textContent = '';
+        if (projeto.sources.length === 0) {
+            listaFontes.appendChild(el('li', 'studio__tl-vazio', 'Nenhuma fonte no projeto.'));
+            return;
+        }
+        for (const f of projeto.sources) {
+            const li = el('li', 'studio__tl-fonte');
+            li.dataset.disponibilidade = f.availability;
+            const nome = el('span', 'studio__tl-fonte-nome', f.name);
+            const meta = el('span', 'studio__tl-fonte-meta',
+                `${formatarQuadroComoTempo(f.projectFrames, projeto.sampleRate)} · ${f.channels} can. · ${f.originalSampleRate} Hz` +
+                (f.availability === 'disponivel' ? '' : ' · indisponível'));
+            const usos = (projeto.clips.filter((c) => c.sourceId === f.id)).length;
+            const b = botao(`Localizar (${usos})`, `Localizar o primeiro clipe da fonte ${f.name}`, 'localizar-fonte');
+            b.disabled = usos === 0;
+            b.addEventListener('click', () => {
+                const primeiro = projeto.clips
+                    .filter((c) => c.sourceId === f.id)
+                    .sort((a, c) => a.startFrame - c.startFrame)[0];
+                if (primeiro) selecionar(primeiro.id, { focar: true });
+            }, { signal });
+            li.append(nome, meta, b);
+            listaFontes.appendChild(li);
+        }
+    }
+
+    function renderizarPistas() {
+        pistas.textContent = '';
+        for (const p of projeto.tracks) {
+            const linha = el('div', 'studio__tl-pista');
+            const cab = el('div', 'studio__tl-pista-cab', p.name);
+            cab.title = p.name;
+            const faixa = el('div', 'studio__tl-faixa');
+            faixa.dataset.pistaId = p.id;
+            linha.append(cab, faixa);
+            pistas.appendChild(linha);
+        }
+        if (projeto.tracks.length === 0) {
+            pistas.appendChild(el('p', 'studio__tl-vazio', 'Nenhuma pista no projeto.'));
+        }
+        pistas.scrollTop = scrollPistas;
+    }
+
+    /**
+     * @param {HTMLElement} pai
+     * @param {string} rotulo
+     * @param {string} valor
+     */
+    function linhaNumerica(pai, rotulo, valor) {
+        const l = el('label', 'studio__tl-propriedade', `${rotulo} `);
+        const i = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
+        i.type = 'text';
+        i.readOnly = true;
+        i.value = valor;
+        i.setAttribute('aria-label', rotulo);
+        l.appendChild(i);
+        pai.appendChild(l);
+    }
+
+    function renderizarPropriedades() {
+        corpoProps.textContent = '';
+        const c = selecionado ? projeto.clips.find((x) => x.id === selecionado) : null;
+        if (!c) {
+            corpoProps.appendChild(el('p', 'studio__tl-vazio', 'Nenhum clipe selecionado. Use as setas na área de pistas.'));
+            return;
+        }
+        const taxa = projeto.sampleRate;
+        corpoProps.appendChild(el('p', 'studio__tl-propriedade-titulo', rotuloClipe(c)));
+        const fim = fimDoIntervalo(c.startFrame, c.durationFrames);
+        linhaNumerica(corpoProps, 'Início (quadros)', String(c.startFrame));
+        linhaNumerica(corpoProps, 'Duração (quadros)', String(c.durationFrames));
+        linhaNumerica(corpoProps, 'Fim exclusivo (quadros)', fim === null ? '—' : String(fim));
+        linhaNumerica(corpoProps, 'Deslocamento na fonte (quadros)', String(c.sourceOffsetFrame));
+        linhaNumerica(corpoProps, 'Ganho', String(c.gain));
+        linhaNumerica(corpoProps, 'Fade in (quadros)', String(c.fadeIn));
+        linhaNumerica(corpoProps, 'Fade out (quadros)', String(c.fadeOut));
+        corpoProps.appendChild(el('p', 'studio__tl-dica',
+            `Início em ${formatarQuadroComoTempo(c.startFrame, taxa)}. Edição de valores chega com os comandos (ST06a).`));
+        const ir = botao('Ir ao início do clipe', 'Centralizar a vista no início do clipe selecionado', 'ir-clipe');
+        ir.addEventListener('click', () => {
+            vista = centralizarEmQuadro(vista, c.startFrame, larguraPx);
+            mudouVista();
+        }, { signal });
+        corpoProps.appendChild(ir);
+    }
+
+    function renderizarMixer() {
+        corpoMixer.textContent = '';
+        if (projeto.tracks.length === 0) {
+            corpoMixer.appendChild(el('p', 'studio__tl-vazio', 'Sem pistas.'));
+            return;
+        }
+        const ul = el('ul', 'studio__tl-mixer');
+        for (const p of projeto.tracks) {
+            ul.appendChild(el('li', 'studio__tl-mixer-item',
+                `${p.name}: ganho ${p.gain}, pan ${p.pan}${p.muted ? ', mudo' : ''}`));
+        }
+        corpoMixer.appendChild(ul);
+    }
+
+    function atualizarBarra() {
+        const j = janelaVisivel(vista, larguraPx);
+        leituraJanela.textContent =
+            `Visível: quadros ${j.inicioFrame} a ${j.fimFrame} (${formatarQuadroComoTempo(j.inicioFrame, projeto.sampleRate)}) · ` +
+            `${Number(vista.quadrosPorPixel.toPrecision(4))} quadros/px`;
+        if (document.activeElement !== inputZoom) inputZoom.value = String(Number(vista.quadrosPorPixel.toPrecision(4)));
+    }
+
+    function renderizar() {
+        if (destruida) return;
+        medirLargura();
+        vista = normalizarVista(vista, larguraPx);
+        if (quadroPendente !== null) {
+            vista = centralizarEmQuadro(vista, quadroPendente, larguraPx);
+            quadroPendente = null;
+        }
+        renderizarRegua();
+        renderizarClipes();
+        renderizarPropriedades();
+        atualizarBarra();
+    }
+
+    function mudouVista() {
+        agendarRender();
+        agendarPersistencia();
+    }
+
+    // ---------- operações (as mesmas por teclado, botões e campos numéricos) ----------
+
+    /**
+     * @param {string | null} id
+     * @param {{ focar?: boolean }} [op]
+     */
+    function selecionar(id, op = {}) {
+        selecionado = id && projeto.clips.some((c) => c.id === id) ? id : null;
+        const c = selecionado ? projeto.clips.find((x) => x.id === selecionado) : null;
+        if (c) {
+            const j = janelaVisivel(vista, larguraPx);
+            const fim = fimDoIntervalo(c.startFrame, c.durationFrames) ?? c.startFrame + 1;
+            if (c.startFrame >= j.fimFrame || fim <= j.inicioFrame) quadroPendente = c.startFrame;
+        }
+        if (op.focar) focarAposRender = true;
+        mudouVista();
+    }
+
+    /** @param {number} fator */
+    function zoomNoCentro(fator) {
+        vista = aplicarZoomAncorado(vista, fator, larguraPx / 2, larguraPx);
+        mudouVista();
+    }
+
+    /** @param {import('./geometria.mjs').DirecaoNavegacao} direcao */
+    function navegar(direcao) {
+        const id = proximoClipeNavegacao(projeto, selecionado, direcao);
+        if (id) selecionar(id, { focar: true });
+    }
+
+    btnMenos.addEventListener('click', () => zoomNoCentro(FATOR_ZOOM_PASSO), { signal });
+    btnMais.addEventListener('click', () => zoomNoCentro(1 / FATOR_ZOOM_PASSO), { signal });
+    btnAjustar.addEventListener('click', () => {
+        vista = ajustarVistaAoIntervalo(0, Math.max(1, fimDosClipes(projeto.clips)), larguraPx);
+        mudouVista();
+    }, { signal });
+    btnInicio.addEventListener('click', () => {
+        vista = normalizarVista({ ...vista, inicioFrame: 0 }, larguraPx);
+        mudouVista();
+    }, { signal });
+
+    function irParaQuadroDigitado() {
+        const q = lerQuadroDigitado(inputQuadro.value);
+        inputQuadro.setAttribute('aria-invalid', q === null ? 'true' : 'false');
+        if (q === null) return;
+        vista = centralizarEmQuadro(vista, q, larguraPx);
+        mudouVista();
+    }
+    btnIr.addEventListener('click', irParaQuadroDigitado, { signal });
+    inputQuadro.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            irParaQuadroDigitado();
+        }
+    }, { signal });
+
+    function aplicarZoomDigitado() {
+        const n = Number(inputZoom.value.trim().replace(',', '.'));
+        const ok = Number.isFinite(n) && n > 0;
+        inputZoom.setAttribute('aria-invalid', ok ? 'false' : 'true');
+        if (!ok) return;
+        vista = definirZoomAncorado(vista, n, larguraPx / 2, larguraPx);
+        mudouVista();
+    }
+    btnZoom.addEventListener('click', aplicarZoomDigitado, { signal });
+    inputZoom.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            aplicarZoomDigitado();
+        }
+    }, { signal });
+
+    // Teclado local: ouve só dentro da timeline (nada global); campos editáveis ficam intactos.
+    centro.addEventListener('keydown', (e) => {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (alvoEditavel(/** @type {any} */ (e.target))) return;
+        /** @type {Record<string, () => void>} */
+        const mapa = {
+            ArrowLeft: () => navegar('anterior'),
+            ArrowRight: () => navegar('proximo'),
+            ArrowUp: () => navegar('acima'),
+            ArrowDown: () => navegar('abaixo'),
+            '+': () => zoomNoCentro(1 / FATOR_ZOOM_PASSO),
+            '=': () => zoomNoCentro(1 / FATOR_ZOOM_PASSO),
+            '-': () => zoomNoCentro(FATOR_ZOOM_PASSO),
+            PageUp: () => { vista = deslocarVista(vista, -larguraPx * 0.8, larguraPx); mudouVista(); },
+            PageDown: () => { vista = deslocarVista(vista, larguraPx * 0.8, larguraPx); mudouVista(); },
+            Home: () => { vista = normalizarVista({ ...vista, inicioFrame: 0 }, larguraPx); mudouVista(); },
+            End: () => {
+                vista = centralizarEmQuadro(vista, fimDosClipes(projeto.clips), larguraPx);
+                mudouVista();
+            },
+            '0': () => btnAjustar.click(),
+            Enter: () => {
+                const t = e.target;
+                if (t instanceof HTMLElement && t.dataset.clipeId) selecionar(t.dataset.clipeId, { focar: true });
+            },
+            ' ': () => {
+                const t = e.target;
+                if (t instanceof HTMLElement && t.dataset.clipeId) selecionar(t.dataset.clipeId, { focar: true });
+            },
+        };
+        const acao = mapa[e.key];
+        if (!acao) return;
+        // Enter/Espaço em botões da barra mantêm o comportamento nativo.
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLElement && e.target.dataset.clipeId)) return;
+        e.preventDefault();
+        acao();
+    }, { signal });
+
+    // Clique em clipe seleciona; arrasto na área de pistas rola (navegação, não edição).
+    pistas.addEventListener('click', (e) => {
+        const t = e.target instanceof Element ? e.target.closest('[data-clipe-id]') : null;
+        if (t instanceof HTMLElement && t.dataset.clipeId) selecionar(t.dataset.clipeId, { focar: true });
+    }, { signal });
+
+    pistas.addEventListener('scroll', () => {
+        scrollPistas = pistas.scrollTop;
+        agendarPersistencia();
+    }, { signal });
+
+    pistas.addEventListener('wheel', (e) => {
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const ret = pistas.getBoundingClientRect();
+            const ancora = e.clientX - ret.left - cantoRegua.offsetWidth;
+            vista = aplicarZoomAncorado(vista, e.deltaY > 0 ? FATOR_ZOOM_RODA : 1 / FATOR_ZOOM_RODA, ancora, larguraPx);
+            mudouVista();
+        } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+            e.preventDefault();
+            vista = deslocarVista(vista, e.deltaX || e.deltaY, larguraPx);
+            mudouVista();
+        }
+    }, { signal, passive: false });
+
+    /** @type {{ x: number, inicio: number, id: number } | null} */
+    let arrasto = null;
+    pistas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || (e.target instanceof Element && e.target.closest('[data-clipe-id]'))) return;
+        arrasto = { x: e.clientX, inicio: vista.inicioFrame, id: e.pointerId };
+        try { pistas.setPointerCapture(e.pointerId); } catch { /* ambiente sem captura */ }
+    }, { signal });
+    pistas.addEventListener('pointermove', (e) => {
+        if (!arrasto || arrasto.id !== e.pointerId) return;
+        const base = { inicioFrame: arrasto.inicio, quadrosPorPixel: vista.quadrosPorPixel };
+        vista = deslocarVista(base, arrasto.x - e.clientX, larguraPx);
+        mudouVista();
+    }, { signal });
+    const fimArrasto = () => { arrasto = null; };
+    pistas.addEventListener('pointerup', fimArrasto, { signal });
+    pistas.addEventListener('pointercancel', fimArrasto, { signal });
+
+    detProps.addEventListener('toggle', () => {
+        propriedadesAbertas = detProps.open;
+        agendarPersistencia();
+    }, { signal });
+    detMixer.addEventListener('toggle', () => {
+        mixerAberto = detMixer.open;
+        agendarPersistencia();
+    }, { signal });
+
+    if (typeof ResizeObserver === 'function') {
+        observador = new ResizeObserver(() => {
+            const antes = larguraPx;
+            medirLargura();
+            if (larguraPx !== antes) agendarRender();
+        });
+        observador.observe(regua);
+    }
+
+    // ---------- ciclo de vida ----------
+
+    function destruir() {
+        if (destruida) return;
+        persistirAgora();
+        destruida = true;
+        if (rafId) {
+            if (rafUsaTimeout) clearTimeout(rafId);
+            else if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+        observador?.disconnect();
+        observador = null;
+        host.textContent = '';
+    }
+    signal.addEventListener('abort', destruir, { once: true });
+
+    /**
+     * Troca o documento exibido preservando a vista quando o projeto é o mesmo.
+     * @param {Projeto} novo
+     */
+    function atualizarProjeto(novo) {
+        if (destruida) return;
+        const mesmo = novo.id === projeto.id;
+        projeto = novo;
+        recalcularIndices();
+        if (!mesmo) {
+            medirLargura();
+            restaurarVista();
+        } else if (selecionado && !projeto.clips.some((c) => c.id === selecionado)) {
+            selecionado = null;
+        }
+        renderizarFontes();
+        renderizarPistas();
+        renderizarMixer();
+        agendarRender();
+    }
+
+    recalcularIndices();
+    medirLargura();
+    restaurarVista();
+    renderizarFontes();
+    renderizarPistas();
+    renderizarMixer();
+    renderizar();
+
+    return {
+        atualizarProjeto,
+        destruir,
+        /** Estado atual da vista (cópia), para testes e diagnóstico. */
+        obterEstado() {
+            return {
+                vista: { ...vista },
+                selecionado,
+                larguraPx,
+                janela: janelaVisivel(vista, larguraPx),
+            };
+        },
+        pixelParaQuadro: (/** @type {number} */ px) => pixelParaQuadro(px, vista),
+        quadroParaPixel: (/** @type {number} */ q) => quadroParaPixel(q, vista),
+    };
+}

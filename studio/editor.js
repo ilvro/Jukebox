@@ -26,6 +26,7 @@ import {
     criarControladorSalvamento,
 } from './salvamento.js';
 import { criarRegistroMidias } from './midias.js';
+import { montarTimeline } from './timeline.js';
 import {
     abrirProjetoComDiagnostico,
     gerarBackupProjeto,
@@ -68,6 +69,8 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {string | null} mensagemReligacao
  * @property {string | null} nomeArquivoAtual
  * @property {() => void} atualizarPainelDocumento
+ * @property {ReturnType<typeof montarTimeline> | null} timeline
+ * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
  */
 
@@ -175,6 +178,8 @@ function atualizarBotaoEntrada(aberto) {
  *   bannerEscuta: HTMLElement,
  *   estadoInicial: HTMLElement,
  *   painelDocumento: HTMLElement,
+ *   slotTimeline: HTMLElement,
+ *   corpo: HTMLElement,
  *   inputArquivo: HTMLInputElement,
  * }}
  */
@@ -275,7 +280,11 @@ function renderizarEstruturaBase(host, signal) {
     dica.textContent = 'Use o botão “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.';
 
     estadoInicial.append(h2, p1, dica);
-    corpo.append(bannerSalvamento, bannerEscuta, painelDocumento, estadoInicial);
+    const slotTimeline = document.createElement('div');
+    slotTimeline.className = 'studio__slot-timeline';
+    slotTimeline.dataset.studioSlot = 'timeline';
+    slotTimeline.hidden = true;
+    corpo.append(bannerSalvamento, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
 
     host.append(cabecalho, corpo);
 
@@ -287,8 +296,49 @@ function renderizarEstruturaBase(host, signal) {
         bannerEscuta,
         estadoInicial,
         painelDocumento,
+        slotTimeline,
+        corpo,
         inputArquivo,
     };
+}
+
+/** Desmonta a timeline atual (persistindo a vista) sem tocar no documento. */
+function desmontarTimeline() {
+    if (!montagemAtual) return;
+    montagemAtual.timelineAbort?.abort();
+    montagemAtual.timelineAbort = null;
+    montagemAtual.timeline = null;
+}
+
+/**
+ * Mostra a timeline para o documento suportado atual e a esconde nos demais casos.
+ * Reaproveita a instância ao trocar de revisão do mesmo projeto, preservando zoom e seleção.
+ * @param {HTMLElement} slot
+ * @param {HTMLElement} corpo
+ * @param {AbortSignal} signal
+ */
+function atualizarTimeline(slot, corpo, signal) {
+    if (!montagemAtual || signal.aborted) return;
+    const leitura = montagemAtual.documentoAtual;
+    const projeto = leitura && leitura.classificacao === CLASSIFICACAO_DOCUMENTO.SUPORTADA
+        ? (montagemAtual.salvamento.obterProjetoAtual() ?? leitura.documento)
+        : null;
+    if (!projeto) {
+        desmontarTimeline();
+        slot.hidden = true;
+        corpo.classList.remove('studio__corpo--timeline');
+        return;
+    }
+    slot.hidden = false;
+    corpo.classList.add('studio__corpo--timeline');
+    if (montagemAtual.timeline) {
+        montagemAtual.timeline.atualizarProjeto(projeto);
+        return;
+    }
+    const controle = new AbortController();
+    signal.addEventListener('abort', () => controle.abort(), { once: true });
+    montagemAtual.timelineAbort = controle;
+    montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal });
 }
 
 /**
@@ -1176,6 +1226,8 @@ export function abrirStudio(opcoes = {}) {
         bannerEscuta,
         estadoInicial,
         painelDocumento,
+        slotTimeline,
+        corpo,
         inputArquivo,
     } = renderizarEstruturaBase(host, signal);
 
@@ -1254,6 +1306,8 @@ export function abrirStudio(opcoes = {}) {
         revisoesAnteriores: [],
         mensagemReligacao: null,
         nomeArquivoAtual: null,
+        timeline: null,
+        timelineAbort: null,
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
             renderizarPainelDocumento(
@@ -1264,6 +1318,7 @@ export function abrirStudio(opcoes = {}) {
                 salvamento,
                 signal
             );
+            atualizarTimeline(slotTimeline, corpo, signal);
         },
         onFechar: typeof opcoes.onFechar === 'function' ? opcoes.onFechar : null,
     };
@@ -1276,6 +1331,9 @@ export function abrirStudio(opcoes = {}) {
         signal
     );
 
+    registrarDescartavelStudio(() => {
+        desmontarTimeline();
+    });
     registrarDescartavelStudio(() => {
         salvamento.fechar();
     });
