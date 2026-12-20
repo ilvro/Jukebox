@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Instrumentos](instrumentos.md) · [Música adaptativa](musica-adaptativa.md)
 
-Plano técnico revisto em 12/12/2026, conferido contra o código desta revisão. **Fase 1 (ST01–04) implementada em código e testes automatizados** (ver notas por ficha para validações manuais/navegador pendentes em ST01a, ST01b e ST04a). ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
+Plano técnico revisto em 12/12/2026, conferido contra o código desta revisão. **Fases 1–3 (ST01–08 e ST11–13) implementadas em código e testes automatizados** (350 testes). As caixas abertas aguardam validação no navegador/WebKitGTK descrita na nota de cada ficha (áudio real, render offline, IndexedDB real e escrita de presets). ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
 
 **Objetivo** — abrir um espaço dedicado no Jukebox, montar uma trilha com várias pistas e publicar áudio independente do projeto. Voltar à biblioteca preserva a cena configurada. Salvar o projeto não publica áudio.
 
