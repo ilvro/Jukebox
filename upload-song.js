@@ -2,7 +2,19 @@ import { rotuloDoGenero } from './rotulos.mjs';
 import { decidirAtalhoBiblioteca } from './superficie.mjs';
 import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong, hasActiveLoopRegion, exportSongLoopRegion } from "./player.js";
 import { buildSampleAssetUrls } from "./playback-guards.mjs";
-import { conferirCabecalhoDoItem, nomesEstaticosDoItem, resolverArquivosDoItem } from './studio/preset-formato.mjs';
+import {
+    LIMITE_BYTES_VERIFICAR_HASH,
+    conferirCabecalhoDoItem,
+    conferirHashDoItem,
+    detectarFormatoDoBlob,
+    executarPlanoDePreset,
+    negociarMusicaRecebida,
+    nomesEstaticosDoItem,
+    nomesParaVerificar,
+    planejarEscritaPreset,
+    removerReferenciados,
+    resolverArquivosDoItem
+} from './studio/preset-formato.mjs';
 import {
     DEFAULT_PRESETS,
     buildPresetPublicAudioUrl,
@@ -896,6 +908,83 @@ function triggerBlobDownload(blob, filename) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/** Mídia apagada nesta sessão (por título decodificado do arquivo): nomes reais dos arquivos, p.ex. `.wav`. */
+const deletedMedia = new Map();
+
+/** Dados do cartão que o planejador de escrita (studio/preset-formato.mjs) precisa; ainda sem o formato novo do áudio. */
+function coletarItemEscrita(songItem) {
+    const titleInput = songItem.querySelector('.title-input');
+    const songId = songItem.dataset.songId;
+    const state = getSongState(songId);
+    const hotkey = state?.hotkey.key || null;
+    const audioFormat = songItem.dataset.audioFormat;
+    const publicacao = state?.publicacao;
+    return {
+        chave: songId,
+        tituloAtual: encodeURIComponent(titleInput.value.trim()),
+        tituloPersistido: songItem.dataset.presetTitle || null,
+        fileTitlePersistido: songItem.dataset.fileTitle || songItem.dataset.presetTitle || null,
+        audioPersistido: audioFormat && songItem.dataset.audioFileName
+            ? { arquivo: songItem.dataset.audioFileName, formato: audioFormat }
+            : null,
+        imagemPersistida: songItem.dataset.imageFileName || null,
+        audioEditado: songItem.dataset.audioEdited === 'true',
+        formatoNovo: null,
+        publicacao: publicacao?.publicacaoId
+            ? { publicacaoId: publicacao.publicacaoId, versao: publicacao.versao, hash: publicacao.hash ?? null }
+            : null,
+        campos: {
+            genres: songItem.getAttribute('data-genres').split(',').filter(g => g.trim()),
+            tags: songItem.getAttribute('data-tags').split(',').filter(t => t.trim()),
+            folder: songItem.dataset.folder || null,
+            markers: getMarkers(songId),
+            hotkey,
+            hotkeyEffects: hotkey ? [...(state?.hotkey.effects || [])] : []
+        }
+    };
+}
+
+/**
+ * Prepara todos os itens: música nova ou com áudio editado tem os bytes lidos AGORA para descobrir o formato real
+ * (WAV ou MP3) antes de nomear o arquivo; os demais não leem nada.
+ * @returns {Promise<{ itens: object[], blobs: Map<string, Blob>, porChave: Map<string, HTMLElement> }>}
+ */
+async function prepararItensDeEscrita(songItems) {
+    const itens = [];
+    const blobs = new Map();
+    const porChave = new Map();
+    for (const songItem of songItems) {
+        const item = coletarItemEscrita(songItem);
+        porChave.set(item.chave, songItem);
+        if (!item.tituloPersistido || item.audioEditado) {
+            const blob = await runPresetSaveStep(item.tituloAtual, 'preparar o arquivo de áudio', () => getSongAudioBlob(songItem));
+            blobs.set(item.chave, blob);
+            item.formatoNovo = await detectarFormatoDoBlob(blob);
+        }
+        itens.push(item);
+    }
+    return { itens, blobs, porChave };
+}
+
+/** Depois de salvar: o cartão passa a apontar para os arquivos realmente gravados. */
+function registrarIdentidadeSalva(songItem, itemPlano) {
+    const titleInput = songItem.querySelector('.title-input');
+    songItem.dataset.presetTitle = itemPlano.tituloAtual;
+    songItem.dataset.fileTitle = itemPlano.fileTitleFinal;
+    const explicito = Boolean(itemPlano.entrada.midia);
+    if (explicito) {
+        songItem.dataset.audioFormat = itemPlano.audio.formato;
+        songItem.dataset.audioFileName = itemPlano.audio.nome;
+        songItem.dataset.imageFileName = itemPlano.imagem.nome;
+    } else {
+        delete songItem.dataset.audioFormat;
+        delete songItem.dataset.audioFileName;
+        delete songItem.dataset.imageFileName;
+    }
+    titleInput.defaultValue = titleInput.value.trim();
+    delete songItem.dataset.audioEdited;
+}
+
 async function savePresetBrowserFallback(songItems) {
     // Limitação do fallback no navegador: o download em .zip não tem acesso ao sistema de arquivos
     // nem à pasta de origem, empacotando apenas as músicas atualmente carregadas na interface.
@@ -912,104 +1001,50 @@ async function savePresetBrowserFallback(songItems) {
 
     const indicator = createPresetLoadIndicator(songItems.length, 'Salvando preset…');
     try {
-        const updatedData = [];
+        const { itens, blobs, porChave } = await prepararItensDeEscrita(songItems);
+        const plano = planejarEscritaPreset({ modo: 'zip', itens, existe: nome => loadedPresetFileNames.has(nome) });
+        if (!plano.ok) throw new Error(plano.mensagem);
+
         const filesToExport = [];
-        const savedIdentities = [];
-        let processed = 0;
-
-        for (const songItem of songItems) {
-            const titleInput = songItem.querySelector('.title-input');
-            const currentTitle = encodeURIComponent(titleInput.value.trim());
-            const persistedPresetTitle = songItem.dataset.presetTitle || null;
-            const persistedFileTitle = songItem.dataset.fileTitle || persistedPresetTitle;
-            const genres = songItem.getAttribute('data-genres').split(',').filter(g => g.trim());
-            const tags = songItem.getAttribute('data-tags').split(',').filter(t => t.trim());
-            const folder = songItem.dataset.folder || null;
-
-            const songId = songItem.dataset.songId;
-            const markers = getMarkers(songId);
-            const hotkey = getSongState(songId)?.hotkey.key || null;
-            const hotkeyEffects = hotkey ? [...(getSongState(songId)?.hotkey.effects || [])] : [];
-
-            updatedData.push({
-                currentTitle,
-                genres,
-                tags,
-                folder,
-                markers,
-                hotkey,
-                hotkeyEffects
-            });
-
-            const shouldOverwriteAudio = songItem.dataset.audioEdited === 'true';
-            const isNewSong = !persistedPresetTitle;
-            const userChangedTitle = Boolean(persistedPresetTitle && persistedPresetTitle !== currentTitle);
-
-            const hasAudioInFolder = !isNewSong && !userChangedTitle && (
-                loadedPresetFileNames.has(`${currentTitle}.mp3`) ||
-                (persistedFileTitle && loadedPresetFileNames.has(`${persistedFileTitle}.mp3`))
-            );
-            const hasImageInFolder = !isNewSong && !userChangedTitle && (
-                loadedPresetFileNames.has(`${currentTitle}.jpg`) ||
-                (persistedFileTitle && loadedPresetFileNames.has(`${persistedFileTitle}.jpg`))
-            );
-
-            let resultingFileTitle = (!userChangedTitle && persistedFileTitle) ? persistedFileTitle : currentTitle;
-
-            if (isNewSong || shouldOverwriteAudio || userChangedTitle || !hasAudioInFolder) {
-                const audioBlob = await runPresetSaveStep(currentTitle, 'preparar o arquivo de áudio', () =>
-                    getSongAudioBlob(songItem)
-                );
-                filesToExport.push({ name: `${currentTitle}.mp3`, blob: audioBlob });
-                resultingFileTitle = currentTitle;
-            }
-
-            if (isNewSong || userChangedTitle || !hasImageInFolder) {
-                const imageBlob = await runPresetSaveStep(currentTitle, 'preparar o arquivo de imagem', () =>
-                    getSongImageBlob(songItem)
-                );
-                filesToExport.push({ name: `${currentTitle}.jpg`, blob: imageBlob });
-                resultingFileTitle = currentTitle;
-            }
-
-            savedIdentities.push({ songItem, titleInput, currentTitle, resultingFileTitle });
-            processed++;
-            const label = indicator.querySelector('.preset-load-label');
-            const progressFill = indicator.querySelector('.preset-load-progress-fill');
-            if (label) label.textContent = `Salvando preset… ${processed} / ${songItems.length}`;
-            if (progressFill) progressFill.style.width = `${songItems.length > 0 ? (processed / songItems.length) * 100 : 100}%`;
-        }
-
         const bgSave = await getPresetBackgroundForSave();
-        if (bgSave.action === 'write' && bgSave.blob) {
-            if (bgSave.dirty || !loadedPresetFileNames.has(bgSave.fileName)) {
-                filesToExport.push({ name: bgSave.fileName, blob: bgSave.blob });
+        const resultado = await executarPlanoDePreset({
+            plano,
+            io: {
+                gravarAudio: async item => {
+                    filesToExport.push({ name: item.audio.nome, blob: blobs.get(item.chave) ?? await getSongAudioBlob(porChave.get(item.chave)) });
+                },
+                gravarImagem: async item => {
+                    filesToExport.push({ name: item.imagem.nome, blob: await getSongImageBlob(porChave.get(item.chave)) });
+                },
+                gravarManifesto: async entradas => {
+                    if (bgSave.action === 'write' && bgSave.blob) {
+                        if (bgSave.dirty || !loadedPresetFileNames.has(bgSave.fileName)) {
+                            filesToExport.push({ name: bgSave.fileName, blob: bgSave.blob });
+                        }
+                    }
+                    const metadataBlob = new Blob([JSON.stringify(entradas, null, 2)], { type: 'application/json' });
+                    if (filesToExport.length === 0) {
+                        triggerBlobDownload(metadataBlob, 'preset_metadata.json');
+                    } else {
+                        const label = indicator.querySelector('.preset-load-label');
+                        if (label) label.textContent = 'Empacotando os arquivos do preset (.zip)…';
+                        const zipBlob = await createStoredZipBlob([
+                            { name: 'preset_metadata.json', blob: metadataBlob },
+                            ...filesToExport
+                        ]);
+                        triggerBlobDownload(zipBlob, `${loadedPresetFolderName || 'preset'}.zip`);
+                    }
+                }
             }
-        }
-
-        const metadataBlob = new Blob([JSON.stringify(updatedData, null, 2)], { type: 'application/json' });
-
-        if (filesToExport.length === 0) {
-            triggerBlobDownload(metadataBlob, 'preset_metadata.json');
-        } else {
-            const label = indicator.querySelector('.preset-load-label');
-            if (label) label.textContent = 'Empacotando os arquivos do preset (.zip)…';
-            const zipBlob = await createStoredZipBlob([
-                { name: 'preset_metadata.json', blob: metadataBlob },
-                ...filesToExport
-            ]);
-            const zipName = `${loadedPresetFolderName || 'preset'}.zip`;
-            triggerBlobDownload(zipBlob, zipName);
-        }
+        });
+        if (!resultado.ok) throw new Error(resultado.mensagem);
 
         deletedSongs.length = 0;
-        savedIdentities.forEach(({ songItem, titleInput, currentTitle, resultingFileTitle }) => {
-            songItem.dataset.presetTitle = currentTitle;
-            songItem.dataset.fileTitle = resultingFileTitle;
-            titleInput.defaultValue = titleInput.value.trim();
-            delete songItem.dataset.audioEdited;
-            loadedPresetFileNames.add(`${resultingFileTitle}.mp3`);
-            loadedPresetFileNames.add(`${resultingFileTitle}.jpg`);
+        deletedMedia.clear();
+        plano.itens.forEach(itemPlano => {
+            registrarIdentidadeSalva(porChave.get(itemPlano.chave), itemPlano);
+            loadedPresetFileNames.add(itemPlano.audio.nome);
+            loadedPresetFileNames.add(itemPlano.imagem.nome);
         });
         loadedPresetFileNames.add('preset_metadata.json');
         if (bgSave.action === 'write' && bgSave.blob) {
@@ -1075,28 +1110,16 @@ async function savePreset() {
             }
         }
 
-        // remove queued deleted songs from metadata and files
+        // songs deleted in this session leave the metadata now; their FILES are removed only after the new
+        // metadata is committed (and never if another song still points to the same file)
+        const apagados = deletedSongs.map(title => ({
+            fileTitle: encodeURIComponent(title),
+            audio: deletedMedia.get(title)?.audio ?? null,
+            imagem: deletedMedia.get(title)?.imagem ?? null
+        }));
         presetData = presetData.filter(
             song => !deletedSongs.includes(decodeURIComponent(song.currentTitle))
         );
-
-        for (let title of deletedSongs) {
-            title = encodeURIComponent(title);
-            try {
-                await directoryHandle.removeEntry(`${title}.mp3`);
-                console.log(`deleted audio file: ${title}.mp3`);
-            } catch (err) {
-                console.warn(`could not delete audio file for ${title}:`, err);
-            }
-
-            try {
-                await directoryHandle.removeEntry(`${title}.jpg`);
-                console.log(`deleted image file: ${title}.jpg`);
-            } catch (err) {
-                console.warn(`could not delete image file for ${title}:`, err);
-            }
-        }
-        deletedSongs.length = 0;
 
         const desiredTitles = new Set();
         for (const songItem of songItems) {
@@ -1109,96 +1132,31 @@ async function savePreset() {
             desiredTitles.add(encodedTitle);
         }
 
-        let updatedData = [];
-        const obsoleteFileTitles = new Set();
-        const savedIdentities = [];
-        for (const songItem of songItems) {
-            const titleInput = songItem.querySelector('.title-input');
-            const currentTitle = encodeURIComponent(titleInput.value.trim());
-            const persistedPresetTitle = songItem.dataset.presetTitle || null;
-            const persistedFileTitle = songItem.dataset.fileTitle || persistedPresetTitle;
-            const genres = songItem.getAttribute('data-genres').split(',').filter(g => g.trim());
-            const tags = songItem.getAttribute('data-tags').split(',').filter(t => t.trim());
-            const folder = songItem.dataset.folder || null;
-            
-            const songId = songItem.dataset.songId;
-            const markers = getMarkers(songId);
-            const hotkey = getSongState(songId)?.hotkey.key || null;
-            const hotkeyEffects = hotkey ? [...(getSongState(songId)?.hotkey.effects || [])] : [];
+        // 1) preparar e PLANEJAR tudo antes de escrever qualquer arquivo
+        const { itens, blobs, porChave } = await prepararItensDeEscrita(songItems);
+        const existentes = new Set();
+        for (const nome of nomesParaVerificar(itens)) {
+            if (await runPresetSaveStep(nome, 'verificar o arquivo', () => presetFileExists(directoryHandle, nome))) existentes.add(nome);
+        }
+        const plano = planejarEscritaPreset({ modo: 'pasta', itens, existe: nome => existentes.has(nome), apagados });
+        if (!plano.ok) throw new Error(plano.mensagem);
 
-            // Metadata identity is kept separately from the editable input.
-            // defaultValue is not a safe file identity: several new songs can
-            // legitimately start with the same suggested title.
+        // 2) o manifesto novo (só vale depois de todos os arquivos gravados)
+        const updatedData = [];
+        plano.itens.forEach((itemPlano, indice) => {
+            const persistedPresetTitle = itens[indice].tituloPersistido;
             const existingIndex = persistedPresetTitle
                 ? presetData.findIndex(item => item.currentTitle === persistedPresetTitle)
                 : -1;
             if (existingIndex !== -1) {
-                console.log(`updating existing song: ${decodeURIComponent(persistedPresetTitle)} to ${decodeURIComponent(currentTitle)}`);
-                const updatedSong = {
-                    currentTitle,
-                    genres,
-                    tags,
-                    folder,
-                    markers,
-                    hotkey,
-                    hotkeyEffects
-                };
-
-                presetData[existingIndex] = updatedSong;
-                updatedData.push(updatedSong);
+                console.log(`updating existing song: ${decodeURIComponent(persistedPresetTitle)} to ${decodeURIComponent(itemPlano.tituloAtual)}`);
+                presetData[existingIndex] = itemPlano.entrada;
             } else {
-                console.log(`adding new song: ${decodeURIComponent(currentTitle)}`);
-                const newSong = { currentTitle, genres, tags, folder, markers, hotkey, hotkeyEffects };
-                presetData.push(newSong);
-                updatedData.push(newSong);
+                console.log(`adding new song: ${decodeURIComponent(itemPlano.tituloAtual)}`);
+                presetData.push(itemPlano.entrada);
             }
-
-            const shouldOverwriteAudio = songItem.dataset.audioEdited === 'true';
-            const isNewSong = !persistedPresetTitle;
-            const titleChanged = Boolean(persistedFileTitle && persistedFileTitle !== currentTitle);
-            const audioExists = await runPresetSaveStep(currentTitle, 'verificar o arquivo de áudio', () =>
-                presetFileExists(directoryHandle, `${currentTitle}.mp3`)
-            );
-            if (isNewSong || shouldOverwriteAudio || titleChanged || !audioExists) {
-                await runPresetSaveStep(currentTitle, 'salvar o arquivo de áudio', async () => {
-                    const audioFileHandle = await directoryHandle.getFileHandle(`${currentTitle}.mp3`, { create: true });
-                    try {
-                        await writeSongAudioToFile(songItem, audioFileHandle);
-                    } catch (sourceError) {
-                        if (!persistedFileTitle) throw sourceError;
-                        await copyPresetFile(
-                            directoryHandle,
-                            `${persistedFileTitle}.mp3`,
-                            `${currentTitle}.mp3`
-                        );
-                    }
-                });
-            }
-
-            const imageExists = await runPresetSaveStep(currentTitle, 'verificar o arquivo de imagem', () =>
-                presetFileExists(directoryHandle, `${currentTitle}.jpg`)
-            );
-            if (isNewSong || titleChanged || !imageExists) {
-                await runPresetSaveStep(currentTitle, 'salvar o arquivo de imagem', async () => {
-                    const imageFileHandle = await directoryHandle.getFileHandle(`${currentTitle}.jpg`, { create: true });
-                    try {
-                        await writeSongImageToFile(songItem, imageFileHandle);
-                    } catch (sourceError) {
-                        if (!persistedFileTitle) throw sourceError;
-                        await copyPresetFile(
-                            directoryHandle,
-                            `${persistedFileTitle}.jpg`,
-                            `${currentTitle}.jpg`
-                        );
-                    }
-                });
-            }
-
-            if (titleChanged) obsoleteFileTitles.add(persistedFileTitle);
-            savedIdentities.push({ songItem, titleInput, currentTitle });
-
-            console.log(`saved ${currentTitle}`);
-        }
+            updatedData.push(itemPlano.entrada);
+        });
 
         const dadosMesclados = deveMesclarComDisco(directoryHandle.name, loadedPresetFolderName)
             ? mesclarMetadados({
@@ -1217,21 +1175,63 @@ async function savePreset() {
                 continue;
             }
             // Item que entrou por fora (ex.: conector MCP): confere se os arquivos existem na pasta
-            const audioExiste = await presetFileExists(directoryHandle, `${item.currentTitle}.mp3`);
-            const imagemExiste = await presetFileExists(directoryHandle, `${item.currentTitle}.jpg`);
+            const nomes = nomesEstaticosDoItem(item);
+            const audioExiste = nomes.ok && await presetFileExists(directoryHandle, nomes.audio);
+            const imagemExiste = nomes.ok && await presetFileExists(directoryHandle, nomes.imagem);
             if (audioExiste && imagemExiste) {
                 dadosFinais.push(item);
             } else {
                 console.warn(`Jukebox: descartando item externo incompleto "${item.currentTitle}" (áudio: ${audioExiste}, imagem: ${imagemExiste})`);
             }
         }
+        const planoFinal = { ...plano, removerDepois: removerReferenciados(plano.removerDepois, dadosFinais) };
 
-        await runPresetSaveStep('preset_metadata.json', 'salvar os metadados do preset', async () => {
-            const presetMetadataHandle = await directoryHandle.getFileHandle('preset_metadata.json', { create: true });
-            const presetMetadataWritable = await presetMetadataHandle.createWritable();
-            await presetMetadataWritable.write(JSON.stringify(dadosFinais, null, 2));
-            await presetMetadataWritable.close();
+        // 3) arquivos -> manifesto -> remoção dos arquivos antigos (só se tudo antes deu certo)
+        const resultado = await executarPlanoDePreset({
+            plano: planoFinal,
+            entradasManifesto: dadosFinais,
+            io: {
+                gravarAudio: async item => {
+                    const songItem = porChave.get(item.chave);
+                    const audioFileHandle = await directoryHandle.getFileHandle(item.audio.nome, { create: true });
+                    try {
+                        if (blobs.has(item.chave)) await writeBlobToFile(blobs.get(item.chave), audioFileHandle);
+                        else await writeSongAudioToFile(songItem, audioFileHandle);
+                    } catch (sourceError) {
+                        if (!item.audio.copiarDe) throw sourceError;
+                        await copyPresetFile(directoryHandle, item.audio.copiarDe, item.audio.nome);
+                    }
+                },
+                gravarImagem: async item => {
+                    const songItem = porChave.get(item.chave);
+                    const imageFileHandle = await directoryHandle.getFileHandle(item.imagem.nome, { create: true });
+                    try {
+                        await writeSongImageToFile(songItem, imageFileHandle);
+                    } catch (sourceError) {
+                        if (!item.imagem.copiarDe) throw sourceError;
+                        await copyPresetFile(directoryHandle, item.imagem.copiarDe, item.imagem.nome);
+                    }
+                },
+                gravarManifesto: async entradas => {
+                    const presetMetadataHandle = await directoryHandle.getFileHandle('preset_metadata.json', { create: true });
+                    const presetMetadataWritable = await presetMetadataHandle.createWritable();
+                    await presetMetadataWritable.write(JSON.stringify(entradas, null, 2));
+                    await presetMetadataWritable.close();
+                },
+                remover: async nome => {
+                    try {
+                        await directoryHandle.removeEntry(nome);
+                    } catch (error) {
+                        if (error.name === 'NotFoundError') return;
+                        console.warn(`could not remove old file ${nome}:`, error);
+                        throw error;
+                    }
+                }
+            }
         });
+        if (!resultado.ok) throw new Error(resultado.mensagem);
+        deletedSongs.length = 0;
+        deletedMedia.clear();
 
         const bgSave = await getPresetBackgroundForSave();
         if (bgSave.action === 'write' && bgSave.blob) {
@@ -1272,28 +1272,7 @@ async function savePreset() {
 
         // Only advance the in-memory persisted identity after both media and
         // metadata have been committed successfully.
-        savedIdentities.forEach(({ songItem, titleInput, currentTitle }) => {
-            songItem.dataset.presetTitle = currentTitle;
-            songItem.dataset.fileTitle = currentTitle;
-            titleInput.defaultValue = titleInput.value.trim();
-            delete songItem.dataset.audioEdited;
-        });
-
-        // Delete superseded filenames only after every replacement is safely
-        // written and metadata is committed. This also makes title swaps safe
-        // (A→B and B→A).
-        for (const obsoleteTitle of obsoleteFileTitles) {
-            if (desiredTitles.has(obsoleteTitle)) continue;
-            for (const extension of ['mp3', 'jpg']) {
-                try {
-                    await directoryHandle.removeEntry(`${obsoleteTitle}.${extension}`);
-                } catch (error) {
-                    if (error.name !== 'NotFoundError') {
-                        console.warn(`could not remove old ${extension} file for ${decodeURIComponent(obsoleteTitle)}:`, error);
-                    }
-                }
-            }
-        }
+        plano.itens.forEach(itemPlano => registrarIdentidadeSalva(porChave.get(itemPlano.chave), itemPlano));
 
         console.log('saved preset');
     } catch (error) {
@@ -1375,6 +1354,13 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
             const conferido = conferirCabecalhoDoItem({ item: songMetadata, nomeArquivo: resolucao.nomeAudio, formato: resolucao.formato, bytes: cabecalho });
             if (!conferido.ok) throw new Error(conferido.mensagem);
             if (audioFile.type !== resolucao.mime) audioFile = new File([audioFile], audioFile.name, { type: resolucao.mime });
+            // hash declarado: só conferido em item de publicação do Studio e dentro do limite de tamanho (ler o arquivo inteiro custa)
+            if (resolucao.hash && resolucao.publicacaoId && audioFile.size <= LIMITE_BYTES_VERIFICAR_HASH) {
+                const { calcularSha256Bytes } = await import('./studio/midias.js');
+                const hashCalculado = await calcularSha256Bytes(new Uint8Array(await audioFile.arrayBuffer()));
+                const hashOk = conferirHashDoItem({ item: songMetadata, nomeArquivo: resolucao.nomeAudio, hashDeclarado: resolucao.hash, hashCalculado });
+                if (!hashOk.ok) throw new Error(hashOk.mensagem);
+            }
         }
         return { audioFile, thumbnailFile };
     };
@@ -1406,7 +1392,7 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
             ...files,
             fileTitle,
             // só presets com `midia` carregam o formato; nos antigos continua tudo como era (mp3)
-            ...(resolucao.explicita ? { audioFormato: resolucao.formato, audioNome: resolucao.nomeAudio } : {}),
+            ...(resolucao.explicita ? { audioFormato: resolucao.formato, audioNome: resolucao.nomeAudio, imagemNome: resolucao.nomeImagem, publicacao: resolucao.publicacaoId ? { publicacaoId: resolucao.publicacaoId, versao: resolucao.publicacaoVersao, hash: resolucao.hash } : null } : {}),
             genres,
             tags,
             decodedTitle
@@ -1432,6 +1418,8 @@ function createPresetSongItem(song) {
     if (song.audioFormato) {
         songItem.dataset.audioFormat = song.audioFormato;
         songItem.dataset.audioFileName = song.audioNome;
+        if (song.imagemNome) songItem.dataset.imageFileName = song.imagemNome;
+        if (song.publicacao) songItem.dataset.publicacaoId = song.publicacao.publicacaoId;
     }
     songItem.dataset.searchTitle = song.decodedTitle.toLowerCase();
     if (song.folder) songItem.dataset.folder = song.folder;
@@ -1477,19 +1465,22 @@ export function receberMusicaNoPlayer(dados) {
         };
     }
 
-    const r = criarCartaoDaMusicaRecebida(item, audio, capa);
+    const r = criarCartaoDaMusicaRecebida(item, audio, capa, dados);
     if (r.recebido) document.dispatchEvent(new Event('songsUpdated'));
     return r;
 }
 
 /** Decodifica o base64 e cria o cartão da música como já salvo no preset aberto; não avisa `songsUpdated`. */
-function criarCartaoDaMusicaRecebida(item, audio, capa) {
-    let audioFile, thumbnailFile;
+function criarCartaoDaMusicaRecebida(item, audio, capa, dados = {}) {
+    let audioFile, thumbnailFile, negociado;
     try {
         const binAudio = atob(audio);
         const bytesAudio = new Uint8Array(binAudio.length);
         for (let i = 0; i < binAudio.length; i++) bytesAudio[i] = binAudio.charCodeAt(i);
-        audioFile = new File([bytesAudio], `${item.currentTitle}.mp3`, { type: 'audio/mpeg' });
+        // sem declaração do chamador a recepção continua MP3; formato/MIME/arquivo declarados são conferidos com os bytes
+        negociado = negociarMusicaRecebida({ dados: { ...dados, item }, bytes: bytesAudio });
+        if (!negociado.ok) return { recebido: false, motivo: negociado.motivo };
+        audioFile = new File([bytesAudio], negociado.nomeAudio, { type: negociado.mime });
 
         const binCapa = atob(capa);
         const bytesCapa = new Uint8Array(binCapa.length);
@@ -1522,6 +1513,7 @@ function criarCartaoDaMusicaRecebida(item, audio, capa) {
         hotkeyEffects: Array.isArray(item.hotkeyEffects) ? item.hotkeyEffects : [],
         audioFile,
         thumbnailFile,
+        ...(negociado.declarada ? { audioFormato: negociado.formato, audioNome: negociado.nomeAudio } : {}),
     };
 
     const songItem = createPresetSongItem(song);
@@ -1536,7 +1528,7 @@ function criarCartaoDaMusicaRecebida(item, audio, capa) {
         assignHotkey(song.hotkey, songItem, song.hotkeyEffects);
     }
 
-    loadedPresetFileNames.add(`${item.currentTitle}.mp3`);
+    loadedPresetFileNames.add(negociado.nomeAudio);
     loadedPresetFileNames.add(`${item.currentTitle}.jpg`);
     tituloNaAbertura.add(item.currentTitle);
 
@@ -1580,6 +1572,7 @@ export function receberAberturaDePreset(dados) {
         expandedHotkeyEffectsSongId = null;
         renderHotkeyPanel();
         deletedSongs.length = 0;
+        deletedMedia.clear();
         loadedPresetFileNames = new Set(['preset_metadata.json']);
         loadedPresetFolderName = nomeDaPasta;
         setActivePresetBackground({
@@ -1605,7 +1598,7 @@ export function receberAberturaDePreset(dados) {
     if (etapa === 'musica') {
         const { item, audio, capa } = dados;
         if (!item || !item.currentTitle || !audio || !capa) return { recebido: false, motivo: 'Parâmetros inválidos para receber música.' };
-        const r = criarCartaoDaMusicaRecebida(item, audio, capa);
+        const r = criarCartaoDaMusicaRecebida(item, audio, capa, dados);
         if (r.recebido) aberturaEmCurso.recebidas++;
         return r;
     }
@@ -2403,10 +2396,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // suggested/default title here could remove another song that merely
         // started with the same title.
         if (item.dataset.fileTitle) {
+            let tituloApagado = item.dataset.fileTitle;
             try {
-                deletedSongs.push(decodeURIComponent(item.dataset.fileTitle));
-            } catch {
-                deletedSongs.push(item.dataset.fileTitle);
+                tituloApagado = decodeURIComponent(item.dataset.fileTitle);
+            } catch {}
+            deletedSongs.push(tituloApagado);
+            // nomes reais dos arquivos (ex.: .wav) para a remoção no próximo salvamento
+            if (item.dataset.audioFileName) {
+                deletedMedia.set(tituloApagado, { audio: item.dataset.audioFileName, imagem: item.dataset.imageFileName || null });
             }
         }
 

@@ -59,7 +59,7 @@ export function criarBibliotecaNavegador(opcoes = {}) {
             item.append(titulo, meta, capa);
             // Sem áudio (nasce em `definirFonte`) e sem efeitos ativos: os efeitos do Studio já estão impressos no WAV.
             addSongToPlayer(item, null, null, {
-                publicacao: { publicacaoId: manifesto.publicacaoId, versao: manifesto.versao, pronta: false, efeitosImpressos: true },
+                publicacao: { publicacaoId: manifesto.publicacaoId, versao: manifesto.versao, hash: manifesto.hash, pronta: false, efeitosImpressos: true },
             });
             const songId = item.dataset.songId ?? '';
             const faixa = comoFaixa(getAllSongStates().find((s) => s.id === songId));

@@ -18,7 +18,7 @@ import { montarCena } from '../scene-build.js';
 /**
  * @typedef {Object} FaixaBiblioteca
  * @property {string} songId
- * @property {{ publicacaoId: string, versao: number, pronta: boolean, efeitosImpressos?: boolean, versaoPendente?: number }} publicacao
+ * @property {{ publicacaoId: string, versao: number, hash?: string, pronta: boolean, efeitosImpressos?: boolean, versaoPendente?: number }} publicacao
  */
 
 /**
@@ -48,7 +48,7 @@ export const idDaCenaPublicada = (publicacaoId) => `studio-cena-${publicacaoId}`
 export function criarIntegracaoBiblioteca(opcoes) {
     const { servico, biblioteca, cenas } = opcoes;
     const agora = opcoes.agora ?? (() => Date.now());
-    /** Trocas confirmadas à espera de a faixa parar: publicacaoId -> versão e blob. @type {Map<string, { versao: number, blob: Blob }>} */
+    /** Trocas confirmadas à espera de a faixa parar: publicacaoId -> versão e blob. @type {Map<string, { versao: number, hash: string, blob: Blob }>} */
     const trocasPendentes = new Map();
 
     /** @param {string} codigo @param {string} mensagem */
@@ -71,6 +71,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
             const faixa = biblioteca.registrar(manifesto);
             const r = biblioteca.definirFonte(faixa.songId, midia.blob);
             faixa.publicacao.versao = manifesto.versao;
+            faixa.publicacao.hash = manifesto.hash;
             faixa.publicacao.pronta = r.ok;
             return { ok: true, faixa, aplicada: r.ok };
         }
@@ -84,6 +85,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
         const r = biblioteca.definirFonte(existente.songId, midia.blob);
         if (r.ok) {
             existente.publicacao.versao = manifesto.versao;
+            existente.publicacao.hash = manifesto.hash;
             existente.publicacao.pronta = true;
             delete existente.publicacao.versaoPendente;
             trocasPendentes.delete(manifesto.publicacaoId);
@@ -91,7 +93,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
         }
         // Tocando: a troca vale na próxima ativação, depois de parar.
         existente.publicacao.versaoPendente = manifesto.versao;
-        trocasPendentes.set(manifesto.publicacaoId, { versao: manifesto.versao, blob: midia.blob });
+        trocasPendentes.set(manifesto.publicacaoId, { versao: manifesto.versao, hash: manifesto.hash, blob: midia.blob });
         return { ok: true, faixa: existente, aplicada: false };
     }
 
@@ -216,6 +218,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
             if (!faixa) { trocasPendentes.delete(publicacaoId); continue; }
             if (!biblioteca.definirFonte(faixa.songId, troca.blob).ok) continue;
             faixa.publicacao.versao = troca.versao;
+            faixa.publicacao.hash = troca.hash;
             faixa.publicacao.pronta = true;
             delete faixa.publicacao.versaoPendente;
             trocasPendentes.delete(publicacaoId);
