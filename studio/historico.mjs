@@ -1,6 +1,5 @@
 // @ts-check
-// Histórico de desfazer/refazer do Studio (puro). Guarda apenas comandos inversos (JSON pequeno)
-// e um checkpoint do documento; nunca blobs nem PCM.
+// Histórico de desfazer/refazer (puro): só comandos inversos (JSON pequeno) e um checkpoint; nunca blobs nem PCM.
 
 import { clonarProjeto } from './projeto.mjs';
 import { aplicarComando } from './comandos.mjs';
@@ -28,21 +27,43 @@ function ehDadoSimples(valor, profundidade = 0) {
     return false;
 }
 
+/** @typedef {import('./projeto.mjs').ProjetoStudioV1} Projeto */
+/** @typedef {{ rotulo: string, inversa: Record<string, any> }} Entrada */
+
 /**
- * @param {{ limite?: number, documento?: import('./projeto.mjs').ProjetoStudioV1 }} [opcoes]
+ * @param {{ limite?: number, documento?: Projeto }} [opcoes]
  */
 export function criarHistorico(opcoes = {}) {
     const limite = Number.isInteger(opcoes.limite) && /** @type {number} */ (opcoes.limite) > 0 ? /** @type {number} */ (opcoes.limite) : LIMITE_HISTORICO_PADRAO;
-    /** @type {{ rotulo: string, inversa: Record<string, any> }[]} */
+    /** @type {Entrada[]} */
     let desfazer = [];
-    /** @type {{ rotulo: string, inversa: Record<string, any> }[]} */
+    /** @type {Entrada[]} */
     let refazer = [];
-    /** @type {import('./projeto.mjs').ProjetoStudioV1 | null} */
+    /** @type {Projeto | null} */
     let checkpoint = opcoes.documento ? clonarProjeto(opcoes.documento) : null;
-    // Posição lógica = comandos aplicados desde o início; permite saber se voltamos ao checkpoint.
+    // Comandos aplicados desde o início: permite saber se voltamos ao checkpoint.
     let posicao = 0;
     /** @type {number | null} */
     let posicaoCheckpoint = checkpoint ? 0 : null;
+
+    /**
+     * Aplica a inversa do topo de `de` e a empilha em `para` (que passa a guardar a inversa da inversa).
+     * @param {Entrada[]} de
+     * @param {Entrada[]} para
+     * @param {number} passo
+     * @param {string} vazio
+     * @param {Projeto} documento
+     */
+    function percorrer(de, para, passo, vazio, documento) {
+        const entrada = de[de.length - 1];
+        if (!entrada) return { ok: /** @type {const} */ (false), erro: { codigo: 'HISTORICO_VAZIO', caminho: '$', mensagem: vazio } };
+        const resultado = aplicarComando(documento, entrada.inversa);
+        if (!resultado.ok) return resultado;
+        de.pop();
+        para.push({ rotulo: entrada.rotulo, inversa: resultado.inversa });
+        posicao += passo;
+        return resultado;
+    }
 
     return {
         limite,
@@ -63,7 +84,7 @@ export function criarHistorico(opcoes = {}) {
         },
         /**
          * Aplica o comando e o registra se tiver sucesso.
-         * @param {import('./projeto.mjs').ProjetoStudioV1} documento
+         * @param {Projeto} documento
          * @param {Record<string, any>} comando
          * @param {{ gerarId?: (prefixo?: string) => string, rotulo?: string }} [opcoesComando]
          */
@@ -75,29 +96,11 @@ export function criarHistorico(opcoes = {}) {
         podeDesfazer: () => desfazer.length > 0,
         podeRefazer: () => refazer.length > 0,
         tamanho: () => ({ desfazer: desfazer.length, refazer: refazer.length }),
-        /** @param {import('./projeto.mjs').ProjetoStudioV1} documento */
-        desfazer(documento) {
-            const entrada = desfazer[desfazer.length - 1];
-            if (!entrada) return { ok: false, erro: { codigo: 'HISTORICO_VAZIO', caminho: '$', mensagem: 'Nada para desfazer.' } };
-            const resultado = aplicarComando(documento, entrada.inversa);
-            if (!resultado.ok) return resultado;
-            desfazer.pop();
-            refazer.push({ rotulo: entrada.rotulo, inversa: resultado.inversa });
-            posicao -= 1;
-            return resultado;
-        },
-        /** @param {import('./projeto.mjs').ProjetoStudioV1} documento */
-        refazer(documento) {
-            const entrada = refazer[refazer.length - 1];
-            if (!entrada) return { ok: false, erro: { codigo: 'HISTORICO_VAZIO', caminho: '$', mensagem: 'Nada para refazer.' } };
-            const resultado = aplicarComando(documento, entrada.inversa);
-            if (!resultado.ok) return resultado;
-            refazer.pop();
-            desfazer.push({ rotulo: entrada.rotulo, inversa: resultado.inversa });
-            posicao += 1;
-            return resultado;
-        },
-        /** Define o checkpoint (ex.: última revisão salva). @param {import('./projeto.mjs').ProjetoStudioV1} documento */
+        /** @param {Projeto} documento */
+        desfazer: (documento) => percorrer(desfazer, refazer, -1, 'Nada para desfazer.', documento),
+        /** @param {Projeto} documento */
+        refazer: (documento) => percorrer(refazer, desfazer, 1, 'Nada para refazer.', documento),
+        /** Define o checkpoint (ex.: última revisão salva). @param {Projeto} documento */
         marcarCheckpoint(documento) {
             checkpoint = clonarProjeto(documento);
             posicaoCheckpoint = posicao;

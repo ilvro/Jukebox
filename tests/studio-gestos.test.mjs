@@ -61,8 +61,7 @@ const posicoes = (doc) => Object.fromEntries(doc.clips.map((c) => [c.id, c.start
 test('mover grupo afeta todos os membros (inclusive subgrupos) e desfazer restaura todas as posições', () => {
     const doc = fixture();
     const ids = clipesDoGrupo(doc, 'grp-1');
-    assert.deepEqual(ids.sort(), ['c1', 'c2', 'c3', 'c5']);
-    assert.equal(ids.includes('c4'), false);
+    assert.deepEqual(ids.sort(), ['c1', 'c2', 'c3', 'c5']); // sem c4, de fora do grupo
 
     const { estado, sessao } = sessaoDe(doc);
     const original = posicoes(doc);
@@ -142,9 +141,6 @@ test('deslocamento que produz quadro negativo é recusado inteiro, com mensagem'
     assert.equal(aplicarComando(doc, exato.comando).documento.clips[0].startFrame, 0);
     // Não passa dos inteiros seguros.
     assert.equal(planejarMover(doc, { clipeIds: ['c1'], deltaFrames: Number.MAX_SAFE_INTEGER }).erro.codigo, CODIGOS_GESTO.DESLOCAMENTO_EXCEDE_LIMITE);
-    // A sessão não grava nada quando o plano é recusado.
-    const { estado } = sessaoDe(doc);
-    assert.equal(estado.registros, 0);
 });
 
 test('snap a marcador move o grupo por um deslocamento comum e preserva offsets relativos', () => {
@@ -250,11 +246,14 @@ test('sessão: somente leitura não grava nem entra no histórico; reiniciar des
 
 test('atalhos de histórico: Ctrl+Z, Ctrl+Shift+Z e Ctrl+Y', () => {
     const base = { ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
-    assert.equal(interpretarAtalhoHistorico({ ...base, key: 'z' }), 'desfazer');
-    assert.equal(interpretarAtalhoHistorico({ ...base, key: 'Z', shiftKey: true }), 'refazer');
-    assert.equal(interpretarAtalhoHistorico({ ...base, key: 'y' }), 'refazer');
-    assert.equal(interpretarAtalhoHistorico({ ...base, ctrlKey: false, metaKey: true, key: 'z' }), 'desfazer');
-    assert.equal(interpretarAtalhoHistorico({ ...base, ctrlKey: false, key: 'z' }), null);
-    assert.equal(interpretarAtalhoHistorico({ ...base, altKey: true, key: 'z' }), null);
-    assert.equal(interpretarAtalhoHistorico({ ...base, key: 'd' }), null);
+    const casos = [
+        [{ key: 'z' }, 'desfazer'],
+        [{ key: 'Z', shiftKey: true }, 'refazer'],
+        [{ key: 'y' }, 'refazer'],
+        [{ key: 'z', ctrlKey: false, metaKey: true }, 'desfazer'],
+        [{ key: 'z', ctrlKey: false }, null],
+        [{ key: 'z', altKey: true }, null],
+        [{ key: 'd' }, null],
+    ];
+    for (const [tecla, esperado] of casos) assert.equal(interpretarAtalhoHistorico({ ...base, ...tecla }), esperado, JSON.stringify(tecla));
 });

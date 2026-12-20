@@ -1,5 +1,5 @@
 // @ts-check
-// Modelo de documento V1 do Studio (domínio puro: sem DOM, Web Audio ou armazenamento).
+// Modelo de documento V1 do Studio (domínio puro).
 
 import {
     TAXA_AMOSTRAGEM_PADRAO,
@@ -8,19 +8,16 @@ import {
     ehInteiroSeguro,
     ehTaxaAmostragemValida,
 } from './tempo.mjs';
-import { validarProjeto } from './validacao.mjs';
+import { ehObjetoSimples, validarProjeto } from './validacao.mjs';
 
-/** Versão atual do esquema do documento do Studio. */
 export const VERSAO_ESQUEMA_ATUAL = 1;
 
-/** Classificação resultante da leitura protegida de um documento. */
 export const CLASSIFICACAO_DOCUMENTO = Object.freeze({
     SUPORTADA: /** @type {const} */ ('suportada'),
     FUTURA: /** @type {const} */ ('futura'),
     INVALIDA: /** @type {const} */ ('invalida'),
 });
 
-/** Códigos de erro específicos de leitura e migração protegida. */
 export const CODIGOS_LEITURA = Object.freeze({
     BYTES_INVALIDOS: 'BYTES_INVALIDOS',
     JSON_INVALIDO: 'JSON_INVALIDO',
@@ -30,7 +27,6 @@ export const CODIGOS_LEITURA = Object.freeze({
 
 /** @typedef {'suportada' | 'futura' | 'invalida'} ClassificacaoDocumento */
 
-/** Estados de disponibilidade de uma fonte declarada no documento. */
 export const DISPONIBILIDADE_FONTE = Object.freeze({
     DISPONIVEL: /** @type {const} */ ('disponivel'),
     BLOB_AUSENTE: /** @type {const} */ ('blob-ausente'),
@@ -40,22 +36,21 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
 /** @typedef {'disponivel' | 'blob-ausente' | 'pendente'} DisponibilidadeFonte */
 
 /**
- * Dependências injetáveis para geração determinística de IDs e timestamps.
+ * Geração de IDs e relógio injetáveis (determinismo em testes).
  * @typedef {Object} OpcoesFabrica
  * @property {(prefixo?: string) => string} [gerarId]
  * @property {() => string} [agora]
  */
 
 /**
- * Envelope versionado opaco para extensões futuras (IN/MA), preservado sem interpretação pelo núcleo.
+ * Envelope versionado opaco para extensões futuras, preservado sem interpretação.
  * @typedef {Object} EnvelopeExtensao
  * @property {number} schemaVersion
  * @property {unknown} data
  */
 
 /**
- * Fonte de áudio imutável referenciada pelo projeto (identificada por ID próprio + hash dos bytes).
- * Guarda separadamente os metadados originais e o comprimento convertido na taxa do projeto.
+ * Fonte de áudio imutável (ID próprio + hash dos bytes); `projectFrames` é o comprimento na taxa do projeto.
  * @typedef {Object} FonteProjeto
  * @property {string} id
  * @property {string} hash
@@ -70,7 +65,7 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  */
 
 /**
- * Grupo hierárquico de pistas/subgrupos (hierarquia obrigatoriamente acíclica).
+ * Grupo hierárquico (acíclico) de pistas/subgrupos.
  * @typedef {Object} GrupoProjeto
  * @property {string} id
  * @property {string} name
@@ -80,7 +75,7 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  */
 
 /**
- * Pista musical do projeto. Solo de monitoração fica fora do documento.
+ * Pista musical (o solo de monitoração fica fora do documento).
  * @typedef {Object} PistaProjeto
  * @property {string} id
  * @property {string} name
@@ -93,9 +88,8 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  */
 
 /**
- * Clipe posicionado em uma pista, em quadros inteiros seguros na taxa do projeto.
- * Intervalo efetivo na timeline: `[startFrame, startFrame + durationFrames)`.
- * Intervalo efetivo na variante da fonte: `[sourceOffsetFrame, sourceOffsetFrame + durationFrames)`.
+ * Clipe em quadros do projeto: timeline `[startFrame, startFrame + durationFrames)`,
+ * fonte `[sourceOffsetFrame, sourceOffsetFrame + durationFrames)`.
  * @typedef {Object} ClipeProjeto
  * @property {string} id
  * @property {string} trackId
@@ -111,7 +105,7 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  */
 
 /**
- * Marcador nomeado posicionado em quadro inteiro seguro >= 0.
+ * Marcador nomeado em quadro >= 0.
  * @typedef {Object} MarcadorProjeto
  * @property {string} id
  * @property {string} name
@@ -119,8 +113,7 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  */
 
 /**
- * Documento musical V1 do Studio.
- * Seleção, zoom, playhead, solo de monitoração e histórico de desfazer ficam fora deste documento.
+ * Documento musical V1 (seleção, zoom, playhead, solo e histórico ficam fora).
  * @typedef {Object} ProjetoStudioV1
  * @property {1} schemaVersion
  * @property {string} id
@@ -137,50 +130,23 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  * @property {Record<string, EnvelopeExtensao>} extensions
  */
 
+
 let contadorFallback = 0;
 
 /**
- * Gera um identificador padrão quando nenhuma função `gerarId` é injetada.
- * @param {string} [prefixo='id']
+ * @param {OpcoesFabrica | undefined} opcoes
+ * @param {string} [prefixo]
  * @returns {string}
  */
-function gerarIdPadrao(prefixo = 'id') {
-    if (typeof globalThis.crypto?.randomUUID === 'function') {
-        return `${prefixo}-${globalThis.crypto.randomUUID()}`;
-    }
+function proximoId(opcoes, prefixo = 'id') {
+    if (typeof opcoes?.gerarId === 'function') return opcoes.gerarId(prefixo);
+    if (typeof globalThis.crypto?.randomUUID === 'function') return `${prefixo}-${globalThis.crypto.randomUUID()}`;
     contadorFallback += 1;
     return `${prefixo}-${Date.now().toString(36)}-${contadorFallback.toString(36)}`;
 }
 
 /**
- * Retorna timestamp ISO padrão quando nenhum relógio `agora` é injetado.
- * @returns {string}
- */
-function agoraPadrao() {
-    return new Date().toISOString();
-}
-
-/**
- * Resolve o gerador de ID a partir das opções da fábrica.
- * @param {OpcoesFabrica} [opcoes]
- * @param {string} [prefixo]
- * @returns {string}
- */
-function proximoId(opcoes, prefixo = 'id') {
-    return typeof opcoes?.gerarId === 'function' ? opcoes.gerarId(prefixo) : gerarIdPadrao(prefixo);
-}
-
-/**
- * Resolve o relógio a partir das opções da fábrica.
- * @param {OpcoesFabrica} [opcoes]
- * @returns {string}
- */
-function obterAgora(opcoes) {
-    return typeof opcoes?.agora === 'function' ? opcoes.agora() : agoraPadrao();
-}
-
-/**
- * Cria um gerador determinístico de IDs sequenciais (útil em testes e fixtures).
+ * Gerador determinístico de IDs sequenciais (testes e fixtures).
  * @param {string} [sufixo='']
  * @returns {(prefixo?: string) => string}
  */
@@ -193,32 +159,36 @@ export function criarGeradorIdSequencial(sufixo = '') {
 }
 
 /**
- * Clona profundamente um valor serializável do documento, preservando extensões opacas.
+ * Clona profundamente um documento (ou fragmento serializável), preservando extensões opacas.
  * @template T
- * @param {T} valor
+ * @param {T} documento
  * @returns {T}
  */
-export function clonarDados(valor) {
-    return structuredClone(valor);
+export function clonarProjeto(documento) {
+    return structuredClone(documento);
 }
 
 /**
- * Cria um envelope versionado opaco para `extensions`.
+ * @template T
+ * @param {T | undefined} valor
+ * @param {T} padrao
+ * @returns {T}
+ */
+function copiaOu(valor, padrao) {
+    return valor !== undefined ? clonarProjeto(valor) : padrao;
+}
+
+/**
  * @param {number} schemaVersion
  * @param {unknown} data
  * @returns {EnvelopeExtensao}
  */
 export function criarEnvelopeExtensao(schemaVersion, data) {
-    return {
-        schemaVersion,
-        data: clonarDados(data),
-    };
+    return { schemaVersion, data: clonarProjeto(data) };
 }
 
 /**
- * Cria uma fonte de áudio do projeto.
- * Se `projectFrames` não for informado, calcula a conversão a partir de `originalFrames` e `originalSampleRate`
- * usando `sampleRate` do projeto (padrão 48 kHz).
+ * Cria uma fonte; sem `projectFrames`, converte `originalFrames` para `sampleRate` (padrão 48 kHz).
  * @param {{
  *   id?: string,
  *   hash: string,
@@ -244,11 +214,7 @@ export function criarFonte(dados, opcoes = {}) {
         ehTaxaAmostragemValida(dados.originalSampleRate) &&
         ehTaxaAmostragemValida(taxaProjeto)
     ) {
-        projectFrames = converterComprimentoEntreTaxas(
-            dados.originalFrames,
-            dados.originalSampleRate,
-            taxaProjeto
-        );
+        projectFrames = converterComprimentoEntreTaxas(dados.originalFrames, dados.originalSampleRate, taxaProjeto);
     }
 
     /** @type {FonteProjeto} */
@@ -263,23 +229,12 @@ export function criarFonte(dados, opcoes = {}) {
         projectFrames: /** @type {number} */ (projectFrames),
         availability: dados.availability ?? DISPONIBILIDADE_FONTE.DISPONIVEL,
     };
-
-    if (dados.converterVersion !== undefined) {
-        fonte.converterVersion = dados.converterVersion;
-    }
-
+    if (dados.converterVersion !== undefined) fonte.converterVersion = dados.converterVersion;
     return fonte;
 }
 
 /**
- * Cria um grupo hierárquico de pistas/subgrupos.
- * @param {{
- *   id?: string,
- *   name?: string,
- *   gain?: number,
- *   muted?: boolean,
- *   parentGroupId?: string | null,
- * }} [dados={}]
+ * @param {{ id?: string, name?: string, gain?: number, muted?: boolean, parentGroupId?: string | null }} [dados={}]
  * @param {OpcoesFabrica} [opcoes]
  * @returns {GrupoProjeto}
  */
@@ -294,7 +249,6 @@ export function criarGrupo(dados = {}, opcoes = {}) {
 }
 
 /**
- * Cria uma pista musical do projeto.
  * @param {{
  *   id?: string,
  *   name?: string,
@@ -316,13 +270,12 @@ export function criarPista(dados = {}, opcoes = {}) {
         pan: dados.pan ?? 0,
         muted: dados.muted ?? false,
         parentGroupId: dados.parentGroupId ?? null,
-        automation: dados.automation !== undefined ? clonarDados(dados.automation) : [],
-        effects: dados.effects !== undefined ? clonarDados(dados.effects) : [],
+        automation: copiaOu(dados.automation, []),
+        effects: copiaOu(dados.effects, []),
     };
 }
 
 /**
- * Cria um clipe posicionado em uma pista.
  * @param {{
  *   id?: string,
  *   trackId: string,
@@ -358,26 +311,16 @@ export function criarClipe(dados, opcoes = {}) {
 }
 
 /**
- * Cria um marcador posicionado em quadros do projeto.
- * @param {{
- *   id?: string,
- *   name?: string,
- *   frame: number,
- * }} dados
+ * @param {{ id?: string, name?: string, frame: number }} dados
  * @param {OpcoesFabrica} [opcoes]
  * @returns {MarcadorProjeto}
  */
 export function criarMarcador(dados, opcoes = {}) {
-    return {
-        id: dados.id ?? proximoId(opcoes, 'mrk'),
-        name: dados.name ?? '',
-        frame: dados.frame,
-    };
+    return { id: dados.id ?? proximoId(opcoes, 'mrk'), name: dados.name ?? '', frame: dados.frame };
 }
 
 /**
- * Cria um documento musical V1 do Studio com ID e relógio injetáveis.
- * Não inclui estado efêmero de UI (seleção, zoom, playhead, solo, histórico).
+ * Cria um documento V1 (sem estado efêmero de UI).
  * @param {{
  *   id?: string,
  *   revision?: number,
@@ -396,10 +339,8 @@ export function criarMarcador(dados, opcoes = {}) {
  * @returns {ProjetoStudioV1}
  */
 export function criarProjeto(dados = {}, opcoes = {}) {
-    const instante = obterAgora(opcoes);
+    const instante = typeof opcoes.agora === 'function' ? opcoes.agora() : new Date().toISOString();
     const createdAt = dados.createdAt ?? instante;
-    const updatedAt = dados.updatedAt ?? createdAt;
-
     return {
         schemaVersion: VERSAO_ESQUEMA_ATUAL,
         id: dados.id ?? proximoId(opcoes, 'prj'),
@@ -407,46 +348,17 @@ export function criarProjeto(dados = {}, opcoes = {}) {
         name: dados.name ?? 'Novo projeto',
         sampleRate: dados.sampleRate ?? TAXA_AMOSTRAGEM_PADRAO,
         createdAt,
-        updatedAt,
-        sources: dados.sources !== undefined ? clonarDados(dados.sources) : [],
-        tracks: dados.tracks !== undefined ? clonarDados(dados.tracks) : [],
-        clips: dados.clips !== undefined ? clonarDados(dados.clips) : [],
-        markers: dados.markers !== undefined ? clonarDados(dados.markers) : [],
-        groups: dados.groups !== undefined ? clonarDados(dados.groups) : [],
-        extensions: dados.extensions !== undefined ? clonarDados(dados.extensions) : {},
+        updatedAt: dados.updatedAt ?? createdAt,
+        sources: copiaOu(dados.sources, []),
+        tracks: copiaOu(dados.tracks, []),
+        clips: copiaOu(dados.clips, []),
+        markers: copiaOu(dados.markers, []),
+        groups: copiaOu(dados.groups, []),
+        extensions: copiaOu(dados.extensions, {}),
     };
 }
 
 /**
- * Clona profundamente um documento do Studio sem alterar o original.
- * @template T
- * @param {T} documento
- * @returns {T}
- */
-export function clonarProjeto(documento) {
-    return clonarDados(documento);
-}
-
-/**
- * Serializa o documento do Studio para JSON.
- * @param {unknown} documento
- * @returns {string}
- */
-export function serializarProjeto(documento) {
-    return JSON.stringify(documento);
-}
-
-/**
- * Desserializa JSON para objeto de documento sem alterar ou corrigir valores silenciosamente.
- * @param {string} json
- * @returns {unknown}
- */
-export function desserializarProjeto(json) {
-    return JSON.parse(json);
-}
-
-/**
- * Definição de um migrador puro de uma versão de esquema para outra superior.
  * @typedef {Object} MigradorEsquema
  * @property {number} de
  * @property {number} para
@@ -454,7 +366,6 @@ export function desserializarProjeto(json) {
  */
 
 /**
- * Registro imutável de migrações conhecidas entre versões de esquema.
  * @typedef {Object} RegistroMigracoes
  * @property {() => MigradorEsquema[]} listar
  * @property {(versaoOrigem: number) => MigradorEsquema | null} obter
@@ -462,7 +373,6 @@ export function desserializarProjeto(json) {
  */
 
 /**
- * Resultado da execução pura de migração de documento.
  * @typedef {Object} ResultadoMigracao
  * @property {boolean} ok
  * @property {boolean} migrado
@@ -474,7 +384,7 @@ export function desserializarProjeto(json) {
  */
 
 /**
- * Resumo seguro somente-leitura para inspeção de documentos (inclusive versões futuras).
+ * Resumo somente-leitura para inspecionar documentos, inclusive de versões futuras.
  * @typedef {Object} ResumoInspecaoDocumento
  * @property {number | null} schemaVersion
  * @property {string | null} id
@@ -492,8 +402,7 @@ export function desserializarProjeto(json) {
  */
 
 /**
- * Resultado da leitura protegida de um documento do Studio.
- * Preserva sempre os bytes originais intactos e classifica a versão sem sobrescrever nada.
+ * Resultado da leitura protegida: os bytes originais ficam sempre intactos.
  * @typedef {Object} ResultadoLeituraProtegida
  * @property {ClassificacaoDocumento} classificacao
  * @property {boolean} somenteLeitura
@@ -514,17 +423,7 @@ export function desserializarProjeto(json) {
  */
 
 /**
- * Verifica se o valor é um objeto simples (não nulo e não array).
- * @param {unknown} valor
- * @returns {valor is Record<string, unknown>}
- */
-function ehObjetoSimples(valor) {
-    return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
-}
-
-/**
- * Cria um registro puro de migrações entre versões de esquema.
- * Por padrão nasce vazio (versão 1 é a primeira; não inventar versões legadas inexistentes).
+ * Registro puro de migrações; nasce vazio (a V1 é a primeira versão).
  * @param {MigradorEsquema[]} [migradores=[]]
  * @returns {RegistroMigracoes}
  */
@@ -549,12 +448,8 @@ export function criarRegistroMigracoes(migradores = []) {
     }
 
     return Object.freeze({
-        listar() {
-            return [...porVersaoOrigem.values()].map((m) => ({ ...m }));
-        },
-        obter(versaoOrigem) {
-            return porVersaoOrigem.get(versaoOrigem) ?? null;
-        },
+        listar: () => [...porVersaoOrigem.values()].map((m) => ({ ...m })),
+        obter: (versaoOrigem) => porVersaoOrigem.get(versaoOrigem) ?? null,
         podeMigrar(versaoOrigem, versaoAlvo = VERSAO_ESQUEMA_ATUAL) {
             if (!ehInteiroSeguro(versaoOrigem) || !ehInteiroSeguro(versaoAlvo)) return false;
             if (versaoOrigem === versaoAlvo) return true;
@@ -565,17 +460,35 @@ export function criarRegistroMigracoes(migradores = []) {
                 if (!migrador || migrador.para > versaoAlvo) return false;
                 atual = migrador.para;
             }
-            return atual === versaoAlvo;
+            return true;
         },
     });
 }
 
-/** Registro padrão de migrações conhecidas (vazio na V1: nenhuma versão legada anterior). */
 export const REGISTRO_MIGRACOES_PADRAO = criarRegistroMigracoes();
 
 /**
- * Executa migrações puras encadeadas sobre uma cópia do documento até `versaoAlvo`.
- * Nunca muta o documento original recebido.
+ * @param {number} versaoOriginal
+ * @param {number} versaoFinal
+ * @param {Array<{ de: number, para: number }>} passos
+ * @param {string} codigo
+ * @param {string} mensagem
+ * @returns {ResultadoMigracao}
+ */
+function falhaMigracao(versaoOriginal, versaoFinal, passos, codigo, mensagem) {
+    return {
+        ok: false,
+        migrado: false,
+        versaoOriginal,
+        versaoFinal,
+        passos,
+        documento: null,
+        problemas: [{ codigo, caminho: 'schemaVersion', mensagem }],
+    };
+}
+
+/**
+ * Migra uma cópia do documento até `versaoAlvo`, encadeando migradores puros; nunca muta o original.
  * @param {unknown} documento
  * @param {{ registro?: RegistroMigracoes, versaoAlvo?: number }} [opcoes={}]
  * @returns {ResultadoMigracao}
@@ -585,52 +498,19 @@ export function migrarDocumento(documento, opcoes = {}) {
     const versaoAlvo = opcoes.versaoAlvo ?? VERSAO_ESQUEMA_ATUAL;
 
     if (!ehObjetoSimples(documento) || !ehInteiroSeguro(documento.schemaVersion) || documento.schemaVersion < 1) {
-        return {
-            ok: false,
-            migrado: false,
-            versaoOriginal: 0,
-            versaoFinal: 0,
-            passos: [],
-            documento: null,
-            problemas: [{
-                codigo: CODIGOS_LEITURA.MIGRACAO_INDISPONIVEL,
-                caminho: 'schemaVersion',
-                mensagem: 'Documento sem schemaVersion inteiro seguro válido para migração.',
-            }],
-        };
+        return falhaMigracao(0, 0, [], CODIGOS_LEITURA.MIGRACAO_INDISPONIVEL, 'Documento sem schemaVersion inteiro seguro válido para migração.');
     }
 
     const versaoOriginal = documento.schemaVersion;
     if (versaoOriginal === versaoAlvo) {
-        return {
-            ok: true,
-            migrado: false,
-            versaoOriginal,
-            versaoFinal: versaoAlvo,
-            passos: [],
-            documento: clonarDados(documento),
-            problemas: [],
-        };
+        return { ok: true, migrado: false, versaoOriginal, versaoFinal: versaoAlvo, passos: [], documento: clonarProjeto(documento), problemas: [] };
     }
-
     if (versaoOriginal > versaoAlvo) {
-        return {
-            ok: false,
-            migrado: false,
-            versaoOriginal,
-            versaoFinal: versaoOriginal,
-            passos: [],
-            documento: null,
-            problemas: [{
-                codigo: CODIGOS_LEITURA.MIGRACAO_INDISPONIVEL,
-                caminho: 'schemaVersion',
-                mensagem: `Não é possível migrar versão futura ${versaoOriginal} para ${versaoAlvo}.`,
-            }],
-        };
+        return falhaMigracao(versaoOriginal, versaoOriginal, [], CODIGOS_LEITURA.MIGRACAO_INDISPONIVEL, `Não é possível migrar versão futura ${versaoOriginal} para ${versaoAlvo}.`);
     }
 
     /** @type {Record<string, unknown>} */
-    let atual = clonarDados(documento);
+    let atual = clonarProjeto(documento);
     let versaoAtual = versaoOriginal;
     /** @type {Array<{ de: number, para: number }>} */
     const passos = [];
@@ -638,77 +518,34 @@ export function migrarDocumento(documento, opcoes = {}) {
     while (versaoAtual < versaoAlvo) {
         const migrador = registro.obter(versaoAtual);
         if (!migrador || migrador.para > versaoAlvo) {
-            return {
-                ok: false,
-                migrado: false,
-                versaoOriginal,
-                versaoFinal: versaoAtual,
-                passos,
-                documento: null,
-                problemas: [{
-                    codigo: CODIGOS_LEITURA.MIGRACAO_INDISPONIVEL,
-                    caminho: 'schemaVersion',
-                    mensagem: `Nenhuma migração registrada da versão ${versaoAtual} para ${versaoAlvo}.`,
-                }],
-            };
+            return falhaMigracao(versaoOriginal, versaoAtual, passos, CODIGOS_LEITURA.MIGRACAO_INDISPONIVEL, `Nenhuma migração registrada da versão ${versaoAtual} para ${versaoAlvo}.`);
         }
-
+        const rotulo = `${migrador.de} -> ${migrador.para}`;
         try {
-            const proximo = migrador.migrar(clonarDados(atual));
+            const proximo = migrador.migrar(clonarProjeto(atual));
             if (!ehObjetoSimples(proximo)) {
-                return {
-                    ok: false,
-                    migrado: false,
-                    versaoOriginal,
-                    versaoFinal: versaoAtual,
-                    passos,
-                    documento: null,
-                    problemas: [{
-                        codigo: CODIGOS_LEITURA.MIGRACAO_FALHOU,
-                        caminho: 'schemaVersion',
-                        mensagem: `Migrador ${migrador.de} -> ${migrador.para} não retornou um objeto válido.`,
-                    }],
-                };
+                return falhaMigracao(versaoOriginal, versaoAtual, passos, CODIGOS_LEITURA.MIGRACAO_FALHOU, `Migrador ${rotulo} não retornou um objeto válido.`);
             }
             atual = { ...proximo, schemaVersion: migrador.para };
             passos.push({ de: migrador.de, para: migrador.para });
             versaoAtual = migrador.para;
         } catch (erro) {
             const detalhe = erro instanceof Error ? erro.message : String(erro);
-            return {
-                ok: false,
-                migrado: false,
-                versaoOriginal,
-                versaoFinal: versaoAtual,
-                passos,
-                documento: null,
-                problemas: [{
-                    codigo: CODIGOS_LEITURA.MIGRACAO_FALHOU,
-                    caminho: 'schemaVersion',
-                    mensagem: `Falha ao migrar versão ${migrador.de} -> ${migrador.para}: ${detalhe}`,
-                }],
-            };
+            return falhaMigracao(versaoOriginal, versaoAtual, passos, CODIGOS_LEITURA.MIGRACAO_FALHOU, `Falha ao migrar versão ${rotulo}: ${detalhe}`);
         }
     }
 
-    return {
-        ok: true,
-        migrado: true,
-        versaoOriginal,
-        versaoFinal: versaoAtual,
-        passos,
-        documento: atual,
-        problemas: [],
-    };
+    return { ok: true, migrado: true, versaoOriginal, versaoFinal: versaoAtual, passos, documento: atual, problemas: [] };
 }
 
 /**
- * Extrai metadados seguros somente-leitura para inspeção de qualquer objeto de documento,
- * inclusive versões futuras desconhecidas.
+ * Metadados seguros de qualquer objeto de documento, inclusive versões futuras desconhecidas.
  * @param {Record<string, unknown>} doc
  * @returns {ResumoInspecaoDocumento}
  */
 export function extrairResumoInspecao(doc) {
+    /** @param {unknown} v */
+    const total = (v) => (Array.isArray(v) ? v.length : 0);
     return {
         schemaVersion: ehInteiroSeguro(doc.schemaVersion) ? doc.schemaVersion : null,
         id: typeof doc.id === 'string' ? doc.id : null,
@@ -717,22 +554,23 @@ export function extrairResumoInspecao(doc) {
         sampleRate: ehInteiroSeguro(doc.sampleRate) ? doc.sampleRate : null,
         createdAt: typeof doc.createdAt === 'string' ? doc.createdAt : null,
         updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : null,
-        totalSources: Array.isArray(doc.sources) ? doc.sources.length : 0,
-        totalTracks: Array.isArray(doc.tracks) ? doc.tracks.length : 0,
-        totalClips: Array.isArray(doc.clips) ? doc.clips.length : 0,
-        totalMarkers: Array.isArray(doc.markers) ? doc.markers.length : 0,
-        totalGroups: Array.isArray(doc.groups) ? doc.groups.length : 0,
+        totalSources: total(doc.sources),
+        totalTracks: total(doc.tracks),
+        totalClips: total(doc.clips),
+        totalMarkers: total(doc.markers),
+        totalGroups: total(doc.groups),
         extensoes: ehObjetoSimples(doc.extensions) ? Object.keys(doc.extensions) : [],
     };
 }
 
 /**
- * Normaliza a entrada (Uint8Array, ArrayBuffer, string JSON ou objeto) em cópia independente de bytes e texto,
- * garantindo que a entrada original nunca seja alterada.
+ * Copia a entrada (bytes, ArrayBuffer, string JSON ou objeto) em bytes e texto independentes.
  * @param {Uint8Array | ArrayBuffer | string | unknown} entrada
  * @returns {{ ok: true, bytesOriginais: Uint8Array, textoOriginal: string, objetoDireto: unknown, temObjetoDireto: boolean } | { ok: false, bytesOriginais: Uint8Array, problema: import('./validacao.mjs').ProblemaValidacao }}
  */
 function normalizarEntradaProtegida(entrada) {
+    if (entrada instanceof ArrayBuffer) return normalizarEntradaProtegida(new Uint8Array(entrada.slice(0)));
+
     if (entrada instanceof Uint8Array) {
         const bytesOriginais = new Uint8Array(entrada);
         try {
@@ -742,57 +580,38 @@ function normalizarEntradaProtegida(entrada) {
             return {
                 ok: false,
                 bytesOriginais,
-                problema: {
-                    codigo: CODIGOS_LEITURA.BYTES_INVALIDOS,
-                    caminho: '$',
-                    mensagem: 'Os bytes fornecidos não representam texto UTF-8 válido.',
-                },
+                problema: { codigo: CODIGOS_LEITURA.BYTES_INVALIDOS, caminho: '$', mensagem: 'Os bytes fornecidos não representam texto UTF-8 válido.' },
             };
         }
     }
 
-    if (entrada instanceof ArrayBuffer) {
-        return normalizarEntradaProtegida(new Uint8Array(entrada.slice(0)));
-    }
-
     if (typeof entrada === 'string') {
-        const bytesOriginais = new TextEncoder().encode(entrada);
-        return { ok: true, bytesOriginais, textoOriginal: entrada, objetoDireto: null, temObjetoDireto: false };
+        return { ok: true, bytesOriginais: new TextEncoder().encode(entrada), textoOriginal: entrada, objetoDireto: null, temObjetoDireto: false };
     }
 
-    let textoOriginal = '';
+    let textoOriginal;
     try {
-        const serializado = JSON.stringify(entrada);
-        textoOriginal = typeof serializado === 'string' ? serializado : 'null';
+        textoOriginal = JSON.stringify(entrada) ?? 'null';
     } catch {
         return {
             ok: false,
             bytesOriginais: new Uint8Array(0),
-            problema: {
-                codigo: CODIGOS_LEITURA.JSON_INVALIDO,
-                caminho: '$',
-                mensagem: 'Entrada não serializável em JSON.',
-            },
+            problema: { codigo: CODIGOS_LEITURA.JSON_INVALIDO, caminho: '$', mensagem: 'Entrada não serializável em JSON.' },
         };
     }
-
     return {
         ok: true,
         bytesOriginais: new TextEncoder().encode(textoOriginal),
         textoOriginal,
-        objetoDireto: clonarDados(entrada),
+        objetoDireto: clonarProjeto(entrada),
         temObjetoDireto: true,
     };
 }
 
 /**
- * Lê um documento do Studio em modo protegido:
- * - Nunca muta os bytes ou objeto originais;
- * - Classifica em `suportada`, `futura` (somente leitura, sem salvar/publicar, com exportação dos bytes originais)
- *   ou `invalida` (com lista de problemas localizáveis por caminho/código/mensagem);
- * - Aplica migrações puras registradas apenas em cópia, sem sobrescrever o original;
- * - Preserva integralmente extensões desconhecidas e campos de versões futuras.
- *
+ * Lê um documento em modo protegido: nunca muta a entrada, classifica em `suportada`, `futura`
+ * (somente leitura, exporta os bytes originais) ou `invalida` (problemas localizáveis), migra só
+ * em cópia e preserva extensões e campos desconhecidos.
  * @param {Uint8Array | ArrayBuffer | string | unknown} entrada
  * @param {{ registro?: RegistroMigracoes, versaoAlvo?: number }} [opcoes={}]
  * @returns {ResultadoLeituraProtegida}
@@ -801,29 +620,35 @@ export function carregarDocumentoProtegido(entrada, opcoes = {}) {
     const registro = opcoes.registro ?? REGISTRO_MIGRACOES_PADRAO;
     const versaoAlvo = opcoes.versaoAlvo ?? VERSAO_ESQUEMA_ATUAL;
     const normalizada = normalizarEntradaProtegida(entrada);
+    const { bytesOriginais } = normalizada;
+    const textoOriginal = normalizada.ok ? normalizada.textoOriginal : null;
 
-    if (!normalizada.ok) {
-        return {
-            classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
-            somenteLeitura: true,
-            podeSalvar: false,
-            podePublicar: false,
-            podeExportarOriginal: normalizada.bytesOriginais.byteLength > 0,
-            versaoOriginal: null,
-            migrado: false,
-            passosMigracao: [],
-            documento: null,
-            documentoBruto: null,
-            resumoInspecao: null,
-            bytesOriginais: normalizada.bytesOriginais,
-            textoOriginal: null,
-            aviso: null,
-            problemas: [normalizada.problema],
-            avisosDisponibilidade: [],
-        };
-    }
+    /**
+     * Leitura invalida e bloqueada por padrão; `campos` sobrescreve o que cada caso preenche.
+     * @param {Partial<ResultadoLeituraProtegida>} campos
+     * @returns {ResultadoLeituraProtegida}
+     */
+    const leitura = (campos) => ({
+        classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
+        somenteLeitura: true,
+        podeSalvar: false,
+        podePublicar: false,
+        podeExportarOriginal: bytesOriginais.byteLength > 0,
+        versaoOriginal: null,
+        migrado: false,
+        passosMigracao: [],
+        documento: null,
+        documentoBruto: null,
+        resumoInspecao: null,
+        bytesOriginais,
+        textoOriginal,
+        aviso: null,
+        problemas: [],
+        avisosDisponibilidade: [],
+        ...campos,
+    });
 
-    const { bytesOriginais, textoOriginal } = normalizada;
+    if (!normalizada.ok) return leitura({ problemas: [normalizada.problema] });
 
     /** @type {unknown} */
     let interpretado;
@@ -831,110 +656,37 @@ export function carregarDocumentoProtegido(entrada, opcoes = {}) {
         interpretado = normalizada.objetoDireto;
     } else {
         try {
-            interpretado = JSON.parse(textoOriginal);
+            interpretado = JSON.parse(normalizada.textoOriginal);
         } catch (erro) {
             const detalhe = erro instanceof Error ? erro.message : String(erro);
-            return {
-                classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
-                somenteLeitura: true,
-                podeSalvar: false,
-                podePublicar: false,
-                podeExportarOriginal: bytesOriginais.byteLength > 0,
-                versaoOriginal: null,
-                migrado: false,
-                passosMigracao: [],
-                documento: null,
-                documentoBruto: null,
-                resumoInspecao: null,
-                bytesOriginais,
-                textoOriginal,
-                aviso: null,
-                problemas: [{
-                    codigo: CODIGOS_LEITURA.JSON_INVALIDO,
-                    caminho: '$',
-                    mensagem: `JSON malformado: ${detalhe}`,
-                }],
-                avisosDisponibilidade: [],
-            };
+            return leitura({ problemas: [{ codigo: CODIGOS_LEITURA.JSON_INVALIDO, caminho: '$', mensagem: `JSON malformado: ${detalhe}` }] });
         }
     }
 
     if (!ehObjetoSimples(interpretado)) {
-        const validacao = validarProjeto(interpretado);
-        return {
-            classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
-            somenteLeitura: true,
-            podeSalvar: false,
-            podePublicar: false,
-            podeExportarOriginal: bytesOriginais.byteLength > 0,
-            versaoOriginal: null,
-            migrado: false,
-            passosMigracao: [],
-            documento: null,
-            documentoBruto: null,
-            resumoInspecao: null,
-            bytesOriginais,
-            textoOriginal,
-            aviso: null,
-            problemas: validacao.problemas,
-            avisosDisponibilidade: validacao.avisosDisponibilidade,
-        };
+        const { problemas, avisosDisponibilidade } = validarProjeto(interpretado);
+        return leitura({ problemas, avisosDisponibilidade });
     }
 
-    const documentoBruto = clonarDados(interpretado);
+    const documentoBruto = clonarProjeto(interpretado);
     const resumoInspecao = extrairResumoInspecao(documentoBruto);
-    const versaoOriginal = ehInteiroSeguro(documentoBruto.schemaVersion)
-        ? documentoBruto.schemaVersion
-        : null;
+    const versaoOriginal = ehInteiroSeguro(documentoBruto.schemaVersion) ? documentoBruto.schemaVersion : null;
+    const comBruto = { versaoOriginal, documentoBruto, resumoInspecao };
 
-    // Versão futura: somente leitura, preserva bytes originais para inspeção e exportação protegida.
     if (versaoOriginal !== null && versaoOriginal > versaoAlvo) {
-        return {
+        return leitura({
+            ...comBruto,
             classificacao: CLASSIFICACAO_DOCUMENTO.FUTURA,
-            somenteLeitura: true,
-            podeSalvar: false,
-            podePublicar: false,
-            podeExportarOriginal: true,
-            versaoOriginal,
-            migrado: false,
-            passosMigracao: [],
-            documento: null,
-            documentoBruto,
-            resumoInspecao,
-            bytesOriginais,
-            textoOriginal,
             aviso: `Documento criado em versão futura do esquema (v${versaoOriginal}, suportada: v${versaoAlvo}). Aberto em modo somente leitura; salvar por cima e publicar estão bloqueados.`,
-            problemas: [],
-            avisosDisponibilidade: [],
-        };
+        });
     }
 
-    // Versão ausente ou inválida (< 1)
     if (versaoOriginal === null || versaoOriginal < 1) {
-        const validacao = validarProjeto(documentoBruto);
-        return {
-            classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
-            somenteLeitura: true,
-            podeSalvar: false,
-            podePublicar: false,
-            podeExportarOriginal: true,
-            versaoOriginal,
-            migrado: false,
-            passosMigracao: [],
-            documento: null,
-            documentoBruto,
-            resumoInspecao,
-            bytesOriginais,
-            textoOriginal,
-            aviso: null,
-            problemas: validacao.problemas,
-            avisosDisponibilidade: validacao.avisosDisponibilidade,
-        };
+        const { problemas, avisosDisponibilidade } = validarProjeto(documentoBruto);
+        return leitura({ ...comBruto, problemas, avisosDisponibilidade });
     }
 
-    // Versão anterior suportada por registro de migrações (sem mutar o original)
-    /** @type {Record<string, unknown>} */
-    let candidato = clonarDados(documentoBruto);
+    let candidato = clonarProjeto(documentoBruto);
     let migrado = false;
     /** @type {Array<{ de: number, para: number }>} */
     let passosMigracao = [];
@@ -942,24 +694,7 @@ export function carregarDocumentoProtegido(entrada, opcoes = {}) {
     if (versaoOriginal < versaoAlvo) {
         const resultadoMigracao = migrarDocumento(documentoBruto, { registro, versaoAlvo });
         if (!resultadoMigracao.ok || !resultadoMigracao.documento) {
-            return {
-                classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
-                somenteLeitura: true,
-                podeSalvar: false,
-                podePublicar: false,
-                podeExportarOriginal: true,
-                versaoOriginal,
-                migrado: false,
-                passosMigracao: resultadoMigracao.passos,
-                documento: null,
-                documentoBruto,
-                resumoInspecao,
-                bytesOriginais,
-                textoOriginal,
-                aviso: null,
-                problemas: resultadoMigracao.problemas,
-                avisosDisponibilidade: [],
-            };
+            return leitura({ ...comBruto, passosMigracao: resultadoMigracao.passos, problemas: resultadoMigracao.problemas });
         }
         candidato = resultadoMigracao.documento;
         migrado = resultadoMigracao.migrado;
@@ -968,51 +703,28 @@ export function carregarDocumentoProtegido(entrada, opcoes = {}) {
 
     const validacao = validarProjeto(candidato);
     if (!validacao.valido) {
-        return {
-            classificacao: CLASSIFICACAO_DOCUMENTO.INVALIDA,
-            somenteLeitura: true,
-            podeSalvar: false,
-            podePublicar: false,
-            podeExportarOriginal: true,
-            versaoOriginal,
-            migrado,
-            passosMigracao,
-            documento: null,
-            documentoBruto,
-            resumoInspecao,
-            bytesOriginais,
-            textoOriginal,
-            aviso: null,
-            problemas: validacao.problemas,
-            avisosDisponibilidade: validacao.avisosDisponibilidade,
-        };
+        return leitura({ ...comBruto, migrado, passosMigracao, problemas: validacao.problemas, avisosDisponibilidade: validacao.avisosDisponibilidade });
     }
 
-    return {
+    return leitura({
+        ...comBruto,
         classificacao: CLASSIFICACAO_DOCUMENTO.SUPORTADA,
         somenteLeitura: false,
         podeSalvar: true,
         podePublicar: true,
-        podeExportarOriginal: true,
-        versaoOriginal,
         migrado,
         passosMigracao,
         documento: /** @type {ProjetoStudioV1} */ (candidato),
-        documentoBruto,
         resumoInspecao: extrairResumoInspecao(candidato),
-        bytesOriginais,
-        textoOriginal,
         aviso: migrado
             ? `Documento migrado em memória da versão v${versaoOriginal} para v${versaoAlvo}. O arquivo original permanece intacto até salvar uma nova revisão.`
             : null,
-        problemas: [],
         avisosDisponibilidade: validacao.avisosDisponibilidade,
-    };
+    });
 }
 
 /**
- * Devolve uma cópia nova e intacta dos bytes originais preservados na leitura protegida.
- * Garante que alterações no retorno nunca corrompam o buffer interno.
+ * Cópia nova dos bytes originais preservados na leitura protegida.
  * @param {ResultadoLeituraProtegida} leitura
  * @returns {Uint8Array}
  */

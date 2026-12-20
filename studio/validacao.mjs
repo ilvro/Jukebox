@@ -1,6 +1,5 @@
 // @ts-check
-// Validação estrutural pura do documento V1 do Studio.
-// Nunca corrige valores silenciosamente; distingue corrupção/erro estrutural de avisos de disponibilidade.
+// Validação estrutural pura do documento V1. Nunca corrige valores; avisos de disponibilidade não invalidam.
 
 import { DISPONIBILIDADE_FONTE, VERSAO_ESQUEMA_ATUAL } from './projeto.mjs';
 import { FORMAS_CURVA } from './curvas.mjs';
@@ -56,12 +55,6 @@ export const CODIGOS_DISPONIBILIDADE = Object.freeze({
     FONTE_PENDENTE: 'FONTE_PENDENTE',
 });
 
-const ESTADOS_DISPONIBILIDADE_VALIDOS = new Set([
-    'disponivel',
-    'blob-ausente',
-    'pendente',
-]);
-
 /**
  * @typedef {Object} ProblemaValidacao
  * @property {string} codigo
@@ -85,17 +78,22 @@ const ESTADOS_DISPONIBILIDADE_VALIDOS = new Set([
  * @property {AvisoDisponibilidade[]} avisosDisponibilidade
  */
 
+
+/** Aviso por estado de disponibilidade (chaves literais: este módulo e projeto.mjs se importam em ciclo). */
+const AVISO_POR_ESTADO = {
+    'blob-ausente': [CODIGOS_DISPONIBILIDADE.FONTE_BLOB_AUSENTE, 'está com blob temporariamente ausente'],
+    pendente: [CODIGOS_DISPONIBILIDADE.FONTE_PENDENTE, 'ainda está pendente de preparação'],
+};
+
 /**
- * Verifica se o valor é um objeto simples (não nulo e não array).
  * @param {unknown} valor
  * @returns {valor is Record<string, unknown>}
  */
-function ehObjetoSimples(valor) {
+export function ehObjetoSimples(valor) {
     return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
 }
 
 /**
- * Verifica se o valor é string não vazia (após trim).
  * @param {unknown} valor
  * @returns {valor is string}
  */
@@ -103,30 +101,13 @@ function ehStringNaoVazia(valor) {
     return typeof valor === 'string' && valor.trim().length > 0;
 }
 
-/**
- * Verifica se o ganho é finito e >= 0 (ganhos > 1 são permitidos e entram na análise de pico).
- * @param {unknown} valor
- * @returns {valor is number}
- */
-function ehGanhoValido(valor) {
-    return typeof valor === 'number' && Number.isFinite(valor) && valor >= 0;
-}
+// Ganhos > 1 são válidos (entram na análise de pico).
+const ehGanhoValido = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const ehPanValido = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v) && v >= -1 && v <= 1;
 
 /**
- * Verifica se o pan é finito e está em [-1, 1].
- * @param {unknown} valor
- * @returns {valor is number}
- */
-function ehPanValido(valor) {
-    return typeof valor === 'number' && Number.isFinite(valor) && valor >= -1 && valor <= 1;
-}
-
-/**
- * Valida um documento V1 do Studio sem mutá-lo nem corrigir campos silenciosamente.
- * Erros estruturais vão para `problemas` (`valido: false`).
- * Fontes declaradas com blob temporariamente ausente ou pendente vão para `avisosDisponibilidade`
- * sem invalidar a estrutura do documento (`valido: true` se não houver problemas estruturais).
- *
+ * Valida um documento V1 sem mutá-lo. Erros estruturais vão para `problemas`; fontes com blob
+ * ausente ou pendente vão para `avisosDisponibilidade` e não invalidam o documento.
  * @param {unknown} documento
  * @returns {ResultadoValidacao}
  */
@@ -136,667 +117,301 @@ export function validarProjeto(documento) {
     /** @type {AvisoDisponibilidade[]} */
     const avisosDisponibilidade = [];
 
-    /**
-     * @param {string} codigo
-     * @param {string} caminho
-     * @param {string} mensagem
-     */
-    function adicionarProblema(codigo, caminho, mensagem) {
-        problemas.push({ codigo, caminho, mensagem });
-    }
+    /** Registra o problema quando `ok` é falso. */
+    const exigir = (/** @type {unknown} */ ok, /** @type {string} */ codigo, /** @type {string} */ caminho, /** @type {string} */ mensagem) => {
+        if (!ok) problemas.push({ codigo, caminho, mensagem });
+    };
 
     if (!ehObjetoSimples(documento)) {
-        adicionarProblema(
-            CODIGOS_VALIDACAO.DOCUMENTO_INVALIDO,
-            '$',
-            'O documento do projeto deve ser um objeto JSON.'
-        );
+        exigir(false, CODIGOS_VALIDACAO.DOCUMENTO_INVALIDO, '$', 'O documento do projeto deve ser um objeto JSON.');
         return { valido: false, problemas, avisosDisponibilidade };
     }
 
-    // 1. Cabeçalho do documento V1
+    const raiz = documento;
+
+    /**
+     * Valida o id de um item (único em `vistos`).
+     * @param {Record<string, unknown>} item
+     * @param {string} base
+     * @param {string} de ex.: 'da fonte'
+     * @param {string} nome ex.: 'fonte'
+     * @param {Map<string, Record<string, unknown>>} vistos
+     */
+    function registrarId(item, base, de, nome, vistos) {
+        if (!ehStringNaoVazia(item.id)) {
+            exigir(false, CODIGOS_VALIDACAO.ID_INVALIDO, `${base}.id`, `id ${de} deve ser uma string não vazia.`);
+        } else {
+            if (vistos.has(item.id)) {
+                exigir(false, CODIGOS_VALIDACAO.ID_DUPLICADO, `${base}.id`, `id de ${nome} duplicado: "${item.id}".`);
+            } else {
+                vistos.set(item.id, item);
+            }
+        }
+    }
+
+    /**
+     * @param {Record<string, unknown>} item
+     * @param {string} base
+     * @param {string} de
+     */
+    function nome(item, base, de) {
+        exigir(typeof item.name === 'string', CODIGOS_VALIDACAO.NOME_INVALIDO, `${base}.name`, `name ${de} deve ser uma string.`);
+    }
+
+    /**
+     * @param {Record<string, unknown>} item
+     * @param {string} base
+     * @param {string} de
+     */
+    function ganhoEMudo(item, base, de) {
+        exigir(ehGanhoValido(item.gain), CODIGOS_VALIDACAO.GANHO_INVALIDO, `${base}.gain`, `gain ${de} deve ser um número finito maior ou igual a 0.`);
+        exigir(typeof item.muted === 'boolean', CODIGOS_VALIDACAO.BOOLEANO_INVALIDO, `${base}.muted`, `muted ${de} deve ser booleano.`);
+    }
+
+    /**
+     * Percorre uma coleção já confirmada como array, rejeitando itens que não são objetos.
+     * @param {string} chave
+     * @param {string} rotulo
+     * @param {(item: Record<string, unknown>, base: string, indice: number) => void} fn
+     */
+    function percorrer(chave, rotulo, fn) {
+        const lista = raiz[chave];
+        if (!Array.isArray(lista)) return;
+        lista.forEach((item, i) => {
+            const base = `${chave}[${i}]`;
+            if (ehObjetoSimples(item)) fn(item, base, i);
+            else exigir(false, CODIGOS_VALIDACAO.ITEM_INVALIDO, base, `${rotulo} deve ser um objeto.`);
+        });
+    }
+
+    /**
+     * Inteiro seguro >= 0 (posição/quadro) com código distinto para o negativo.
+     * @param {unknown} valor
+     * @param {string} caminho
+     * @param {string} desc ex.: 'startFrame do clipe'
+     */
+    function posicao(valor, caminho, desc) {
+        exigir(ehInteiroSeguro(valor), CODIGOS_VALIDACAO.QUADRO_INVALIDO, caminho, `${desc} deve ser um inteiro seguro.`);
+        if (ehInteiroSeguro(valor)) exigir(valor >= 0, CODIGOS_VALIDACAO.POSICAO_NEGATIVA, caminho, `${desc} não pode ser negativo.`);
+    }
+
+    // 1. Cabeçalho
     if (!ehInteiroSeguro(documento.schemaVersion) || documento.schemaVersion < 1) {
-        adicionarProblema(
-            CODIGOS_VALIDACAO.VERSAO_ESQUEMA_INVALIDA,
-            'schemaVersion',
-            'schemaVersion deve ser um inteiro seguro maior ou igual a 1.'
-        );
-    } else if (documento.schemaVersion > VERSAO_ESQUEMA_ATUAL) {
-        adicionarProblema(
+        exigir(false, CODIGOS_VALIDACAO.VERSAO_ESQUEMA_INVALIDA, 'schemaVersion', 'schemaVersion deve ser um inteiro seguro maior ou igual a 1.');
+    } else {
+        exigir(
+            documento.schemaVersion <= VERSAO_ESQUEMA_ATUAL,
             CODIGOS_VALIDACAO.VERSAO_ESQUEMA_NAO_SUPORTADA,
             'schemaVersion',
             `Versão de esquema ${documento.schemaVersion} não é suportada por esta versão (suportada: ${VERSAO_ESQUEMA_ATUAL}).`
         );
     }
-
-    if (!ehStringNaoVazia(documento.id)) {
-        adicionarProblema(CODIGOS_VALIDACAO.ID_INVALIDO, 'id', 'id do projeto deve ser uma string não vazia.');
+    exigir(ehStringNaoVazia(documento.id), CODIGOS_VALIDACAO.ID_INVALIDO, 'id', 'id do projeto deve ser uma string não vazia.');
+    exigir(ehInteiroSeguro(documento.revision) && documento.revision >= 0, CODIGOS_VALIDACAO.REVISAO_INVALIDA, 'revision', 'revision deve ser um inteiro seguro maior ou igual a 0.');
+    exigir(typeof documento.name === 'string', CODIGOS_VALIDACAO.NOME_INVALIDO, 'name', 'name do projeto deve ser uma string.');
+    exigir(ehTaxaAmostragemValida(documento.sampleRate), CODIGOS_VALIDACAO.TAXA_AMOSTRAGEM_INVALIDA, 'sampleRate', 'sampleRate deve ser um inteiro seguro positivo.');
+    for (const campo of ['createdAt', 'updatedAt']) {
+        exigir(ehStringNaoVazia(documento[campo]), CODIGOS_VALIDACAO.DATA_INVALIDA, campo, `${campo} deve ser uma string de data não vazia.`);
+    }
+    for (const chave of ['sources', 'tracks', 'clips', 'markers', 'groups']) {
+        exigir(Array.isArray(documento[chave]), CODIGOS_VALIDACAO.COLECAO_INVALIDA, chave, `${chave} deve ser um array.`);
     }
 
-    if (!ehInteiroSeguro(documento.revision) || documento.revision < 0) {
-        adicionarProblema(
-            CODIGOS_VALIDACAO.REVISAO_INVALIDA,
-            'revision',
-            'revision deve ser um inteiro seguro maior ou igual a 0.'
-        );
-    }
-
-    if (typeof documento.name !== 'string') {
-        adicionarProblema(CODIGOS_VALIDACAO.NOME_INVALIDO, 'name', 'name do projeto deve ser uma string.');
-    }
-
-    if (!ehTaxaAmostragemValida(documento.sampleRate)) {
-        adicionarProblema(
-            CODIGOS_VALIDACAO.TAXA_AMOSTRAGEM_INVALIDA,
-            'sampleRate',
-            'sampleRate deve ser um inteiro seguro positivo.'
-        );
-    }
-
-    if (!ehStringNaoVazia(documento.createdAt)) {
-        adicionarProblema(CODIGOS_VALIDACAO.DATA_INVALIDA, 'createdAt', 'createdAt deve ser uma string de data não vazia.');
-    }
-
-    if (!ehStringNaoVazia(documento.updatedAt)) {
-        adicionarProblema(CODIGOS_VALIDACAO.DATA_INVALIDA, 'updatedAt', 'updatedAt deve ser uma string de data não vazia.');
-    }
-
-    const sourcesValido = Array.isArray(documento.sources);
-    const tracksValido = Array.isArray(documento.tracks);
-    const clipsValido = Array.isArray(documento.clips);
-    const markersValido = Array.isArray(documento.markers);
-    const groupsValido = Array.isArray(documento.groups);
-
-    if (!sourcesValido) {
-        adicionarProblema(CODIGOS_VALIDACAO.COLECAO_INVALIDA, 'sources', 'sources deve ser um array.');
-    }
-    if (!tracksValido) {
-        adicionarProblema(CODIGOS_VALIDACAO.COLECAO_INVALIDA, 'tracks', 'tracks deve ser um array.');
-    }
-    if (!clipsValido) {
-        adicionarProblema(CODIGOS_VALIDACAO.COLECAO_INVALIDA, 'clips', 'clips deve ser um array.');
-    }
-    if (!markersValido) {
-        adicionarProblema(CODIGOS_VALIDACAO.COLECAO_INVALIDA, 'markers', 'markers deve ser um array.');
-    }
-    if (!groupsValido) {
-        adicionarProblema(CODIGOS_VALIDACAO.COLECAO_INVALIDA, 'groups', 'groups deve ser um array.');
-    }
-
-    // 2. Fontes (sources)
+    // 2. Fontes
     /** @type {Map<string, Record<string, unknown>>} */
     const fontesPorId = new Map();
-
-    if (sourcesValido) {
-        const sources = /** @type {unknown[]} */ (documento.sources);
-        for (let i = 0; i < sources.length; i += 1) {
-            const base = `sources[${i}]`;
-            const fonte = sources[i];
-            if (!ehObjetoSimples(fonte)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ITEM_INVALIDO, base, 'Fonte deve ser um objeto.');
-                continue;
-            }
-
-            if (!ehStringNaoVazia(fonte.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_INVALIDO, `${base}.id`, 'id da fonte deve ser uma string não vazia.');
-            } else if (fontesPorId.has(fonte.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_DUPLICADO, `${base}.id`, `id de fonte duplicado: "${fonte.id}".`);
-            } else {
-                fontesPorId.set(fonte.id, fonte);
-            }
-
-            if (!ehStringNaoVazia(fonte.hash)) {
-                adicionarProblema(CODIGOS_VALIDACAO.HASH_INVALIDO, `${base}.hash`, 'hash da fonte deve ser uma string não vazia.');
-            }
-
-            if (typeof fonte.name !== 'string') {
-                adicionarProblema(CODIGOS_VALIDACAO.NOME_INVALIDO, `${base}.name`, 'name da fonte deve ser uma string.');
-            }
-
-            if (!ehStringNaoVazia(fonte.mimeType)) {
-                adicionarProblema(CODIGOS_VALIDACAO.MIME_INVALIDO, `${base}.mimeType`, 'mimeType da fonte deve ser uma string não vazia.');
-            }
-
-            if (!ehTaxaAmostragemValida(fonte.originalSampleRate)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.TAXA_AMOSTRAGEM_INVALIDA,
-                    `${base}.originalSampleRate`,
-                    'originalSampleRate da fonte deve ser um inteiro seguro positivo.'
-                );
-            }
-
-            if (!ehInteiroSeguro(fonte.channels) || fonte.channels <= 0) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.CANAIS_INVALIDOS,
-                    `${base}.channels`,
-                    'channels da fonte deve ser um inteiro seguro positivo.'
-                );
-            }
-
-            if (!ehDuracaoQuadrosValida(fonte.originalFrames)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.QUADROS_INVALIDOS,
-                    `${base}.originalFrames`,
-                    'originalFrames da fonte deve ser um inteiro seguro positivo.'
-                );
-            }
-
-            if (!ehDuracaoQuadrosValida(fonte.projectFrames)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.QUADROS_INVALIDOS,
-                    `${base}.projectFrames`,
-                    'projectFrames da fonte deve ser um inteiro seguro positivo.'
-                );
-            }
-
-            if (fonte.availability !== undefined) {
-                if (typeof fonte.availability !== 'string' || !ESTADOS_DISPONIBILIDADE_VALIDOS.has(/** @type {any} */ (fonte.availability))) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.DISPONIBILIDADE_INVALIDA,
-                        `${base}.availability`,
-                        'availability da fonte deve ser "disponivel", "blob-ausente" ou "pendente".'
-                    );
-                } else if (fonte.availability === DISPONIBILIDADE_FONTE.BLOB_AUSENTE) {
-                    avisosDisponibilidade.push({
-                        codigo: CODIGOS_DISPONIBILIDADE.FONTE_BLOB_AUSENTE,
-                        caminho: base,
-                        mensagem: `Fonte "${ehStringNaoVazia(fonte.id) ? fonte.id : i}" está com blob temporariamente ausente.`,
-                        sourceId: ehStringNaoVazia(fonte.id) ? fonte.id : undefined,
-                        hash: ehStringNaoVazia(fonte.hash) ? fonte.hash : undefined,
-                    });
-                } else if (fonte.availability === DISPONIBILIDADE_FONTE.PENDENTE) {
-                    avisosDisponibilidade.push({
-                        codigo: CODIGOS_DISPONIBILIDADE.FONTE_PENDENTE,
-                        caminho: base,
-                        mensagem: `Fonte "${ehStringNaoVazia(fonte.id) ? fonte.id : i}" ainda está pendente de preparação.`,
-                        sourceId: ehStringNaoVazia(fonte.id) ? fonte.id : undefined,
-                        hash: ehStringNaoVazia(fonte.hash) ? fonte.hash : undefined,
-                    });
-                }
-            }
+    percorrer('sources', 'Fonte', (fonte, base, i) => {
+        registrarId(fonte, base, 'da fonte', 'fonte', fontesPorId);
+        nome(fonte, base, 'da fonte');
+        exigir(ehStringNaoVazia(fonte.hash), CODIGOS_VALIDACAO.HASH_INVALIDO, `${base}.hash`, 'hash da fonte deve ser uma string não vazia.');
+        exigir(ehStringNaoVazia(fonte.mimeType), CODIGOS_VALIDACAO.MIME_INVALIDO, `${base}.mimeType`, 'mimeType da fonte deve ser uma string não vazia.');
+        exigir(ehTaxaAmostragemValida(fonte.originalSampleRate), CODIGOS_VALIDACAO.TAXA_AMOSTRAGEM_INVALIDA, `${base}.originalSampleRate`, 'originalSampleRate da fonte deve ser um inteiro seguro positivo.');
+        exigir(ehInteiroSeguro(fonte.channels) && fonte.channels > 0, CODIGOS_VALIDACAO.CANAIS_INVALIDOS, `${base}.channels`, 'channels da fonte deve ser um inteiro seguro positivo.');
+        for (const campo of ['originalFrames', 'projectFrames']) {
+            exigir(ehDuracaoQuadrosValida(fonte[campo]), CODIGOS_VALIDACAO.QUADROS_INVALIDOS, `${base}.${campo}`, `${campo} da fonte deve ser um inteiro seguro positivo.`);
         }
-    }
 
-    // 3. Grupos (groups) — primeiro coleta IDs e valida campos, depois valida referências e ciclos
+        const estado = fonte.availability;
+        if (estado === undefined) return;
+        if (!Object.values(DISPONIBILIDADE_FONTE).includes(/** @type {any} */ (estado))) {
+            exigir(false, CODIGOS_VALIDACAO.DISPONIBILIDADE_INVALIDA, `${base}.availability`, 'availability da fonte deve ser "disponivel", "blob-ausente" ou "pendente".');
+            return;
+        }
+        const aviso = AVISO_POR_ESTADO[/** @type {keyof typeof AVISO_POR_ESTADO} */ (estado)];
+        if (aviso) {
+            const id = ehStringNaoVazia(fonte.id) ? fonte.id : undefined;
+            avisosDisponibilidade.push({
+                codigo: aviso[0],
+                caminho: base,
+                mensagem: `Fonte "${id ?? i}" ${aviso[1]}.`,
+                sourceId: id,
+                hash: ehStringNaoVazia(fonte.hash) ? fonte.hash : undefined,
+            });
+        }
+    });
+
+    // 3. Grupos: campos primeiro, depois referências e ciclos (precisam de todos os IDs)
     /** @type {Map<string, Record<string, unknown>>} */
     const gruposPorId = new Map();
-    /** @type {Array<{ indice: number, grupo: Record<string, unknown> }>} */
-    const gruposValidos = [];
+    /** @type {Array<{ base: string, grupo: Record<string, unknown> }>} */
+    const gruposLidos = [];
+    percorrer('groups', 'Grupo', (grupo, base) => {
+        registrarId(grupo, base, 'do grupo', 'grupo', gruposPorId);
+        nome(grupo, base, 'do grupo');
+        ganhoEMudo(grupo, base, 'do grupo');
+        exigir(grupo.parentGroupId === null || ehStringNaoVazia(grupo.parentGroupId), CODIGOS_VALIDACAO.REFERENCIA_INVALIDA, `${base}.parentGroupId`, 'parentGroupId do grupo deve ser null ou um id de grupo não vazio.');
+        gruposLidos.push({ base, grupo });
+    });
 
-    if (groupsValido) {
-        const groups = /** @type {unknown[]} */ (documento.groups);
-        for (let i = 0; i < groups.length; i += 1) {
-            const base = `groups[${i}]`;
-            const grupo = groups[i];
-            if (!ehObjetoSimples(grupo)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ITEM_INVALIDO, base, 'Grupo deve ser um objeto.');
-                continue;
-            }
-
-            if (!ehStringNaoVazia(grupo.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_INVALIDO, `${base}.id`, 'id do grupo deve ser uma string não vazia.');
-            } else if (gruposPorId.has(grupo.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_DUPLICADO, `${base}.id`, `id de grupo duplicado: "${grupo.id}".`);
-            } else {
-                gruposPorId.set(grupo.id, grupo);
-            }
-
-            if (typeof grupo.name !== 'string') {
-                adicionarProblema(CODIGOS_VALIDACAO.NOME_INVALIDO, `${base}.name`, 'name do grupo deve ser uma string.');
-            }
-
-            if (!ehGanhoValido(grupo.gain)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.GANHO_INVALIDO,
-                    `${base}.gain`,
-                    'gain do grupo deve ser um número finito maior ou igual a 0.'
-                );
-            }
-
-            if (typeof grupo.muted !== 'boolean') {
-                adicionarProblema(CODIGOS_VALIDACAO.BOOLEANO_INVALIDO, `${base}.muted`, 'muted do grupo deve ser booleano.');
-            }
-
-            if (grupo.parentGroupId !== null && !ehStringNaoVazia(grupo.parentGroupId)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.REFERENCIA_INVALIDA,
-                    `${base}.parentGroupId`,
-                    'parentGroupId do grupo deve ser null ou um id de grupo não vazio.'
-                );
-            }
-
-            gruposValidos.push({ indice: i, grupo });
+    for (const { base, grupo } of gruposLidos) {
+        const parentId = grupo.parentGroupId;
+        if (!ehStringNaoVazia(parentId)) continue;
+        if (!gruposPorId.has(parentId)) {
+            exigir(false, CODIGOS_VALIDACAO.REFERENCIA_GRUPO_INEXISTENTE, `${base}.parentGroupId`, `Grupo pai inexistente: "${parentId}".`);
+            continue;
         }
+        if (!ehStringNaoVazia(grupo.id)) continue;
 
-        // Referências de parentGroupId e detecção de ciclos diretos e indiretos
-        for (const { indice, grupo } of gruposValidos) {
-            const base = `groups[${indice}]`;
-            const parentId = grupo.parentGroupId;
-            if (!ehStringNaoVazia(parentId)) continue;
-
-            if (!gruposPorId.has(parentId)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.REFERENCIA_GRUPO_INEXISTENTE,
-                    `${base}.parentGroupId`,
-                    `Grupo pai inexistente: "${parentId}".`
-                );
-                continue;
+        // Sobe os ancestrais; um ciclo que não passa por este grupo é reportado nos próprios membros.
+        /** @type {Set<string>} */
+        const visitados = new Set();
+        /** @type {string | null} */
+        let atual = parentId;
+        while (atual !== null && !visitados.has(atual)) {
+            if (atual === grupo.id) {
+                exigir(false, CODIGOS_VALIDACAO.GRUPO_CICLICO, `${base}.parentGroupId`, `Hierarquia cíclica detectada no grupo "${grupo.id}".`);
+                break;
             }
-
-            if (!ehStringNaoVazia(grupo.id)) continue;
-
-            const idOrigem = grupo.id;
-            /** @type {Set<string>} */
-            const visitados = new Set();
-            /** @type {string | null} */
-            let atual = parentId;
-
-            while (atual !== null) {
-                if (atual === idOrigem) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.GRUPO_CICLICO,
-                        `${base}.parentGroupId`,
-                        `Hierarquia cíclica detectada no grupo "${idOrigem}".`
-                    );
-                    break;
-                }
-                if (visitados.has(atual)) {
-                    // Chegou a um ciclo em ancestrais que não contém idOrigem; os nós do ciclo serão reportados na própria iteração.
-                    break;
-                }
-                visitados.add(atual);
-                const proximoGrupo = gruposPorId.get(atual);
-                atual = proximoGrupo && ehStringNaoVazia(proximoGrupo.parentGroupId)
-                    ? proximoGrupo.parentGroupId
-                    : null;
-            }
+            visitados.add(atual);
+            /** @type {unknown} */
+            const pai = gruposPorId.get(atual)?.parentGroupId;
+            atual = ehStringNaoVazia(pai) ? pai : null;
         }
     }
 
-    // 4. Pistas (tracks)
+    // 4. Pistas
     /** @type {Map<string, Record<string, unknown>>} */
     const pistasPorId = new Map();
-
-    if (tracksValido) {
-        const tracks = /** @type {unknown[]} */ (documento.tracks);
-        for (let i = 0; i < tracks.length; i += 1) {
-            const base = `tracks[${i}]`;
-            const pista = tracks[i];
-            if (!ehObjetoSimples(pista)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ITEM_INVALIDO, base, 'Pista deve ser um objeto.');
-                continue;
-            }
-
-            if (!ehStringNaoVazia(pista.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_INVALIDO, `${base}.id`, 'id da pista deve ser uma string não vazia.');
-            } else if (pistasPorId.has(pista.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_DUPLICADO, `${base}.id`, `id de pista duplicado: "${pista.id}".`);
+    percorrer('tracks', 'Pista', (pista, base) => {
+        registrarId(pista, base, 'da pista', 'pista', pistasPorId);
+        nome(pista, base, 'da pista');
+        ganhoEMudo(pista, base, 'da pista');
+        exigir(ehPanValido(pista.pan), CODIGOS_VALIDACAO.PAN_INVALIDO, `${base}.pan`, 'pan da pista deve ser um número finito no intervalo [-1, 1].');
+        if (pista.parentGroupId !== null) {
+            if (!ehStringNaoVazia(pista.parentGroupId)) {
+                exigir(false, CODIGOS_VALIDACAO.REFERENCIA_INVALIDA, `${base}.parentGroupId`, 'parentGroupId da pista deve ser null ou um id de grupo não vazio.');
             } else {
-                pistasPorId.set(pista.id, pista);
-            }
-
-            if (typeof pista.name !== 'string') {
-                adicionarProblema(CODIGOS_VALIDACAO.NOME_INVALIDO, `${base}.name`, 'name da pista deve ser uma string.');
-            }
-
-            if (!ehGanhoValido(pista.gain)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.GANHO_INVALIDO,
-                    `${base}.gain`,
-                    'gain da pista deve ser um número finito maior ou igual a 0.'
-                );
-            }
-
-            if (!ehPanValido(pista.pan)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.PAN_INVALIDO,
-                    `${base}.pan`,
-                    'pan da pista deve ser um número finito no intervalo [-1, 1].'
-                );
-            }
-
-            if (typeof pista.muted !== 'boolean') {
-                adicionarProblema(CODIGOS_VALIDACAO.BOOLEANO_INVALIDO, `${base}.muted`, 'muted da pista deve ser booleano.');
-            }
-
-            if (pista.parentGroupId !== null) {
-                if (!ehStringNaoVazia(pista.parentGroupId)) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.REFERENCIA_INVALIDA,
-                        `${base}.parentGroupId`,
-                        'parentGroupId da pista deve ser null ou um id de grupo não vazio.'
-                    );
-                } else if (!gruposPorId.has(pista.parentGroupId)) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.REFERENCIA_GRUPO_INEXISTENTE,
-                        `${base}.parentGroupId`,
-                        `Grupo inexistente referenciado pela pista: "${pista.parentGroupId}".`
-                    );
-                }
-            }
-
-            if (!Array.isArray(pista.automation)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.COLECAO_INVALIDA,
-                    `${base}.automation`,
-                    'automation da pista deve ser um array.'
-                );
-            }
-
-            if (!Array.isArray(pista.effects)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.COLECAO_INVALIDA,
-                    `${base}.effects`,
-                    'effects da pista deve ser um array.'
-                );
+                exigir(gruposPorId.has(pista.parentGroupId), CODIGOS_VALIDACAO.REFERENCIA_GRUPO_INEXISTENTE, `${base}.parentGroupId`, `Grupo inexistente referenciado pela pista: "${pista.parentGroupId}".`);
             }
         }
-    }
+        for (const campo of ['automation', 'effects']) {
+            exigir(Array.isArray(pista[campo]), CODIGOS_VALIDACAO.COLECAO_INVALIDA, `${base}.${campo}`, `${campo} da pista deve ser um array.`);
+        }
+    });
 
-    // 5. Clipes (clips)
-    /** @type {Set<string>} */
-    const idsClipes = new Set();
+    // 5. Clipes
+    /** @type {Map<string, Record<string, unknown>>} */
+    const clipesPorId = new Map();
+    percorrer('clips', 'Clipe', (clipe, base) => {
+        registrarId(clipe, base, 'do clipe', 'clipe', clipesPorId);
 
-    if (clipsValido) {
-        const clips = /** @type {unknown[]} */ (documento.clips);
-        for (let i = 0; i < clips.length; i += 1) {
-            const base = `clips[${i}]`;
-            const clipe = clips[i];
-            if (!ehObjetoSimples(clipe)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ITEM_INVALIDO, base, 'Clipe deve ser um objeto.');
-                continue;
-            }
+        if (!ehStringNaoVazia(clipe.trackId)) {
+            exigir(false, CODIGOS_VALIDACAO.REFERENCIA_INVALIDA, `${base}.trackId`, 'trackId do clipe deve ser uma string não vazia.');
+        } else {
+            exigir(pistasPorId.has(clipe.trackId), CODIGOS_VALIDACAO.REFERENCIA_PISTA_INEXISTENTE, `${base}.trackId`, `Pista inexistente referenciada pelo clipe: "${clipe.trackId}".`);
+        }
 
-            if (!ehStringNaoVazia(clipe.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_INVALIDO, `${base}.id`, 'id do clipe deve ser uma string não vazia.');
-            } else if (idsClipes.has(clipe.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_DUPLICADO, `${base}.id`, `id de clipe duplicado: "${clipe.id}".`);
-            } else {
-                idsClipes.add(clipe.id);
-            }
+        /** @type {Record<string, unknown> | undefined} */
+        let fonteReferenciada;
+        if (!ehStringNaoVazia(clipe.sourceId)) {
+            exigir(false, CODIGOS_VALIDACAO.REFERENCIA_INVALIDA, `${base}.sourceId`, 'sourceId do clipe deve ser uma string não vazia.');
+        } else {
+            fonteReferenciada = fontesPorId.get(clipe.sourceId);
+            exigir(fonteReferenciada, CODIGOS_VALIDACAO.REFERENCIA_FONTE_INEXISTENTE, `${base}.sourceId`, `Fonte inexistente no manifesto referenciada pelo clipe: "${clipe.sourceId}".`);
+        }
 
-            if (!ehStringNaoVazia(clipe.trackId)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.REFERENCIA_INVALIDA,
-                    `${base}.trackId`,
-                    'trackId do clipe deve ser uma string não vazia.'
-                );
-            } else if (!pistasPorId.has(clipe.trackId)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.REFERENCIA_PISTA_INEXISTENTE,
-                    `${base}.trackId`,
-                    `Pista inexistente referenciada pelo clipe: "${clipe.trackId}".`
-                );
-            }
+        posicao(clipe.startFrame, `${base}.startFrame`, 'startFrame do clipe');
+        posicao(clipe.sourceOffsetFrame, `${base}.sourceOffsetFrame`, 'sourceOffsetFrame do clipe');
+        exigir(ehInteiroSeguro(clipe.durationFrames), CODIGOS_VALIDACAO.QUADRO_INVALIDO, `${base}.durationFrames`, 'durationFrames do clipe deve ser um inteiro seguro.');
+        if (ehInteiroSeguro(clipe.durationFrames)) {
+            exigir(clipe.durationFrames > 0, CODIGOS_VALIDACAO.DURACAO_INVALIDA, `${base}.durationFrames`, 'durationFrames do clipe deve ser maior que zero.');
+        }
 
-            /** @type {Record<string, unknown> | undefined} */
-            let fonteReferenciada;
-            if (!ehStringNaoVazia(clipe.sourceId)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.REFERENCIA_INVALIDA,
-                    `${base}.sourceId`,
-                    'sourceId do clipe deve ser uma string não vazia.'
-                );
-            } else {
-                fonteReferenciada = fontesPorId.get(clipe.sourceId);
-                if (!fonteReferenciada) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.REFERENCIA_FONTE_INEXISTENTE,
-                        `${base}.sourceId`,
-                        `Fonte inexistente no manifesto referenciada pelo clipe: "${clipe.sourceId}".`
-                    );
-                }
-            }
-
-            const startValido = ehQuadroValido(clipe.startFrame);
-            if (!ehInteiroSeguro(clipe.startFrame)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.QUADRO_INVALIDO,
-                    `${base}.startFrame`,
-                    'startFrame do clipe deve ser um inteiro seguro.'
-                );
-            } else if (clipe.startFrame < 0) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.POSICAO_NEGATIVA,
-                    `${base}.startFrame`,
-                    'startFrame do clipe não pode ser negativo.'
-                );
-            }
-
-            const offsetValido = ehQuadroValido(clipe.sourceOffsetFrame);
-            if (!ehInteiroSeguro(clipe.sourceOffsetFrame)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.QUADRO_INVALIDO,
-                    `${base}.sourceOffsetFrame`,
-                    'sourceOffsetFrame do clipe deve ser um inteiro seguro.'
-                );
-            } else if (clipe.sourceOffsetFrame < 0) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.POSICAO_NEGATIVA,
-                    `${base}.sourceOffsetFrame`,
-                    'sourceOffsetFrame do clipe não pode ser negativo.'
-                );
-            }
-
-            const duracaoValida = ehDuracaoQuadrosValida(clipe.durationFrames);
-            if (!ehInteiroSeguro(clipe.durationFrames)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.QUADRO_INVALIDO,
-                    `${base}.durationFrames`,
-                    'durationFrames do clipe deve ser um inteiro seguro.'
-                );
-            } else if (clipe.durationFrames <= 0) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.DURACAO_INVALIDA,
-                    `${base}.durationFrames`,
-                    'durationFrames do clipe deve ser maior que zero.'
-                );
-            }
-
-            if (startValido && duracaoValida) {
-                const fimTimeline = somarQuadrosSeguros(
-                    /** @type {number} */ (clipe.startFrame),
-                    /** @type {number} */ (clipe.durationFrames)
-                );
-                if (fimTimeline === null) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.OVERFLOW_QUADRO,
-                        `${base}.durationFrames`,
-                        'startFrame + durationFrames excede Number.MAX_SAFE_INTEGER.'
-                    );
-                }
-            }
-
-            if (offsetValido && duracaoValida) {
-                const offset = /** @type {number} */ (clipe.sourceOffsetFrame);
-                const duracao = /** @type {number} */ (clipe.durationFrames);
-                const fimNaFonte = somarQuadrosSeguros(offset, duracao);
-
-                if (fimNaFonte === null) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.OVERFLOW_QUADRO,
-                        `${base}.sourceOffsetFrame`,
-                        'sourceOffsetFrame + durationFrames excede Number.MAX_SAFE_INTEGER.'
-                    );
-                } else if (fonteReferenciada && ehDuracaoQuadrosValida(fonteReferenciada.projectFrames)) {
-                    const limiteFonte = fonteReferenciada.projectFrames;
-                    if (offset >= limiteFonte) {
-                        adicionarProblema(
-                            CODIGOS_VALIDACAO.CLIPE_EXCEDE_FONTE,
-                            `${base}.sourceOffsetFrame`,
-                            `sourceOffsetFrame (${offset}) excede o comprimento da fonte (${limiteFonte} quadros).`
-                        );
-                    } else if (fimNaFonte > limiteFonte) {
-                        adicionarProblema(
-                            CODIGOS_VALIDACAO.CLIPE_EXCEDE_FONTE,
-                            `${base}.durationFrames`,
-                            `Clipe [${offset}, ${fimNaFonte}) excede o comprimento da fonte (${limiteFonte} quadros).`
-                        );
-                    }
-                }
-            }
-
-            if (!ehGanhoValido(clipe.gain)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.GANHO_INVALIDO,
-                    `${base}.gain`,
-                    'gain do clipe deve ser um número finito maior ou igual a 0.'
-                );
-            }
-
-            for (const campo of /** @type {const} */ (['fadeInCurve', 'fadeOutCurve'])) {
-                const forma = clipe[campo];
-                if (forma !== undefined && !(typeof forma === 'string' && Object.hasOwn(FORMAS_CURVA, forma))) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.CURVA_FADE_INVALIDA,
-                        `${base}.${campo}`,
-                        `${campo} deve ser uma das formas: ${Object.keys(FORMAS_CURVA).join(', ')}.`
-                    );
-                }
-            }
-
-            const fadeInValido = ehQuadroValido(clipe.fadeIn);
-            if (!fadeInValido) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.FADE_INVALIDO,
-                    `${base}.fadeIn`,
-                    'fadeIn do clipe deve ser um inteiro seguro maior ou igual a 0.'
-                );
-            }
-
-            const fadeOutValido = ehQuadroValido(clipe.fadeOut);
-            if (!fadeOutValido) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.FADE_INVALIDO,
-                    `${base}.fadeOut`,
-                    'fadeOut do clipe deve ser um inteiro seguro maior ou igual a 0.'
-                );
-            }
-
-            if (duracaoValida) {
-                const duracao = /** @type {number} */ (clipe.durationFrames);
-                const fadeInExcede = fadeInValido && /** @type {number} */ (clipe.fadeIn) > duracao;
-                const fadeOutExcede = fadeOutValido && /** @type {number} */ (clipe.fadeOut) > duracao;
-
-                if (fadeInExcede) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.FADE_EXCEDE_DURACAO,
-                        `${base}.fadeIn`,
-                        'fadeIn não pode exceder durationFrames do clipe.'
-                    );
-                }
-                if (fadeOutExcede) {
-                    adicionarProblema(
-                        CODIGOS_VALIDACAO.FADE_EXCEDE_DURACAO,
-                        `${base}.fadeOut`,
-                        'fadeOut não pode exceder durationFrames do clipe.'
-                    );
-                }
-                if (fadeInValido && fadeOutValido && !fadeInExcede && !fadeOutExcede) {
-                    const somaFades = somarQuadrosSeguros(
-                        /** @type {number} */ (clipe.fadeIn),
-                        /** @type {number} */ (clipe.fadeOut)
-                    );
-                    if (somaFades === null || somaFades > duracao) {
-                        adicionarProblema(
-                            CODIGOS_VALIDACAO.FADE_EXCEDE_DURACAO,
-                            `${base}.fadeOut`,
-                            'A soma fadeIn + fadeOut não pode exceder durationFrames do clipe.'
-                        );
-                    }
+        const duracao = ehDuracaoQuadrosValida(clipe.durationFrames) ? clipe.durationFrames : null;
+        if (duracao !== null && ehQuadroValido(clipe.startFrame)) {
+            exigir(somarQuadrosSeguros(clipe.startFrame, duracao) !== null, CODIGOS_VALIDACAO.OVERFLOW_QUADRO, `${base}.durationFrames`, 'startFrame + durationFrames excede Number.MAX_SAFE_INTEGER.');
+        }
+        if (duracao !== null && ehQuadroValido(clipe.sourceOffsetFrame)) {
+            const offset = clipe.sourceOffsetFrame;
+            const fimNaFonte = somarQuadrosSeguros(offset, duracao);
+            if (fimNaFonte === null) {
+                exigir(false, CODIGOS_VALIDACAO.OVERFLOW_QUADRO, `${base}.sourceOffsetFrame`, 'sourceOffsetFrame + durationFrames excede Number.MAX_SAFE_INTEGER.');
+            } else if (fonteReferenciada && ehDuracaoQuadrosValida(fonteReferenciada.projectFrames)) {
+                const limite = fonteReferenciada.projectFrames;
+                if (offset >= limite) {
+                    exigir(false, CODIGOS_VALIDACAO.CLIPE_EXCEDE_FONTE, `${base}.sourceOffsetFrame`, `sourceOffsetFrame (${offset}) excede o comprimento da fonte (${limite} quadros).`);
+                } else {
+                    exigir(fimNaFonte <= limite, CODIGOS_VALIDACAO.CLIPE_EXCEDE_FONTE, `${base}.durationFrames`, `Clipe [${offset}, ${fimNaFonte}) excede o comprimento da fonte (${limite} quadros).`);
                 }
             }
         }
-    }
 
-    // 6. Marcadores (markers)
-    /** @type {Set<string>} */
-    const idsMarcadores = new Set();
+        exigir(ehGanhoValido(clipe.gain), CODIGOS_VALIDACAO.GANHO_INVALIDO, `${base}.gain`, 'gain do clipe deve ser um número finito maior ou igual a 0.');
 
-    if (markersValido) {
-        const markers = /** @type {unknown[]} */ (documento.markers);
-        for (let i = 0; i < markers.length; i += 1) {
-            const base = `markers[${i}]`;
-            const marcador = markers[i];
-            if (!ehObjetoSimples(marcador)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ITEM_INVALIDO, base, 'Marcador deve ser um objeto.');
-                continue;
-            }
+        for (const campo of ['fadeInCurve', 'fadeOutCurve']) {
+            const forma = clipe[campo];
+            exigir(
+                forma === undefined || (typeof forma === 'string' && Object.hasOwn(FORMAS_CURVA, forma)),
+                CODIGOS_VALIDACAO.CURVA_FADE_INVALIDA,
+                `${base}.${campo}`,
+                `${campo} deve ser uma das formas: ${Object.keys(FORMAS_CURVA).join(', ')}.`
+            );
+        }
 
-            if (!ehStringNaoVazia(marcador.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_INVALIDO, `${base}.id`, 'id do marcador deve ser uma string não vazia.');
-            } else if (idsMarcadores.has(marcador.id)) {
-                adicionarProblema(CODIGOS_VALIDACAO.ID_DUPLICADO, `${base}.id`, `id de marcador duplicado: "${marcador.id}".`);
-            } else {
-                idsMarcadores.add(marcador.id);
-            }
-
-            if (typeof marcador.name !== 'string') {
-                adicionarProblema(CODIGOS_VALIDACAO.NOME_INVALIDO, `${base}.name`, 'name do marcador deve ser uma string.');
-            }
-
-            if (!ehInteiroSeguro(marcador.frame)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.QUADRO_INVALIDO,
-                    `${base}.frame`,
-                    'frame do marcador deve ser um inteiro seguro.'
-                );
-            } else if (marcador.frame < 0) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.POSICAO_NEGATIVA,
-                    `${base}.frame`,
-                    'frame do marcador não pode ser negativo.'
-                );
+        const fades = ['fadeIn', 'fadeOut'].map((campo) => {
+            const valor = clipe[campo];
+            const valido = ehQuadroValido(valor);
+            exigir(valido, CODIGOS_VALIDACAO.FADE_INVALIDO, `${base}.${campo}`, `${campo} do clipe deve ser um inteiro seguro maior ou igual a 0.`);
+            return valido ? valor : null;
+        });
+        if (duracao !== null) {
+            let algumExcede = false;
+            ['fadeIn', 'fadeOut'].forEach((campo, i) => {
+                const excede = fades[i] !== null && fades[i] > duracao;
+                algumExcede ||= excede;
+                exigir(!excede, CODIGOS_VALIDACAO.FADE_EXCEDE_DURACAO, `${base}.${campo}`, `${campo} não pode exceder durationFrames do clipe.`);
+            });
+            if (fades[0] !== null && fades[1] !== null && !algumExcede) {
+                const soma = somarQuadrosSeguros(fades[0], fades[1]);
+                exigir(soma !== null && soma <= duracao, CODIGOS_VALIDACAO.FADE_EXCEDE_DURACAO, `${base}.fadeOut`, 'A soma fadeIn + fadeOut não pode exceder durationFrames do clipe.');
             }
         }
-    }
+    });
 
-    // 7. Extensões versionadas opacas (extensions)
+    // 6. Marcadores
+    const marcadoresPorId = new Map();
+    percorrer('markers', 'Marcador', (marcador, base) => {
+        registrarId(marcador, base, 'do marcador', 'marcador', marcadoresPorId);
+        nome(marcador, base, 'do marcador');
+        posicao(marcador.frame, `${base}.frame`, 'frame do marcador');
+    });
+
+    // 7. Extensões versionadas opacas
     if (!ehObjetoSimples(documento.extensions)) {
-        adicionarProblema(
-            CODIGOS_VALIDACAO.EXTENSOES_INVALIDAS,
-            'extensions',
-            'extensions deve ser um objeto mapeando namespaces para envelopes versionados.'
-        );
+        exigir(false, CODIGOS_VALIDACAO.EXTENSOES_INVALIDAS, 'extensions', 'extensions deve ser um objeto mapeando namespaces para envelopes versionados.');
     } else {
         for (const [namespace, envelope] of Object.entries(documento.extensions)) {
             const base = `extensions.${namespace}`;
             if (!ehStringNaoVazia(namespace)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.EXTENSAO_INVALIDA,
-                    'extensions',
-                    'Namespace de extensão deve ser uma string não vazia.'
-                );
-                continue;
-            }
-            if (!ehObjetoSimples(envelope)) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.EXTENSAO_INVALIDA,
-                    base,
-                    `Extensão "${namespace}" deve ser um envelope objeto com schemaVersion e data.`
-                );
-                continue;
-            }
-            if (!ehInteiroSeguro(envelope.schemaVersion) || envelope.schemaVersion < 1) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.EXTENSAO_INVALIDA,
-                    `${base}.schemaVersion`,
-                    `schemaVersion da extensão "${namespace}" deve ser um inteiro seguro >= 1.`
-                );
-            }
-            if (!Object.prototype.hasOwnProperty.call(envelope, 'data')) {
-                adicionarProblema(
-                    CODIGOS_VALIDACAO.EXTENSAO_INVALIDA,
-                    `${base}.data`,
-                    `Extensão "${namespace}" deve conter a propriedade opaca data.`
-                );
+                exigir(false, CODIGOS_VALIDACAO.EXTENSAO_INVALIDA, 'extensions', 'Namespace de extensão deve ser uma string não vazia.');
+            } else if (!ehObjetoSimples(envelope)) {
+                exigir(false, CODIGOS_VALIDACAO.EXTENSAO_INVALIDA, base, `Extensão "${namespace}" deve ser um envelope objeto com schemaVersion e data.`);
+            } else {
+                exigir(ehInteiroSeguro(envelope.schemaVersion) && envelope.schemaVersion >= 1, CODIGOS_VALIDACAO.EXTENSAO_INVALIDA, `${base}.schemaVersion`, `schemaVersion da extensão "${namespace}" deve ser um inteiro seguro >= 1.`);
+                exigir(Object.hasOwn(envelope, 'data'), CODIGOS_VALIDACAO.EXTENSAO_INVALIDA, `${base}.data`, `Extensão "${namespace}" deve conter a propriedade opaca data.`);
             }
         }
     }
 
-    return {
-        valido: problemas.length === 0,
-        problemas,
-        avisosDisponibilidade,
-    };
+    return { valido: problemas.length === 0, problemas, avisosDisponibilidade };
 }

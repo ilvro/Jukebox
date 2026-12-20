@@ -1,18 +1,15 @@
 // @ts-check
-// Unidades temporais do Studio: quadros inteiros seguros e intervalos [inicio, fim).
-// Domínio puro: não importa DOM, Web Audio nem armazenamento.
+// Unidades temporais do Studio: quadros inteiros seguros e intervalos semiabertos [inicio, fim).
 
-/** Taxa de amostragem padrão de projetos V1 (48 kHz, imutável após criação). */
+/** Taxa padrão dos projetos V1 (imutável após criação). */
 export const TAXA_AMOSTRAGEM_PADRAO = 48000;
 
 /**
- * Intervalo semiaberto `[inicioFrame, fimFrame)` em quadros do projeto.
- * `inicioFrame` é inclusivo e `fimFrame` é exclusivo.
+ * Intervalo `[inicioFrame, fimFrame)` em quadros do projeto.
  * @typedef {{ inicioFrame: number, fimFrame: number }} IntervaloQuadros
  */
 
 /**
- * Verifica se o valor é um número inteiro seguro (`Number.isSafeInteger`).
  * @param {unknown} valor
  * @returns {valor is number}
  */
@@ -21,7 +18,7 @@ export function ehInteiroSeguro(valor) {
 }
 
 /**
- * Verifica se o valor é uma posição válida em quadros (inteiro seguro >= 0).
+ * Posição válida em quadros (inteiro seguro >= 0).
  * @param {unknown} valor
  * @returns {valor is number}
  */
@@ -30,7 +27,7 @@ export function ehQuadroValido(valor) {
 }
 
 /**
- * Verifica se o valor é uma duração válida em quadros (inteiro seguro > 0).
+ * Duração válida em quadros (inteiro seguro > 0).
  * @param {unknown} valor
  * @returns {valor is number}
  */
@@ -38,18 +35,11 @@ export function ehDuracaoQuadrosValida(valor) {
     return ehInteiroSeguro(valor) && valor > 0;
 }
 
-/**
- * Verifica se a taxa de amostragem é um inteiro seguro positivo.
- * @param {unknown} valor
- * @returns {valor is number}
- */
-export function ehTaxaAmostragemValida(valor) {
-    return ehInteiroSeguro(valor) && valor > 0;
-}
+/** Taxa de amostragem válida: inteiro seguro positivo. */
+export const ehTaxaAmostragemValida = ehDuracaoQuadrosValida;
 
 /**
- * Soma segura de inteiros sem estourar `Number.MAX_SAFE_INTEGER`.
- * Retorna `null` se algum operando não for inteiro seguro ou se houver overflow.
+ * Soma de inteiros seguros; `null` se algum operando for inválido ou houver overflow.
  * @param {number} a
  * @param {number} b
  * @returns {number | null}
@@ -63,7 +53,7 @@ export function somarQuadrosSeguros(a, b) {
 }
 
 /**
- * Calcula o quadro final exclusivo `inicioFrame + duracaoFrames`, ou `null` em caso de valor inválido ou overflow.
+ * Quadro final exclusivo `inicioFrame + duracaoFrames`; `null` se inválido ou com overflow.
  * @param {number} inicioFrame
  * @param {number} duracaoFrames
  * @returns {number | null}
@@ -76,7 +66,7 @@ export function fimDoIntervalo(inicioFrame, duracaoFrames) {
 }
 
 /**
- * Verifica se `[inicioFrame, fimFrame)` é um intervalo não vazio válido em quadros do projeto.
+ * Intervalo `[inicioFrame, fimFrame)` não vazio e válido.
  * @param {unknown} inicioFrame
  * @param {unknown} fimFrame
  * @returns {boolean}
@@ -86,7 +76,7 @@ export function ehIntervaloValido(inicioFrame, fimFrame) {
 }
 
 /**
- * Constrói o intervalo semiaberto `[inicioFrame, fimFrame)` a partir de início e duração.
+ * Intervalo a partir de início e duração; lança `RangeError` se inválido ou com overflow.
  * @param {number} inicioFrame
  * @param {number} duracaoFrames
  * @returns {IntervaloQuadros}
@@ -102,8 +92,7 @@ export function intervaloDeDuracao(inicioFrame, duracaoFrames) {
 }
 
 /**
- * Verifica se `quadro` pertence ao intervalo semiaberto `[inicioFrame, fimFrame)`.
- * `inicioFrame` é inclusivo e `fimFrame` é exclusivo.
+ * `quadro` pertence a `[inicioFrame, fimFrame)` (início inclusivo, fim exclusivo).
  * @param {number} inicioFrame
  * @param {number} fimFrame
  * @param {number} quadro
@@ -117,8 +106,7 @@ export function contemQuadro(inicioFrame, fimFrame, quadro) {
 }
 
 /**
- * Verifica se dois intervalos semiabertos `[aInicio, aFim)` e `[bInicio, bFim)` se sobrepõem.
- * Intervalos adjacentes (`aFim === bInicio` ou `bFim === aInicio`) NÃO se sobrepõem.
+ * Dois intervalos semiabertos se sobrepõem; adjacentes (`aFim === bInicio`) não.
  * @param {number} aInicio
  * @param {number} aFim
  * @param {number} bInicio
@@ -133,8 +121,7 @@ export function intervalosSobrepoem(aInicio, aFim, bInicio, bFim) {
 }
 
 /**
- * Calcula a interseção de dois intervalos semiabertos `[aInicio, aFim)` e `[bInicio, bFim)`.
- * Retorna `null` se forem disjuntos ou adjacentes.
+ * Interseção de dois intervalos semiabertos; `null` se disjuntos ou adjacentes.
  * @param {number} aInicio
  * @param {number} aFim
  * @param {number} bInicio
@@ -152,7 +139,7 @@ export function intersecaoIntervalos(aInicio, aFim, bInicio, bFim) {
 }
 
 /**
- * Converte segundos (fronteira de interface) para quadros inteiros seguros na taxa informada.
+ * Segundos (borda de interface) para quadros inteiros seguros.
  * @param {number} segundos
  * @param {number} [sampleRate=TAXA_AMOSTRAGEM_PADRAO]
  * @returns {number}
@@ -172,7 +159,7 @@ export function segundosParaQuadros(segundos, sampleRate = TAXA_AMOSTRAGEM_PADRA
 }
 
 /**
- * Converte quadros do projeto para segundos (uso exclusivo em bordas e interfaces).
+ * Quadros para segundos (só em bordas e interfaces).
  * @param {number} quadros
  * @param {number} [sampleRate=TAXA_AMOSTRAGEM_PADRAO]
  * @returns {number}
@@ -188,8 +175,7 @@ export function quadrosParaSegundos(quadros, sampleRate = TAXA_AMOSTRAGEM_PADRAO
 }
 
 /**
- * Converte uma posição/contagem de quadros entre duas taxas de amostragem usando aritmética
- * inteira exata (arredondamento meio para cima), evitando divergência por pista ou erro de ponto flutuante.
+ * Converte quadros entre taxas com aritmética inteira exata (meio para cima), sem erro de ponto flutuante.
  * @param {number} quadrosOrigem
  * @param {number} taxaOrigem
  * @param {number} [taxaProjeto=TAXA_AMOSTRAGEM_PADRAO]
@@ -212,7 +198,7 @@ export function converterQuadrosEntreTaxas(quadrosOrigem, taxaOrigem, taxaProjet
     const origem = BigInt(quadrosOrigem);
     const num = origem * BigInt(taxaProjeto);
     const den = BigInt(taxaOrigem);
-    // Arredondamento determinístico meio-para-cima: floor((2*num + den) / (2*den)).
+    // Meio-para-cima: floor((2*num + den) / (2*den)).
     const convertido = (2n * num + den) / (2n * den);
     if (convertido > BigInt(Number.MAX_SAFE_INTEGER)) {
         throw new RangeError(
@@ -223,8 +209,7 @@ export function converterQuadrosEntreTaxas(quadrosOrigem, taxaOrigem, taxaProjet
 }
 
 /**
- * Converte um comprimento positivo em quadros da taxa de origem para a taxa do projeto.
- * Garante resultado inteiro seguro >= 1 para fontes com pelo menos 1 quadro.
+ * Converte um comprimento positivo entre taxas; o resultado é sempre >= 1.
  * @param {number} quadrosOrigem
  * @param {number} taxaOrigem
  * @param {number} [taxaProjeto=TAXA_AMOSTRAGEM_PADRAO]
@@ -239,7 +224,7 @@ export function converterComprimentoEntreTaxas(quadrosOrigem, taxaOrigem, taxaPr
 }
 
 /**
- * Calcula quadros para uma duração musical inteira em compassos (utilitário de grade/bordas).
+ * Quadros de uma duração em compassos.
  * @param {number} compassos
  * @param {number} bpm
  * @param {number} [sampleRate=TAXA_AMOSTRAGEM_PADRAO]
@@ -252,13 +237,10 @@ export function compassosParaQuadros(
     sampleRate = TAXA_AMOSTRAGEM_PADRAO,
     temposPorCompasso = 4
 ) {
-    if (typeof compassos !== 'number' || !Number.isFinite(compassos) || compassos < 0) {
-        throw new RangeError(`Compassos inválidos: ${compassos}`);
-    }
-    if (typeof bpm !== 'number' || !Number.isFinite(bpm) || bpm <= 0) {
-        throw new RangeError(`BPM inválido: ${bpm}`);
-    }
-    if (typeof temposPorCompasso !== 'number' || !Number.isFinite(temposPorCompasso) || temposPorCompasso <= 0) {
+    const finito = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
+    if (!finito(compassos) || compassos < 0) throw new RangeError(`Compassos inválidos: ${compassos}`);
+    if (!finito(bpm) || bpm <= 0) throw new RangeError(`BPM inválido: ${bpm}`);
+    if (!finito(temposPorCompasso) || temposPorCompasso <= 0) {
         throw new RangeError(`Tempos por compasso inválidos: ${temposPorCompasso}`);
     }
     const segundos = (compassos * temposPorCompasso * 60) / bpm;

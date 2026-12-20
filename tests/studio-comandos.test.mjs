@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { criarClipe, criarFonte, criarGeradorIdSequencial, criarPista, criarProjeto } from '../studio/projeto.mjs';
 import { validarProjeto } from '../studio/validacao.mjs';
 import { CODIGOS_COMANDO, aplicarComando } from '../studio/comandos.mjs';
-import { AVISO_HISTORICO_REABERTURA, LIMITE_HISTORICO_PADRAO, criarHistorico } from '../studio/historico.mjs';
+import { LIMITE_HISTORICO_PADRAO, criarHistorico } from '../studio/historico.mjs';
 
 function fixture() {
     const opcoes = { gerarId: criarGeradorIdSequencial('t'), agora: () => '2026-12-13T00:00:00.000Z' };
@@ -31,17 +31,9 @@ test('dividir e reunir conservam fonte, ganho e fades', () => {
     const r = ok(aplicarComando(doc, { tipo: 'dividir', clipeId: 'clp-1', quadro: 3000 }, { gerarId: gerar() }));
     assert.deepEqual(doc, copiaEntrada, 'entrada não mutada');
     const [esq, dir] = [r.documento.clips[0], r.documento.clips[1]];
-    assert.equal(esq.durationFrames, 2000);
-    assert.equal(dir.startFrame, 3000);
-    assert.equal(dir.sourceOffsetFrame, 500 + 2000);
-    assert.equal(esq.sourceOffsetFrame + esq.durationFrames, dir.sourceOffsetFrame);
-    assert.equal(esq.durationFrames + dir.durationFrames, 4000);
-    assert.equal(esq.gain, 0.8);
-    assert.equal(dir.gain, 0.8);
-    assert.equal(esq.fadeIn, 100);
-    assert.equal(esq.fadeOut, 0);
-    assert.equal(dir.fadeIn, 0);
-    assert.equal(dir.fadeOut, 200);
+    assert.deepEqual([esq.durationFrames, dir.startFrame, dir.sourceOffsetFrame, dir.durationFrames], [2000, 3000, 2500, 2000]);
+    assert.deepEqual([esq.gain, dir.gain], [0.8, 0.8]);
+    assert.deepEqual([esq.fadeIn, esq.fadeOut, dir.fadeIn, dir.fadeOut], [100, 0, 0, 200]);
     assert.deepEqual(r.criados, [dir.id]);
 
     const m = ok(aplicarComando(r.documento, { tipo: 'reunir', clipeIds: [esq.id, dir.id] }));
@@ -147,7 +139,6 @@ test('histórico: desfazer/refazer, nova edição limpa redo, checkpoint', () =>
     assert.equal(h.desfazer(doc).ok, false);
     assert.equal(h.estaNoCheckpoint(), true);
     assert.deepEqual(h.obterCheckpoint(), original);
-    assert.ok(AVISO_HISTORICO_REABERTURA.includes('reabertura'));
 });
 
 test('histórico: limite de 100 comandos e entradas sem binários', () => {

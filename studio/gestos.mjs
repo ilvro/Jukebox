@@ -1,7 +1,6 @@
 // @ts-check
-// Gestos de edição do Studio (ST06b), domínio puro: arrasto, teclado e campos numéricos viram o
-// MESMO comando de `comandos.mjs`. Sem DOM, Web Audio nem relógio. Nada aqui grava: quem confirma
-// um gesto chama a sessão de edição, e um gesto cancelado nunca chega a ela.
+// Gestos de edição (domínio puro): arrasto, teclado e campos numéricos viram o MESMO comando de
+// `comandos.mjs`. Nada aqui grava: quem confirma um gesto chama a sessão de edição.
 
 import { aplicarComando, TIPOS_COMANDO } from './comandos.mjs';
 import { AVISO_HISTORICO_REABERTURA, criarHistorico } from './historico.mjs';
@@ -20,8 +19,8 @@ export const CODIGOS_GESTO = Object.freeze({
     SOMENTE_LEITURA: 'SOMENTE_LEITURA',
 });
 
-/** Tolerância padrão do snap a marcador, em pixels de tela. */
-export const SNAP_TOLERANCIA_PX_PADRAO = 8;
+/** Tolerância padrão do snap a marcador, em pixels. */
+const SNAP_TOLERANCIA_PX_PADRAO = 8;
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} Projeto */
 /** @typedef {import('./projeto.mjs').ClipeProjeto} Clipe */
@@ -46,9 +45,13 @@ function recusa(codigo, mensagem) {
     return { ok: false, erro: { codigo, mensagem } };
 }
 
+/** @param {Record<string, any>} comando */
+function aceita(comando) {
+    return { ok: /** @type {const} */ (true), comando };
+}
+
 /**
- * Clipes de todas as pistas que pertencem a um grupo (inclusive subgrupos). Hierarquia cíclica
- * ou inconsistente não trava: cada grupo é visitado uma vez.
+ * Clipes das pistas de um grupo, inclusive subgrupos (cada grupo é visitado uma vez, mesmo com ciclo).
  * @param {Pick<Projeto, 'groups' | 'tracks' | 'clips'>} projeto
  * @param {string} grupoId
  * @returns {string[]} IDs de clipes, na ordem do documento
@@ -70,11 +73,11 @@ export function clipesDoGrupo(projeto, grupoId) {
 }
 
 /**
- * Planeja mover clipes por `deltaFrames`. Um único comando para qualquer número de clipes.
- * - Modo padrão sobrepõe (não empurra nada).
- * - `deslocarSeguintes`: clipes NÃO selecionados que começam no/depois do fim da edição, só nas
- *   pistas dadas (padrão: pistas dos clipes selecionados), recebem o mesmo deslocamento.
- * - Snap: ajusta UM deslocamento comum ao início ou fim do grupo, então offsets relativos ficam intactos.
+ * Planeja mover clipes por `deltaFrames` com um único comando.
+ * - Padrão: sobrepõe, não empurra nada.
+ * - `deslocarSeguintes`: clipes não selecionados que começam no/depois do fim da edição, nas pistas
+ *   dadas (padrão: as dos selecionados), recebem o mesmo deslocamento.
+ * - Snap: UM deslocamento comum ao início ou fim do grupo, preservando offsets relativos.
  * - Recusa quadro negativo ou fora dos inteiros seguros.
  * @param {Projeto} projeto
  * @param {{
@@ -162,8 +165,7 @@ export function planejarMover(projeto, opcoes) {
 }
 
 /**
- * Gesto de arrasto com prévia: `atualizar` só calcula; nada é gravado até `confirmar`, e
- * `cancelar` (Escape, perda de captura) impede qualquer confirmação posterior.
+ * Arrasto com prévia: `atualizar` só calcula e `cancelar` impede qualquer confirmação posterior.
  * @param {{
  *   projeto: Projeto,
  *   clipeIds: string[],
@@ -214,7 +216,7 @@ export function criarGestoArrasto(entrada) {
 }
 
 /**
- * Mesmo plano do arrasto, vindo do teclado (Alt+setas): `passos` x `passoFrames`.
+ * Mesmo plano do arrasto, pelo teclado: `passos` x `passoFrames`.
  * @param {Projeto} projeto
  * @param {string[]} clipeIds
  * @param {number} passos Positivo avança, negativo recua.
@@ -243,30 +245,31 @@ export function planejarDividirNoQuadro(projeto, clipeIds, quadro) {
         return recusa(CODIGOS_GESTO.QUADRO_FORA_DO_CLIPE, `O quadro ${quadro} não está dentro de nenhum clipe selecionado.`);
     }
     const comandos = alvos.map((id) => ({ tipo: TIPOS_COMANDO.DIVIDIR, clipeId: id, quadro }));
-    return { ok: /** @type {const} */ (true), comando: comandos.length === 1 ? comandos[0] : { tipo: TIPOS_COMANDO.LOTE, comandos } };
+    return aceita(comandos.length === 1 ? comandos[0] : { tipo: TIPOS_COMANDO.LOTE, comandos });
+}
+
+/**
+ * @param {string} tipo
+ * @param {string[]} clipeIds
+ */
+function planejarSobreSelecao(tipo, clipeIds) {
+    return clipeIds.length === 0
+        ? recusa(CODIGOS_GESTO.SEM_SELECAO, 'Nenhum clipe selecionado.')
+        : aceita({ tipo, clipeIds: [...clipeIds] });
 }
 
 /** @param {string[]} clipeIds */
-export function planejarExcluir(clipeIds) {
-    return clipeIds.length === 0
-        ? recusa(CODIGOS_GESTO.SEM_SELECAO, 'Nenhum clipe selecionado.')
-        : { ok: /** @type {const} */ (true), comando: { tipo: TIPOS_COMANDO.EXCLUIR, clipeIds: [...clipeIds] } };
-}
+export const planejarExcluir = (clipeIds) => planejarSobreSelecao(TIPOS_COMANDO.EXCLUIR, clipeIds);
 
 /** @param {string[]} clipeIds */
-export function planejarDuplicar(clipeIds) {
-    return clipeIds.length === 0
-        ? recusa(CODIGOS_GESTO.SEM_SELECAO, 'Nenhum clipe selecionado.')
-        : { ok: /** @type {const} */ (true), comando: { tipo: TIPOS_COMANDO.DUPLICAR, clipeIds: [...clipeIds] } };
-}
+export const planejarDuplicar = (clipeIds) => planejarSobreSelecao(TIPOS_COMANDO.DUPLICAR, clipeIds);
 
 /** Campos numéricos editáveis do clipe e o comando que cada um produz. */
 export const CAMPOS_EDITAVEIS = Object.freeze(['startFrame', 'durationFrames', 'gain', 'fadeIn', 'fadeOut']);
 
 /**
- * Comando de uma edição numérica nas propriedades. Início usa `mover`, duração usa `aparar`;
- * ganho e fades usam `patch` do próprio clipe. O resultado final ainda passa por `validarProjeto`
- * em `aplicarComando` (ex.: duração além da fonte é recusada).
+ * Comando de uma edição numérica: início usa `mover`, duração usa `aparar`, ganho e fades usam
+ * `patch` do clipe. `aplicarComando` ainda valida o resultado (ex.: duração além da fonte).
  * @param {Projeto} projeto
  * @param {string} clipeId
  * @param {string} campo
@@ -280,34 +283,23 @@ export function planejarPropriedade(projeto, clipeId, campo, valor) {
     if (!CAMPOS_EDITAVEIS.includes(campo) || !Number.isFinite(numero) || String(valor).trim() === '') {
         return recusa(CODIGOS_GESTO.PROPRIEDADE_INVALIDA, 'Valor numérico inválido.');
     }
-    if (campo === 'startFrame' || campo === 'durationFrames' || campo === 'fadeIn' || campo === 'fadeOut') {
-        if (!Number.isSafeInteger(numero) || numero < 0) {
-            return recusa(CODIGOS_GESTO.PROPRIEDADE_INVALIDA, 'Use um número inteiro de quadros, 0 ou maior.');
-        }
+    if (campo !== 'gain' && (!Number.isSafeInteger(numero) || numero < 0)) {
+        return recusa(CODIGOS_GESTO.PROPRIEDADE_INVALIDA, 'Use um número inteiro de quadros, 0 ou maior.');
     }
     if (campo === 'gain' && numero < 0) return recusa(CODIGOS_GESTO.PROPRIEDADE_INVALIDA, 'O ganho não pode ser negativo.');
-    if (campo === 'startFrame') {
-        return numero === clipe.startFrame
-            ? recusa(CODIGOS_GESTO.SEM_MUDANCA, 'Sem mudança.')
-            : { ok: /** @type {const} */ (true), comando: { tipo: TIPOS_COMANDO.MOVER, clipeId, startFrame: numero } };
-    }
-    if (campo === 'durationFrames') {
-        if (numero === clipe.durationFrames) return recusa(CODIGOS_GESTO.SEM_MUDANCA, 'Sem mudança.');
-        if (numero < 1) return recusa(CODIGOS_GESTO.PROPRIEDADE_INVALIDA, 'A duração mínima é 1 quadro.');
-        return { ok: /** @type {const} */ (true), comando: { tipo: TIPOS_COMANDO.APARAR, clipeId, fimFrame: clipe.startFrame + numero } };
-    }
     if (numero === /** @type {any} */ (clipe)[campo]) return recusa(CODIGOS_GESTO.SEM_MUDANCA, 'Sem mudança.');
-    const novo = { ...clipe, [campo]: numero };
-    return {
-        ok: /** @type {const} */ (true),
-        comando: { tipo: TIPOS_COMANDO.PATCH, remover: [clipeId], inserir: [{ indice, clipe: novo }] },
-    };
+    if (campo === 'startFrame') return aceita({ tipo: TIPOS_COMANDO.MOVER, clipeId, startFrame: numero });
+    if (campo === 'durationFrames') {
+        return numero < 1
+            ? recusa(CODIGOS_GESTO.PROPRIEDADE_INVALIDA, 'A duração mínima é 1 quadro.')
+            : aceita({ tipo: TIPOS_COMANDO.APARAR, clipeId, fimFrame: clipe.startFrame + numero });
+    }
+    return aceita({ tipo: TIPOS_COMANDO.PATCH, remover: [clipeId], inserir: [{ indice, clipe: { ...clipe, [campo]: numero } }] });
 }
 
 /**
- * Sessão de edição: aplica comandos, entrega o documento novo a `registrar` (que alimenta o
- * autosave) e guarda a inversa no histórico. `registrar` devolvendo `false` (somente leitura,
- * conflito) desfaz a tentativa sem rastro no histórico.
+ * Sessão de edição: aplica comandos, entrega o documento novo a `registrar` (autosave) e guarda a
+ * inversa no histórico. `registrar` devolvendo `false` (somente leitura, conflito) não deixa rastro.
  * @param {{
  *   obterDocumento: () => Projeto | null,
  *   registrar: (documento: Projeto) => boolean,
@@ -317,10 +309,11 @@ export function planejarPropriedade(projeto, clipeId, campo, valor) {
  */
 export function criarSessaoEdicao(opcoes) {
     const historico = opcoes.historico ?? criarHistorico();
+    const semDocumento = () => recusa(CODIGOS_GESTO.SEM_DOCUMENTO, 'Nenhum projeto aberto.');
     /** @param {Record<string, any>} comando @param {string} [rotulo] */
     function executar(comando, rotulo = String(comando.tipo)) {
         const doc = opcoes.obterDocumento();
-        if (!doc) return recusa(CODIGOS_GESTO.SEM_DOCUMENTO, 'Nenhum projeto aberto.');
+        if (!doc) return semDocumento();
         const res = aplicarComando(doc, comando, { gerarId: opcoes.gerarId });
         if (!res.ok) return res;
         if (!opcoes.registrar(res.documento)) return recusa(CODIGOS_GESTO.SOMENTE_LEITURA, 'O projeto não aceita edição agora.');
@@ -330,7 +323,7 @@ export function criarSessaoEdicao(opcoes) {
     /** @param {'desfazer' | 'refazer'} qual */
     function percorrer(qual) {
         const doc = opcoes.obterDocumento();
-        if (!doc) return recusa(CODIGOS_GESTO.SEM_DOCUMENTO, 'Nenhum projeto aberto.');
+        if (!doc) return semDocumento();
         const res = /** @type {any} */ (qual === 'desfazer' ? historico.desfazer(doc) : historico.refazer(doc));
         if (!res.ok) return res;
         opcoes.registrar(res.documento);
