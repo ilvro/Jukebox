@@ -1,17 +1,9 @@
 // @ts-check
-// Integração das publicações do Studio com a biblioteca do Jukebox (ST12b): faixa, SFX e cena.
-//
-// Este módulo não conhece DOM, player nem `localStorage`: recebe um adaptador de biblioteca (`biblioteca`, ver
-// `biblioteca-navegador.js`) e um de cenas (`cenas`). Garantias:
-// - Mídia durável precede cena: a publicação já está no IndexedDB (ST12a) antes de qualquer integração; a integração é
-//   uma pendência (`registrarIntegracao`) que pode ser repetida sem duplicar faixa nem cena.
-// - Só se anuncia êxito (`integrada: true`, integração marcada `integrada`) depois que a biblioteca E, para cena, o
-//   `localStorage` das cenas aceitaram. Se a cena não puder ser gravada, a cena anterior fica como estava, a integração
-//   permanece `pendente` e o resultado traz a pendência.
-// - Catálogo leve ao iniciar: só manifestos; os Blobs são resolvidos em segundo plano, sem decodificar áudio nem calcular
-//   hash. Enquanto a mídia não está pronta a faixa conta como faltante para as cenas (`resolucao-cena.mjs`).
-// - Nova versão de uma publicação já na biblioteca só entra após confirmação; se a faixa estiver tocando, vale na próxima
-//   ativação (quando parar).
+// Integração das publicações do Studio com a biblioteca do Jukebox (ST12b): faixa, SFX e cena. Sem DOM, player nem
+// `localStorage`: recebe adaptadores de biblioteca e de cenas. Só se anuncia êxito depois que a biblioteca E, para
+// cena, o `localStorage` aceitaram; senão a cena anterior fica e a integração permanece `pendente`. O catálogo
+// inicial é leve (só manifestos); até a mídia resolver, a faixa conta como faltante para as cenas. Nova versão de
+// publicação já na biblioteca exige confirmação e, se a faixa toca, vale quando parar.
 
 import { montarCena } from '../scene-build.js';
 
@@ -24,14 +16,14 @@ import { montarCena } from '../scene-build.js';
 /**
  * @typedef {Object} AdaptadorBiblioteca
  * @property {(publicacaoId: string) => FaixaBiblioteca | null} faixaPorPublicacao
- * @property {(manifesto: import('./publicacao.js').ManifestoPublicacao) => FaixaBiblioteca} registrar Cria o cartão sem áudio e sem efeitos ativos.
+ * @property {(manifesto: import('./publicacao.js').ManifestoPublicacao) => FaixaBiblioteca} registrar Cartão sem áudio e sem efeitos.
  * @property {(songId: string, blob: Blob) => { ok: boolean, emUso: boolean }} definirFonte
- * @property {() => void} notificar Avisa que a lista de faixas mudou (`songsUpdated`).
+ * @property {() => void} notificar
  */
 
 /**
  * @typedef {Object} AdaptadorCenas
- * @property {(cena: Record<string, any>) => { ok: boolean, motivo?: string }} registrar Grava a cena; em falha, preserva a anterior.
+ * @property {(cena: Record<string, any>) => { ok: boolean, motivo?: string }} registrar
  */
 
 /** @param {string} publicacaoId */
@@ -48,14 +40,14 @@ export const idDaCenaPublicada = (publicacaoId) => `studio-cena-${publicacaoId}`
 export function criarIntegracaoBiblioteca(opcoes) {
     const { servico, biblioteca, cenas } = opcoes;
     const agora = opcoes.agora ?? (() => Date.now());
-    /** Trocas confirmadas à espera de a faixa parar: publicacaoId -> versão e blob. @type {Map<string, { versao: number, hash: string, blob: Blob }>} */
+    /** Trocas confirmadas à espera de a faixa parar. @type {Map<string, { versao: number, hash: string, blob: Blob }>} */
     const trocasPendentes = new Map();
 
     /** @param {string} codigo @param {string} mensagem */
     const falha = (codigo, mensagem) => /** @type {const} */ ({ ok: false, codigo, mensagem });
 
     /**
-     * Resolve a mídia de uma versão e a coloca na faixa da biblioteca (criando o cartão se preciso).
+     * Coloca a mídia de uma versão na faixa da biblioteca (criando o cartão se preciso).
      * @param {import('./publicacao.js').ManifestoPublicacao} manifesto
      * @param {{ verificarHash: boolean, confirmado: boolean }} p
      * @returns {Promise<{ ok: true, faixa: FaixaBiblioteca, aplicada: boolean } | { ok: false, aguardandoConfirmacao?: boolean, versaoEmUso?: number, motivo: string }>}
@@ -98,7 +90,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
     }
 
     /**
-     * Executa (ou repete) uma integração registrada. Idempotente: repetir não duplica faixa nem cena.
+     * Executa (ou repete) uma integração registrada, sem duplicar faixa nem cena.
      * @param {string} integracaoId
      * @param {{ confirmarTrocaDeVersao?: boolean }} [p]
      */
@@ -140,8 +132,8 @@ export function criarIntegracaoBiblioteca(opcoes) {
     }
 
     /**
-     * Ponto de entrada da UI depois do render: publica (ST12a), registra a integração pendente e tenta integrar.
-     * Falha de publicação não deixa nada. Falha de integração deixa a publicação durável e a pendência registrada.
+     * Depois do render: publica, registra a pendência e tenta integrar. Falha de integração mantém a publicação
+     * durável e a pendência registrada.
      * @param {Parameters<ReturnType<typeof import('./publicacao.js').criarServicoPublicacoes>['publicar']>[0] & { confirmarTrocaDeVersao?: boolean }} p
      */
     async function publicarEIntegrar(p) {
@@ -154,16 +146,15 @@ export function criarIntegracaoBiblioteca(opcoes) {
         return { ...r, manifesto: pub.manifesto };
     }
 
-    /** Confirma a troca de versão de uma integração que aguardava (`aguardandoConfirmacao`). @param {string} integracaoId */
+    /** @param {string} integracaoId */
     const confirmarVersao = (integracaoId) => integrar(integracaoId, { confirmarTrocaDeVersao: true });
 
     /**
-     * Catálogo leve ao iniciar: registra, SEM áudio, as publicações já integradas (na última versão confirmada) e
-     * resolve as mídias em segundo plano; depois tenta as pendências que não dependem de confirmação.
+     * Registra, sem áudio, as publicações integradas (última versão confirmada) e resolve as mídias em segundo plano.
      * @param {{ signal?: AbortSignal }} [p]
      */
     async function carregarCatalogo(p = {}) {
-        const integradas = (await servico.listarIntegracoes({ estado: 'integrada' }));
+        const integradas = await servico.listarIntegracoes({ estado: 'integrada' });
         /** @type {Map<string, number>} */
         const versaoPorPublicacao = new Map();
         for (const i of integradas) versaoPorPublicacao.set(i.publicacaoId, Math.max(versaoPorPublicacao.get(i.publicacaoId) ?? 0, i.versao));
@@ -181,8 +172,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
     }
 
     /**
-     * Resolve em segundo plano, uma por vez, a mídia (Blob, sem hash e sem decodificar) das faixas registradas e então
-     * integra as pendências sem conflito de versão.
+     * Resolve uma a uma a mídia (sem hash, sem decodificar) e integra as pendências sem conflito de versão.
      * @param {FaixaBiblioteca[]} faixas
      * @param {{ signal?: AbortSignal }} p
      */
@@ -210,7 +200,7 @@ export function criarIntegracaoBiblioteca(opcoes) {
         return { prontas, falhas, integradas };
     }
 
-    /** Aplica as trocas de versão que esperavam a faixa parar. Chame quando alguma faixa parar ou uma cena for ativada. */
+    /** Aplica as trocas que esperavam a faixa parar. */
     function aplicarTrocasPendentes() {
         let aplicadas = 0;
         for (const [publicacaoId, troca] of [...trocasPendentes]) {
@@ -227,7 +217,6 @@ export function criarIntegracaoBiblioteca(opcoes) {
         return aplicadas;
     }
 
-    /** Integrações pendentes (inclui as que aguardam confirmação de versão). */
     const listarPendencias = () => servico.listarIntegracoes({ estado: 'pendente' });
 
     return Object.freeze({ publicarEIntegrar, integrar, confirmarVersao, carregarCatalogo, aplicarTrocasPendentes, listarPendencias });

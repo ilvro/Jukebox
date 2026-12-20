@@ -1,13 +1,12 @@
 // @ts-check
-// Liga o catálogo de publicações do Studio à biblioteca (ST12b). Carregado por `import()` dinâmico em ocioso, fora do
-// caminho crítico do boot (ver o final de `upload-song.js`): abre o IndexedDB do Studio só aqui e nunca decodifica áudio.
+// Liga o catálogo de publicações do Studio à biblioteca. Carregado por `import()` em ocioso (ver `upload-song.js`).
 
-/** Mesmo valor de `NOME_BANCO_STUDIO` (repositorio.js), repetido aqui para não carregar o repositório só para checar. */
+/** Igual a `NOME_BANCO_STUDIO` (repositorio.js), repetido para não carregar o repositório só para checar. */
 export const NOME_BANCO_STUDIO_BOOT = 'jukebox-studio-v1';
 
 /**
- * Checagem barata: o banco do Studio já existe? Abrir um banco inexistente o cria, e quem nunca usou o Studio não deve
- * ganhar um. `false` só quando `indexedDB.databases()` existe e o banco não está na lista; sem a API, `true` (abre normal).
+ * O banco do Studio já existe? Abrir um inexistente o cria, e quem nunca usou o Studio não deve ganhar um. `false` só
+ * quando `indexedDB.databases()` existe e não lista o banco.
  * @param {{ databases?: () => Promise<Array<{ name?: string }>> } | null | undefined} idb
  * @param {string} [nome]
  */
@@ -20,15 +19,14 @@ export async function bancoStudioExiste(idb, nome = NOME_BANCO_STUDIO_BOOT) {
     }
 }
 
-/** Chave em que a instância única fica exposta ({ integracao, servico }); `integracao-navegador.js` a reutiliza. */
+/** Chave da instância única na `globalThis`. */
 export const CHAVE_CATALOGO_PUBLICADO = '__jukeboxCatalogoPublicado';
 /** @type {WeakMap<object, Promise<any>>} */
 const emAndamento = new WeakMap();
 
 /**
- * Instância ÚNICA da integração de publicações (serviço, biblioteca, cenas e escuta de `jukeboxMixMudou`/`sceneActivated`/
- * atalhos), criada na primeira chamada e devolvida igual nas seguintes, seja pelo boot do catálogo ou pelo Studio ao publicar
- * pela primeira vez. Não carrega o catálogo (isso é `iniciarCatalogoPublicado`).
+ * Instância ÚNICA da integração (serviço, adaptadores e escutas de eventos), criada na primeira chamada e reutilizada
+ * pelo boot e pelo Studio. Não carrega o catálogo.
  * @param {{ doc?: Document, alvo?: any, repositorio?: any, servico?: any, biblioteca?: any, cenas?: any }} [opcoes]
  * @returns {Promise<{ integracao: ReturnType<typeof import('./integracao.js').criarIntegracaoBiblioteca>, servico: any, repositorio: any }>}
  */
@@ -61,7 +59,7 @@ export function obterCatalogoPublicado(opcoes = {}) {
 }
 
 /**
- * Boot: se o banco do Studio existe, obtém a instância única e carrega o catálogo (sem decodificar áudio).
+ * Boot: se o banco do Studio existe, obtém a instância e carrega o catálogo.
  * @param {{ doc?: Document, alvo?: any, indexedDB?: any, repositorio?: any, servico?: any, biblioteca?: any, cenas?: any }} [opcoes]
  */
 export async function iniciarCatalogoPublicado(opcoes = {}) {

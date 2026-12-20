@@ -1,24 +1,17 @@
 // @ts-check
-// Como uma faixa de cena é achada entre as faixas carregadas quando há publicações do Studio (ST12b).
-// Puro, sem DOM: `scenes.js` passa a correspondência legada (por título/arquivo) e este módulo decide a precedência.
-//
-// Regras:
-// - A faixa de cena com `publicacaoId` resolve pela publicação, e só por ela, enquanto a publicação estiver no
-//   catálogo carregado. Se a mídia ainda não foi resolvida em segundo plano, a faixa conta como FALTANTE (nunca
-//   cai num título igual de outra faixa).
-// - Publicação que não está no catálogo (ex.: cena importada de outro navegador) cai no fallback legado, mas só
-//   entre faixas que NÃO são publicações.
-// - Faixa de cena sem `publicacaoId` (cenas antigas) usa a correspondência legada só entre faixas que não são
-//   publicações; uma publicação nunca assume a identidade de uma faixa legada por ter o mesmo nome. O ID de sessão
-//   (`songId`) continua valendo para qualquer faixa.
+// Como uma faixa de cena é achada entre as faixas carregadas (puro; `scenes.js` passa a correspondência legada).
+// - Com `publicacaoId` e a publicação no catálogo: resolve só por ela; sem mídia pronta, é FALTANTE (nunca cai num
+//   título igual de outra faixa).
+// - Com `publicacaoId` fora do catálogo: fallback legado, só entre faixas que não são publicações.
+// - Sem `publicacaoId`: legado só entre não publicações; `songId` vale para qualquer faixa.
 
 /**
  * @typedef {Object} DadosPublicacaoFaixa
  * @property {string} publicacaoId
- * @property {number} versao Versão em uso na biblioteca (a confirmada pelo usuário).
- * @property {boolean} pronta A mídia já foi resolvida do banco e a faixa pode tocar.
- * @property {boolean} [efeitosImpressos] Os efeitos do Studio já estão no WAV; os do Jukebox começam desativados.
- * @property {number} [versaoPendente] Versão confirmada que entra na próxima ativação (faixa estava tocando).
+ * @property {number} versao Versão em uso.
+ * @property {boolean} pronta Mídia resolvida; a faixa pode tocar.
+ * @property {boolean} [efeitosImpressos]
+ * @property {number} [versaoPendente] Entra na próxima ativação (a faixa tocava).
  */
 
 /** @param {any} state @returns {DadosPublicacaoFaixa | null} */
@@ -27,7 +20,7 @@ export function dadosDePublicacao(state) {
     return p && typeof p.publicacaoId === 'string' ? p : null;
 }
 
-/** Campos de identidade que entram na faixa da cena (`scene-build.js` espalha a identidade). @param {any} state */
+/** @param {any} state */
 export function identidadeDePublicacao(state) {
     const p = dadosDePublicacao(state);
     return p ? { publicacaoId: p.publicacaoId, publicacaoVersao: p.versao } : {};

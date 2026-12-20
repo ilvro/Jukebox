@@ -1,21 +1,12 @@
 // @ts-check
-// Contrato de mídia dos itens de `preset_metadata.json` (ST13a): leitura explícita de formato de áudio com fallback legado.
-//
-// Item antigo (sem `midia`): o áudio é `<título>.mp3` e a miniatura `<título>.jpg`, exatamente como sempre foi. Nada é
-// exigido de presets antigos. Item novo pode trazer:
-//
-//   "midia": { "versao": 1,
-//              "audio":  { "arquivo": "Taverna.wav", "formato": "wav", "mime": "audio/wav",
-//                          "hash": "<sha-256 hex>", "publicacaoId": "...", "publicacaoVersao": 2 },
-//              "imagem": { "arquivo": "Taverna.jpg" } }
-//
-// `formato` e `mime` devem concordar entre si e com a extensão de `arquivo`; o cabeçalho do arquivo (RIFF/WAVE ou
-// ID3/quadro MPEG) é conferido na leitura. Nada aqui converte, renomeia nem decodifica áudio; é puro, sem DOM nem rede.
-// A ESCRITA do metadado novo é da ST13b: aqui só se lê.
+// Contrato de mídia dos itens de `preset_metadata.json`: leitura explícita do formato de áudio, com fallback legado e
+// escrita planejada. Item sem `midia` = `<título>.mp3` + `<título>.jpg`, como sempre. Item novo pode trazer
+// `midia: { versao: 1, audio: { arquivo, formato, mime, hash, publicacaoId, publicacaoVersao }, imagem: { arquivo } }`;
+// `formato`, `mime` e extensão devem concordar e o cabeçalho (RIFF/WAVE ou ID3/quadro MPEG) é conferido na leitura.
+// Puro, sem DOM nem rede; nada aqui converte, renomeia nem decodifica áudio.
 
 export const VERSAO_MIDIA_PRESET = 1;
 
-/** Formatos de áudio de preset reconhecidos. */
 export const FORMATOS_AUDIO_PRESET = Object.freeze({
     mp3: Object.freeze({ extensao: 'mp3', mime: 'audio/mpeg', mimesAceitos: Object.freeze(['audio/mpeg', 'audio/mp3']) }),
     wav: Object.freeze({ extensao: 'wav', mime: 'audio/wav', mimesAceitos: Object.freeze(['audio/wav', 'audio/x-wav', 'audio/wave']) }),
@@ -35,7 +26,7 @@ export const CODIGOS_PRESET_FORMATO = Object.freeze({
 /**
  * @typedef {Object} MidiaExplicita
  * @property {'wav' | 'mp3'} formato
- * @property {string} mime Mime canônico do formato (o declarado é validado, mas o canônico é o usado).
+ * @property {string} mime Canônico (o declarado é só validado).
  * @property {string} arquivoAudio
  * @property {string} arquivoImagem
  * @property {string | null} hash
@@ -51,7 +42,7 @@ const rotuloDoItem = (item) => String(item?.currentTitle ?? item?.title ?? '(sem
 /** @param {any} item @param {string} codigo @param {string} detalhe @returns {FalhaFormato} */
 const falha = (item, codigo, detalhe) => ({ ok: false, codigo, item: rotuloDoItem(item), mensagem: `Item "${rotuloDoItem(item)}": ${detalhe}` });
 
-/** Extensão em minúsculas sem ponto ('' se não houver). @param {string} nome */
+/** @param {string} nome */
 export function extensaoDoNome(nome) {
     const m = /\.([^./\\]+)$/.exec(nome);
     return m ? m[1].toLowerCase() : '';
@@ -68,8 +59,7 @@ function nomeSimples(nome) {
 }
 
 /**
- * Lê o metadado `midia` de um item. Sem `midia`: `{ ok: true, explicita: false }` (resolução legada). Com `midia`
- * malformada ou incoerente: falha com o item indicado, sem cair no legado (não adivinhar arquivo).
+ * Lê `midia` de um item. Ausente: `explicita: false` (legado). Malformada: falha, sem cair no legado.
  * @param {any} item
  * @returns {{ ok: true, explicita: false } | ({ ok: true, explicita: true } & MidiaExplicita) | FalhaFormato}
  */
@@ -105,8 +95,7 @@ export function lerMidiaDoItem(item) {
 }
 
 /**
- * Descobre quais arquivos do preset pertencem ao item. Legado: o primeiro candidato de título que tenha `.mp3` E `.jpg`
- * (mesma regra de sempre). Explícito: os nomes declarados, que precisam existir.
+ * Arquivos do item. Legado: o primeiro título candidato com `.mp3` E `.jpg`. Explícito: os nomes declarados, que devem existir.
  * @param {{ item: any, titulosCandidatos: string[], temArquivo: (nome: string) => boolean }} p
  * @returns {{ ok: true, explicita: boolean, formato: 'wav' | 'mp3', mime: string, fileTitle: string, nomeAudio: string, nomeImagem: string, hash: string | null, publicacaoId: string | null, publicacaoVersao: number | null } | FalhaFormato}
  */
@@ -128,7 +117,7 @@ export function resolverArquivosDoItem({ item, titulosCandidatos, temArquivo }) 
 }
 
 /**
- * Formato pelos primeiros bytes: WAV (`RIFF....WAVE`) ou MP3 (`ID3` ou sincronismo de quadro MPEG, 11 bits em 1).
+ * Formato pelos primeiros bytes: WAV (`RIFF....WAVE`) ou MP3 (`ID3` ou sincronismo MPEG, 11 bits em 1).
  * @param {Uint8Array} bytes
  * @returns {'wav' | 'mp3' | null}
  */
@@ -142,7 +131,7 @@ export function detectarFormatoPorBytes(bytes) {
 }
 
 /**
- * Confere o cabeçalho de um arquivo de item explícito contra o formato declarado. Item legado não passa por aqui.
+ * Confere o cabeçalho de um item explícito contra o formato declarado.
  * @param {{ item: any, nomeArquivo: string, formato: 'wav' | 'mp3', bytes: Uint8Array }} p
  * @returns {{ ok: true } | FalhaFormato}
  */
@@ -156,7 +145,7 @@ export function conferirCabecalhoDoItem({ item, nomeArquivo, formato, bytes }) {
 }
 
 /**
- * Hash SHA-256 (hex) conferido contra o declarado, quando houver. Quem chama calcula o hash (ex.: `calcularSha256Bytes`).
+ * Confere o SHA-256 calculado pelo chamador contra o declarado, se houver.
  * @param {{ item: any, nomeArquivo: string, hashDeclarado: string | null, hashCalculado: string }} p
  * @returns {{ ok: true } | FalhaFormato}
  */
@@ -166,7 +155,7 @@ export function conferirHashDoItem({ item, nomeArquivo, hashDeclarado, hashCalcu
 }
 
 /**
- * Nomes de arquivo do item para URL estática (presets padrão em `sample/`): explícito usa o declarado, legado `.mp3`/`.jpg`.
+ * Nomes de arquivo do item para URL estática (presets em `sample/`).
  * @param {any} item
  * @returns {{ ok: true, audio: string, imagem: string, formato: 'wav' | 'mp3', explicita: boolean } | FalhaFormato}
  */
@@ -178,23 +167,19 @@ export function nomesEstaticosDoItem(item) {
     return { ok: true, audio: midia.arquivoAudio, imagem: midia.arquivoImagem, formato: midia.formato, explicita: true };
 }
 
-// --- Escrita (ST13b) ---------------------------------------------------------------------------------------------------
-// Planejar ANTES de escrever (puro) e executar com E/S injetada. Regras:
-// - Item MP3 comum (legado) continua sem `midia`: reescrever um preset antigo sem mudanças gera o mesmo manifesto, e o
-//   único arquivo novo possível é o que faltava. `midia` só é gravada para áudio que não é MP3, para publicações do Studio
-//   (publicacaoId/versão/hash) e para item que já veio com `midia` explícita.
-// - Áudio editado no Jukebox perde `hash`/`publicacaoId` (deixa de ser o arquivo publicado); o formato vem dos bytes.
-// - Arquivos novos são gravados primeiro; o manifesto só é gravado depois de todos confirmados; arquivos antigos só são
-//   removidos depois do manifesto, e nunca os que outro item ainda referencia.
+// --- Escrita ---
+// Planejar (puro) e depois executar com E/S injetada. Item MP3 comum continua sem `midia` (reescrever um preset antigo
+// gera o mesmo manifesto); `midia` só vai para áudio não MP3, publicações do Studio e itens já explícitos. Áudio editado
+// no Jukebox perde `hash`/`publicacaoId`. Ordem: arquivos novos, manifesto, remoção dos antigos não referenciados.
 
-/** Acima disto o hash declarado não é conferido na carga (ler o arquivo inteiro custaria memória e tempo). */
+/** Acima disto o hash declarado não é conferido na carga (custo de memória e tempo). */
 export const LIMITE_BYTES_VERIFICAR_HASH = 64 * 1024 * 1024;
 
 /** @param {'wav' | 'mp3'} formato */
 export const extensaoDoFormato = (formato) => FORMATOS_AUDIO_PRESET[formato].extensao;
 
 /**
- * Formato dos bytes de um Blob/File (lê só o começo); `null` se não for WAV nem MP3 reconhecível.
+ * Formato de um Blob/File lendo só o começo.
  * @param {Blob} blob
  * @returns {Promise<'wav' | 'mp3' | null>}
  */
@@ -203,7 +188,7 @@ export async function detectarFormatoDoBlob(blob) {
 }
 
 /**
- * Objeto `midia` a gravar para um item, ou `undefined` quando o item é MP3 legado (nada de novo no manifesto).
+ * Objeto `midia` a gravar, ou `undefined` para MP3 legado.
  * @param {{ formato: 'wav' | 'mp3', nomeAudio: string, nomeImagem: string, explicitoPersistido?: boolean, publicacao?: { publicacaoId: string, versao?: number | null, hash?: string | null } | null }} p
  */
 export function midiaParaGravar({ formato, nomeAudio, nomeImagem, explicitoPersistido = false, publicacao = null }) {
@@ -217,20 +202,20 @@ export function midiaParaGravar({ formato, nomeAudio, nomeImagem, explicitoPersi
 
 /**
  * @typedef {Object} ItemEscrita
- * @property {string} chave Identifica o item (id da música na tela).
- * @property {string} tituloAtual Título atual, já em `encodeURIComponent` (vira `currentTitle`).
- * @property {string | null} tituloPersistido `currentTitle` salvo antes (`dataset.presetTitle`); `null` = música nova.
- * @property {string | null} fileTitlePersistido Título do arquivo salvo antes (`dataset.fileTitle`).
- * @property {{ arquivo: string, formato: 'wav' | 'mp3' } | null} [audioPersistido] Áudio de um item com `midia` explícita (`dataset.audioFileName`/`audioFormat`).
- * @property {string | null} [imagemPersistida] Nome da miniatura salva antes, se não for `<fileTitle>.jpg`.
- * @property {boolean} audioEditado O áudio foi editado no Jukebox (`dataset.audioEdited`).
- * @property {'wav' | 'mp3' | null} [formatoNovo] Formato dos bytes que serão gravados (só necessário se o áudio vai ser gravado de novo).
+ * @property {string} chave
+ * @property {string} tituloAtual Já em `encodeURIComponent` (vira `currentTitle`).
+ * @property {string | null} tituloPersistido `null` = música nova.
+ * @property {string | null} fileTitlePersistido
+ * @property {{ arquivo: string, formato: 'wav' | 'mp3' } | null} [audioPersistido] Item com `midia` explícita.
+ * @property {string | null} [imagemPersistida] Se não for `<fileTitle>.jpg`.
+ * @property {boolean} audioEditado
+ * @property {'wav' | 'mp3' | null} [formatoNovo] Formato dos bytes a gravar.
  * @property {{ publicacaoId: string, versao?: number | null, hash?: string | null } | null} [publicacao]
- * @property {Record<string, unknown>} campos Demais campos do manifesto (genres, tags, folder, markers, hotkey...).
+ * @property {Record<string, unknown>} campos Demais campos do manifesto.
  */
 
 /**
- * Nomes de arquivo cuja existência o plano consulta (para quem precisa buscá-los no disco antes de planejar).
+ * Nomes cuja existência o plano consulta (para buscá-los no disco antes de planejar).
  * @param {ItemEscrita[]} itens
  * @returns {string[]}
  */
@@ -250,7 +235,7 @@ export function nomesParaVerificar(itens) {
 }
 
 /**
- * Tira da lista de remoção os arquivos que algum item do manifesto final (inclusive os que entraram por fora) ainda usa.
+ * Tira da remoção os arquivos que ainda são usados por algum item do manifesto final.
  * @param {string[]} removerDepois
  * @param {any[]} entradasManifesto
  */
@@ -264,8 +249,20 @@ export function removerReferenciados(removerDepois, entradasManifesto) {
 }
 
 /**
- * Plano de escrita de um preset. `modo: 'pasta'` (handle: verifica o disco, copia a partir do arquivo antigo se a fonte
- * falhar) ou `'zip'` (fallback do navegador: só o que a tela tem). Não toca em nada.
+ * Decide nome e gravação de um arquivo (áudio ou imagem) do item.
+ * @param {{ modo: 'pasta' | 'zip', existe: (nome: string) => boolean, alvo: string, persistido: string | null, explicito: boolean, forcar: boolean }} p
+ */
+function decidirArquivo({ modo, existe, alvo, persistido, explicito, forcar }) {
+    const antigoExiste = Boolean(persistido && existe(persistido));
+    if (forcar) return { nome: alvo, gravar: true };
+    if (explicito && antigoExiste) return { nome: /** @type {string} */ (persistido), gravar: false };
+    if (modo === 'pasta') return { nome: alvo, gravar: !existe(alvo) };
+    const tem = existe(alvo) || antigoExiste;
+    return { nome: tem && antigoExiste ? /** @type {string} */ (persistido) : alvo, gravar: !tem };
+}
+
+/**
+ * Plano de escrita de um preset. `'pasta'` verifica o disco; `'zip'` (fallback) só tem o que a tela tem. Não toca em nada.
  * @param {{
  *   modo: 'pasta' | 'zip', itens: ItemEscrita[], existe: (nome: string) => boolean,
  *   apagados?: Array<{ fileTitle: string, audio?: string | null, imagem?: string | null }>,
@@ -298,39 +295,12 @@ export function planejarEscritaPreset({ modo, itens, existe, apagados = [], exte
         const alvoAudio = `${i.tituloAtual}.${extensaoDoFormato(formato)}`;
         const alvoImagem = `${i.tituloAtual}.jpg`;
 
-        // áudio: gravar de novo ou manter o arquivo que já existe
-        let audioNome = alvoAudio;
-        let gravaAudio;
-        if (regravaAudio || tituloMudou) {
-            gravaAudio = true;
-        } else if (explicito && audioP && existe(audioP)) {
-            audioNome = audioP; gravaAudio = false;
-        } else if (modo === 'pasta') {
-            gravaAudio = !existe(alvoAudio);
-        } else {
-            const tem = existe(alvoAudio) || Boolean(audioP && existe(audioP));
-            gravaAudio = !tem;
-            if (tem && audioP && existe(audioP)) audioNome = audioP;
-        }
-        // imagem
-        let imagemNome = alvoImagem;
-        let gravaImagem;
-        if (novo || tituloMudou) {
-            gravaImagem = true;
-        } else if (explicito && imagemP && existe(imagemP)) {
-            imagemNome = imagemP; gravaImagem = false;
-        } else if (modo === 'pasta') {
-            gravaImagem = !existe(alvoImagem);
-        } else {
-            const tem = existe(alvoImagem) || Boolean(imagemP && existe(imagemP));
-            gravaImagem = !tem;
-            if (tem && imagemP && existe(imagemP)) imagemNome = imagemP;
-        }
-        for (const [tipo, nome] of /** @type {const} */ ([['audio', audioNome], ['imagem', imagemNome]])) {
+        const { nome: audioNome, gravar: gravaAudio } = decidirArquivo({ modo, existe, alvo: alvoAudio, persistido: audioP, explicito, forcar: regravaAudio || tituloMudou });
+        const { nome: imagemNome, gravar: gravaImagem } = decidirArquivo({ modo, existe, alvo: alvoImagem, persistido: imagemP, explicito, forcar: novo || tituloMudou });
+        for (const nome of [audioNome, imagemNome]) {
             const dono = alvos.get(nome);
             if (dono !== undefined && dono !== i.chave) return falha({ currentTitle: i.tituloAtual }, CODIGOS_PRESET_FORMATO.NOME_INVALIDO, `dois itens apontariam para o arquivo "${nome}".`);
             alvos.set(nome, i.chave);
-            void tipo;
         }
         const copiarAudio = gravaAudio && !novo && audioP && formatoP === formato ? audioP : null;
         const copiarImagem = gravaImagem && !novo && imagemP ? imagemP : null;
@@ -339,7 +309,7 @@ export function planejarEscritaPreset({ modo, itens, existe, apagados = [], exte
         if (audioP && audioP !== audioNome) antigos.add(audioP);
         if (imagemP && imagemP !== imagemNome) antigos.add(imagemP);
         const publicacao = i.audioEditado ? null : (i.publicacao ?? null);
-        const midia = midiaParaGravar({ formato, nomeAudio: audioNome, nomeImagem: imagemNome, explicitoPersistido: explicito && !i.audioEditado ? true : false, publicacao });
+        const midia = midiaParaGravar({ formato, nomeAudio: audioNome, nomeImagem: imagemNome, explicitoPersistido: explicito && !i.audioEditado, publicacao });
         planos.push({
             chave: i.chave, tituloAtual: i.tituloAtual, fileTitleFinal: semExtensao(audioNome),
             audio: { nome: audioNome, formato, mime: FORMATOS_AUDIO_PRESET[formato].mime, gravar: gravaAudio, copiarDe: copiarAudio },
@@ -360,9 +330,7 @@ export function planejarEscritaPreset({ modo, itens, existe, apagados = [], exte
 }
 
 /**
- * Executa um plano com E/S injetada: grava arquivos (um erro interrompe TUDO antes do manifesto, com o item indicado),
- * grava o manifesto e só então remove os arquivos antigos (falha ao remover não desfaz nada). Nunca grava manifesto
- * apontando para arquivo que não foi confirmado.
+ * Executa o plano: um erro de arquivo interrompe tudo antes do manifesto; falha ao remover não desfaz nada.
  * @param {{
  *   plano: Extract<ReturnType<typeof planejarEscritaPreset>, { ok: true }>,
  *   entradasManifesto?: Record<string, unknown>[],
@@ -404,12 +372,11 @@ export async function executarPlanoDePreset({ plano, entradasManifesto, io }) {
     return { ok: true, gravados, removidos, falhasAoRemover };
 }
 
-// --- Recepção (receberMusicaNoPlayer) ------------------------------------------------------------------------------------
+// --- Recepção (receberMusicaNoPlayer) ---
 
 /**
- * Negocia o formato de uma música recebida de fora (base64 já decodificado em `bytes`). Sem declaração do chamador a
- * recepção continua MP3 (como sempre); declaração (`dados.formato`/`dados.mime`/`dados.arquivo` ou `dados.item.midia`) é
- * validada contra os bytes. WAV sem declaração é recusado, nunca rotulado como .mp3.
+ * Negocia o formato de uma música recebida de fora. Sem declaração (`dados.formato`/`mime`/`arquivo` ou `item.midia`)
+ * é MP3; WAV sem declaração é recusado; declaração é validada contra os bytes.
  * @param {{ dados: any, bytes: Uint8Array }} p
  * @returns {{ ok: true, formato: 'wav' | 'mp3', mime: string, nomeAudio: string, declarada: boolean } | { ok: false, motivo: string }}
  */

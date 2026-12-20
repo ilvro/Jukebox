@@ -1,13 +1,12 @@
 // @ts-check
-// Adaptadores do navegador para `integracao.js` (ST12b): cartões da biblioteca pelo player e cenas por `scenes.js`.
-// Só este módulo (e `catalogo-boot.js`) importa player/scenes; carregue-o sob demanda, nunca no boot.
+// Adaptadores do navegador para `integracao.js`: cartões pelo player e cenas por `scenes.js`. Carregue sob demanda.
 
 import { addSongToPlayer, definirFonteDaFaixa } from '../player.js';
 import { registrarCenaIntegrada } from '../scenes.js';
 import { getAllSongStates } from '../song-state.mjs';
 import { dadosDePublicacao } from './resolucao-cena.mjs';
 
-/** Atalhos (teclas) dos cartões publicados, por `publicacaoId`: o preset não os guarda. */
+/** Atalhos dos cartões publicados, por `publicacaoId` (o preset não os guarda). */
 export const CHAVE_ATALHOS_PUBLICADOS = 'jukebox-publicacoes-atalhos-v1';
 
 /** @param {any} state @returns {import('./integracao.js').FaixaBiblioteca | null} */
@@ -57,7 +56,7 @@ export function criarBibliotecaNavegador(opcoes = {}) {
             const capa = doc.createElement('img');
             capa.alt = manifesto.nome;
             item.append(titulo, meta, capa);
-            // Sem áudio (nasce em `definirFonte`) e sem efeitos ativos: os efeitos do Studio já estão impressos no WAV.
+            // Sem áudio até `definirFonte`; efeitos do Studio já estão impressos no WAV.
             addSongToPlayer(item, null, null, {
                 publicacao: { publicacaoId: manifesto.publicacaoId, versao: manifesto.versao, hash: manifesto.hash, pronta: false, efeitosImpressos: true },
             });
@@ -72,7 +71,7 @@ export function criarBibliotecaNavegador(opcoes = {}) {
         },
         definirFonte: (songId, blob) => definirFonteDaFaixa(songId, blob),
         notificar: () => { doc.dispatchEvent(new Event('songsUpdated')); },
-        /** Grava (ou apaga) o atalho de um cartão publicado depois de o usuário mudá-lo. @param {string} songId */
+        /** @param {string} songId */
         lembrarAtalho(songId) {
             const state = getAllSongStates().find((s) => s.id === songId);
             const p = dadosDePublicacao(state);

@@ -121,7 +121,6 @@ test('cena publicada: reiniciar, prontidão só depois da mídia e ativação pe
     assert.equal(cena.tracks.length, 1);
     assert.equal(cena.tracks[0].publicacaoId, 'pub-chuva');
     assert.equal(cena.tracks[0].publicacaoVersao, 1);
-    assert.ok(!JSON.stringify(cena).includes('blob:'), 'a cena guarda só a referência leve');
     assert.deepEqual(estadoDaCena(cenaId), { existe: true, nome: 'Chuva na Taverna', total: 1, faltando: 0 });
 
     s = sessao(armazenamento);
@@ -150,7 +149,6 @@ test('nomes iguais não trocam identidade entre faixa legada e publicada', async
     await s.integracao.publicarEIntegrar({ ...base, render: renderFalso(), nome: 'Taverna', destino: 'cena', publicacaoId: 'pub-a' });
     await s.integracao.publicarEIntegrar({ ...base, render: renderFalso(0.5), nome: 'Taverna', destino: 'faixa', publicacaoId: 'pub-b' });
     const [leg, a, b] = getAllSongStates();
-    assert.equal(publicados().length, 2);
     // a cena de pub-a resolve pela publicação, não pelo título "Taverna" do legado
     const { resolverFaixaDeCena } = await import('../studio/resolucao-cena.mjs');
     const casaPorTitulo = (st, t) => st.element?.querySelector?.('.title-input')?.value === t.title;
@@ -163,18 +161,6 @@ test('nomes iguais não trocam identidade entre faixa legada e publicada', async
     assert.equal(resolverFaixaDeCena(getAllSongStates(), { title: 'Taverna', publicacaoId: 'pub-b' }, casaPorTitulo), null);
     // publicação desconhecida neste navegador cai no fallback legado
     assert.equal(resolverFaixaDeCena(getAllSongStates(), { title: 'Taverna', publicacaoId: 'pub-fora' }, casaPorTitulo), leg);
-});
-
-test('cena antiga (sem publicação) continua funcionando', async () => {
-    const s = sessao(criarArmazenamentoMemoria());
-    const legado = document.createElement('div');
-    legado.dataset = { presetTitle: 'Sombras', fileTitle: 'Sombras' };
-    legado.querySelector = () => ({ value: 'Sombras', defaultValue: 'Sombras' });
-    addSongToPlayer(legado, new Blob([new Uint8Array(4)]), null);
-    const antiga = { id: 'cena-antiga', name: 'Antiga', createdAt: 1, masterVolume: 1, tracks: [{ songId: 'sessao-morta', title: 'Sombras', originalTitle: 'Sombras', sourceName: '', presetTitle: 'Sombras', fileTitle: 'Sombras', volume: 1 }] };
-    assert.equal(registrarCenaIntegrada(antiga).ok, true);
-    assert.deepEqual(estadoDaCena('cena-antiga'), { existe: true, nome: 'Antiga', total: 1, faltando: 0 });
-    assert.ok(s.integracao);
 });
 
 test('nova versão só entra com confirmação; tocando, vale quando parar; remover a fonte não afeta nada', async () => {

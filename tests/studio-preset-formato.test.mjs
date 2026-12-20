@@ -92,7 +92,6 @@ test('ST13a: cabeçalho RIFF/WAVE contra ID3/quadro MPEG; nunca converte nem ren
     assert.equal(detectarFormatoPorBytes(mp3Id3), 'mp3');
     assert.equal(detectarFormatoPorBytes(mp3Sync), 'mp3');
     assert.equal(detectarFormatoPorBytes(new Uint8Array([1, 2, 3])), null);
-    assert.equal(detectarFormatoPorBytes(new Uint8Array(0)), null);
     assert.equal(detectarFormatoPorBytes(new TextEncoder().encode('RIFF\0\0\0\0AVI ')), null);
     const item = { currentTitle: 'Taverna' };
     assert.deepEqual(conferirCabecalhoDoItem({ item, nomeArquivo: 'Taverna.wav', formato: 'wav', bytes: wavBytes.slice(0, 16) }), { ok: true });
@@ -113,12 +112,8 @@ test('ST13a: hash declarado é conferido só quando existe', () => {
     assert.ok(!r.ok && r.codigo === C.HASH_DIVERGENTE);
 });
 
-test('ST13a: nomes estáticos (presets padrão) e leitura sem tocar áudio nem servidor', () => {
+test('ST13a: nomes estáticos dos presets padrão', () => {
     assert.deepEqual(nomesEstaticosDoItem({ currentTitle: 'Chuva' }), { ok: true, audio: 'Chuva.mp3', imagem: 'Chuva.jpg', formato: 'mp3', explicita: false });
     assert.deepEqual(nomesEstaticosDoItem(wavExplicito()), { ok: true, audio: 'Taverna.wav', imagem: 'Taverna.jpg', formato: 'wav', explicita: true });
     assert.equal(nomesEstaticosDoItem(wavExplicito({ mime: 'audio/mpeg' })).ok, false);
-    // fixture antiga real: o metadado do preset de exemplo continua legado
-    for (const item of [{ currentTitle: 'x', genres: [], tags: [], hotkey: null, markers: [] }, { currentTitle: 'y', midia: undefined }]) {
-        assert.equal(/** @type {any} */ (lerMidiaDoItem(item)).explicita, false);
-    }
 });

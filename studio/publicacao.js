@@ -1,13 +1,8 @@
 // @ts-check
-// Publicações do Studio (ST12a): WAV renderizado + manifesto, guardados no store `publications` como versões
-// imutáveis, independentes do projeto, das fontes e de `derived`. Também guarda as pendências de integração
-// (estado `pendente`/`integrada`/`descartada`, idempotentes por ID) que ST12b consome no player/cenas.
-//
-// Não existe transação única entre o IndexedDB do Studio e o `localStorage` das cenas: por isso a mídia e o
-// manifesto são gravados (e verificados) ANTES de qualquer integração, e a integração é uma pendência
-// retomável, nunca um efeito colateral da publicação.
-//
-// A URL de reprodução (`URL.createObjectURL`) nasce em `resolver` e é revogada em `liberar`; nunca é persistida.
+// Publicações do Studio (ST12a): WAV + manifesto como versões imutáveis no store `publications`, mais as
+// pendências de integração (idempotentes por ID). Não há transação entre o IndexedDB e o `localStorage` das cenas:
+// a mídia é gravada antes de qualquer integração, que é uma pendência retomável. A URL de reprodução nasce em
+// `resolver`, é revogada em `liberar` e nunca é persistida.
 
 import { calcularSha256Bytes } from './midias.js';
 import { BYTES_CABECALHO_WAV } from './wav.mjs';
@@ -35,10 +30,10 @@ export const CODIGOS_PUBLICACAO = Object.freeze({
 
 /**
  * @typedef {Object} ManifestoPublicacao
- * @property {string} publicacaoId ID estável da publicação (todas as versões compartilham).
- * @property {number} versao Inteiro >= 1; cada nova versão incrementa.
+ * @property {string} publicacaoId Compartilhado por todas as versões.
+ * @property {number} versao Inteiro >= 1.
  * @property {string} projectId
- * @property {number} projectRevision Revisão congelada que originou o áudio.
+ * @property {number} projectRevision
  * @property {string} nome
  * @property {'faixa' | 'sfx' | 'cena'} destino
  * @property {'wav'} formato
@@ -46,9 +41,9 @@ export const CODIGOS_PUBLICACAO = Object.freeze({
  * @property {number} canais
  * @property {number} sampleRate
  * @property {number} quadros
- * @property {number} picoAmostra Pico de amostra (não é true peak).
- * @property {string} hash SHA-256 hex dos bytes do WAV.
- * @property {number} bytes Tamanho do WAV (44 + quadros * canais * 2).
+ * @property {number} picoAmostra
+ * @property {string} hash SHA-256 hex do WAV.
+ * @property {number} bytes 44 + quadros * canais * 2.
  * @property {string} criadoEm
  */
 
@@ -61,7 +56,7 @@ export const CODIGOS_PUBLICACAO = Object.freeze({
  * @property {'pendente' | 'integrada' | 'descartada'} estado
  * @property {string} criadoEm
  * @property {string} atualizadoEm
- * @property {unknown} [resultado] Dado opcional da integração concluída (ex.: ID da faixa no player).
+ * @property {unknown} [resultado]
  */
 
 /** @typedef {{ ok: false, codigo: string, mensagem: string }} FalhaPublicacao */
@@ -76,7 +71,6 @@ const ehTexto = (/** @type {unknown} */ t) => typeof t === 'string' && t.trim().
 const ID_VALIDO = /^[\w.-]{1,128}$/;
 
 /**
- * Valida um manifesto de publicação. Não consulta bytes.
  * @param {unknown} m
  * @returns {{ ok: true, manifesto: ManifestoPublicacao } | FalhaPublicacao}
  */
@@ -106,7 +100,7 @@ export function validarManifesto(m) {
 }
 
 /**
- * Lê o cabeçalho de um WAV PCM 16-bit de 44 bytes (o que `codificarWavPcm16` produz).
+ * Lê o cabeçalho PCM 16-bit de 44 bytes que `codificarWavPcm16` produz.
  * @param {Uint8Array} bytes
  * @returns {{ ok: true, canais: number, sampleRate: number, quadros: number } | FalhaPublicacao}
  */
@@ -145,10 +139,12 @@ export function criarServicoPublicacoes(opcoes) {
 
     const idVersao = (/** @type {string} */ publicacaoId, /** @type {number} */ versao) => `${publicacaoId}@v${versao}`;
 
+    const cancelada = () => falha(CODIGOS_PUBLICACAO.CANCELADO, 'Publicação cancelada.');
+
     /** @param {unknown} erro @returns {FalhaPublicacao} */
     function traduzirErro(erro) {
         const e = /** @type {{ codigo?: string, name?: string, message?: string }} */ (erro ?? {});
-        if (e.codigo === CODIGOS_ERRO_REPOSITORIO.ABORTADO || e.name === 'AbortError') return falha(CODIGOS_PUBLICACAO.CANCELADO, 'Publicação cancelada.');
+        if (e.codigo === CODIGOS_ERRO_REPOSITORIO.ABORTADO || e.name === 'AbortError') return cancelada();
         if (e.codigo === CODIGOS_ERRO_REPOSITORIO.QUOTA_EXCEDIDA) return falha(CODIGOS_PUBLICACAO.QUOTA_EXCEDIDA, 'Sem espaço no armazenamento do navegador para publicar. A versão anterior foi mantida.');
         return falha(CODIGOS_PUBLICACAO.FALHA_REPOSITORIO, e.message ?? 'Falha ao acessar as publicações.');
     }
@@ -160,8 +156,7 @@ export function criarServicoPublicacoes(opcoes) {
     }
 
     /**
-     * Valida e grava os bytes de um WAV como nova versão. Falhas (quota, cancelamento, validação) não alteram
-     * versões anteriores: cada versão é um registro novo, criado só se o ID ainda não existir.
+     * Grava os bytes como nova versão (registro novo, criado só se o ID não existir): falhas não tocam versões anteriores.
      * @param {{
      *   bytes: Uint8Array, projectId: string, projectRevision: number, nome: string,
      *   destino: 'faixa' | 'sfx' | 'cena', picoAmostra: number, publicacaoId?: string,
@@ -170,7 +165,7 @@ export function criarServicoPublicacoes(opcoes) {
      * @returns {Promise<{ ok: true, manifesto: ManifestoPublicacao } | FalhaPublicacao>}
      */
     async function publicarWav(p) {
-        if (p.signal?.aborted) return falha(CODIGOS_PUBLICACAO.CANCELADO, 'Publicação cancelada.');
+        if (p.signal?.aborted) return cancelada();
         const cab = lerCabecalhoWav(p.bytes);
         if (!cab.ok) return cab;
         const publicacaoId = p.publicacaoId ?? gerarId();
@@ -186,7 +181,7 @@ export function criarServicoPublicacoes(opcoes) {
         }
         try {
             for (let tentativa = 0; tentativa < 3; tentativa += 1) {
-                if (p.signal?.aborted) return falha(CODIGOS_PUBLICACAO.CANCELADO, 'Publicação cancelada.');
+                if (p.signal?.aborted) return cancelada();
                 const existentes = (await registrosDeVersao()).filter((r) => r.publicacaoId === publicacaoId);
                 const versao = existentes.reduce((m, r) => Math.max(m, r.versao), 0) + 1;
                 /** @type {ManifestoPublicacao} */
@@ -218,7 +213,7 @@ export function criarServicoPublicacoes(opcoes) {
     }
 
     /**
-     * Publica o resultado de um render (ST11a/b). O render já foi feito sobre a revisão congelada informada.
+     * Publica o resultado de um render (já feito sobre a revisão congelada informada).
      * @param {{
      *   render: import('./renderizador.js').ResultadoRender, projectId: string, projectRevision: number, nome: string,
      *   destino: 'faixa' | 'sfx' | 'cena', publicacaoId?: string, confirmarClipping?: boolean, signal?: AbortSignal,
@@ -238,7 +233,7 @@ export function criarServicoPublicacoes(opcoes) {
     }
 
     /**
-     * Manifestos de todas as versões, ordenados por publicação e versão. Filtros opcionais.
+     * Manifestos de todas as versões, ordenados por publicação e versão.
      * @param {{ publicacaoId?: string, destino?: string, projectId?: string }} [filtro]
      * @returns {Promise<ManifestoPublicacao[]>}
      */
@@ -253,8 +248,7 @@ export function criarServicoPublicacoes(opcoes) {
             .sort((a, b) => (a.publicacaoId < b.publicacaoId ? -1 : a.publicacaoId > b.publicacaoId ? 1 : a.versao - b.versao));
     }
 
-    /**
-     * Catálogo leve: a última versão de cada publicação, sem tocar nos bytes.
+    /** Última versão de cada publicação, sem tocar nos bytes.
      * @param {{ destino?: string }} [filtro]
      * @returns {Promise<ManifestoPublicacao[]>}
      */
@@ -266,9 +260,8 @@ export function criarServicoPublicacoes(opcoes) {
     }
 
     /**
-     * Resolve uma versão por (publicacaoId[, versao]) ou por hash e devolve blob, manifesto e uma URL de
-     * reprodução nova. Sem `versao`, usa a mais recente. Recalcula o SHA-256 dos bytes (desligável).
-     * Chame `liberar(resultado)` ao terminar de tocar.
+     * Resolve por (publicacaoId[, versao]) ou hash (sem `versao`, a mais recente); recalcula o SHA-256 salvo
+     * `verificarHash: false`. Chame `liberar(resultado)` ao terminar.
      * @param {{ publicacaoId?: string, versao?: number, hash?: string, comUrl?: boolean, verificarHash?: boolean, signal?: AbortSignal }} p
      * @returns {Promise<{ ok: true, manifesto: ManifestoPublicacao, blob: Blob, url: string | null } | FalhaPublicacao>}
      */
@@ -304,8 +297,7 @@ export function criarServicoPublicacoes(opcoes) {
         }
     }
 
-    /**
-     * Revoga a URL de reprodução (idempotente). Aceita a URL ou o resultado de `resolver`.
+    /** Revoga a URL (idempotente); aceita a URL ou o resultado de `resolver`.
      * @param {string | { url?: string | null } | null | undefined} alvo
      */
     function liberar(alvo) {
@@ -316,19 +308,16 @@ export function criarServicoPublicacoes(opcoes) {
         return true;
     }
 
-    /** Revoga todas as URLs ainda vivas. */
     function liberarTudo() {
         for (const u of [...urlsAtivas]) liberar(u);
     }
-
-    // --- Integração pendente (idempotente por ID) ---------------------------------------------------------
 
     /** @param {Record<string, any>} r @returns {RegistroIntegracao} */
     const paraIntegracao = (r) => /** @type {RegistroIntegracao} */ (r.integracao);
 
     /**
-     * Registra a intenção de integrar uma versão publicada (player/cenas, ST12b). Repetir com o mesmo ID não
-     * duplica nem reabre uma integração já concluída ou descartada. ID padrão: publicação + versão + destino.
+     * Registra a intenção de integrar uma versão publicada. Repetir o mesmo ID não duplica nem reabre uma integração
+     * concluída ou descartada. ID padrão: publicação + versão + destino.
      * @param {{ publicacaoId: string, versao: number, destino?: 'faixa' | 'sfx' | 'cena', integracaoId?: string }} p
      * @returns {Promise<{ ok: true, integracao: RegistroIntegracao, criada: boolean } | FalhaPublicacao>}
      */
@@ -339,7 +328,7 @@ export function criarServicoPublicacoes(opcoes) {
             const manifesto = /** @type {ManifestoPublicacao} */ (reg.manifesto);
             const destino = p.destino ?? manifesto.destino;
             if (!DESTINOS_PUBLICACAO.includes(destino)) return falha(CODIGOS_PUBLICACAO.ENTRADA_INVALIDA, 'destino inválido.');
-            const integracaoId = p.integracaoId ?? `${manifesto.publicacaoId}@v${manifesto.versao}:${destino}`;
+            const integracaoId = p.integracaoId ?? `${idVersao(manifesto.publicacaoId, manifesto.versao)}:${destino}`;
             if (typeof integracaoId !== 'string' || !integracaoId.trim() || integracaoId.length > 200) return falha(CODIGOS_PUBLICACAO.ENTRADA_INVALIDA, 'integracaoId inválido.');
             const t = agora();
             const r = await repo.atualizarPublicacao(PREFIXO_INTEGRACAO + integracaoId, (atual) => (atual ? null : /** @type {any} */ ({
@@ -380,13 +369,12 @@ export function criarServicoPublicacoes(opcoes) {
         }
     }
 
-    /** Marca como integrada (idempotente). @param {string} integracaoId @param {unknown} [resultado] */
+    /** @param {string} integracaoId @param {unknown} [resultado] */
     const marcarIntegrada = (integracaoId, resultado) => transicionar(integracaoId, ESTADOS_INTEGRACAO.INTEGRADA, resultado);
-    /** Descarta uma pendência (idempotente). @param {string} integracaoId */
+    /** @param {string} integracaoId */
     const descartarIntegracao = (integracaoId) => transicionar(integracaoId, ESTADOS_INTEGRACAO.DESCARTADA, undefined);
 
     /**
-     * Lista integrações, opcionalmente por estado ou publicação.
      * @param {{ estado?: string, publicacaoId?: string }} [filtro]
      * @returns {Promise<RegistroIntegracao[]>}
      */

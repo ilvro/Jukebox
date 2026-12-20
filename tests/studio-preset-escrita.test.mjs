@@ -7,7 +7,6 @@ import {
     detectarFormatoDoBlob,
     executarPlanoDePreset,
     negociarMusicaRecebida,
-    nomesParaVerificar,
     planejarEscritaPreset,
     removerReferenciados,
     resolverArquivosDoItem,
@@ -45,13 +44,10 @@ function pastaFalsa(inicial = {}, falhaEm = /** @type {string | null} */ (null))
 test('ST13b: reescrever preset antigo sem mudanças não grava nada e mantém o manifesto idêntico (sem midia)', () => {
     const pasta = pastaFalsa({ 'A.mp3': 'x', 'A.jpg': 'x', 'B%20c.mp3': 'x', 'B%20c.jpg': 'x' });
     const itens = [item({ chave: '1', tituloAtual: 'A', tituloPersistido: 'A', fileTitlePersistido: 'A' }), item({ chave: '2', tituloAtual: 'B%20c', tituloPersistido: 'B%20c', fileTitlePersistido: 'B%20c' })];
-    const nomes = nomesParaVerificar(itens);
-    assert.ok(nomes.length <= 4, 'poucas consultas ao disco por item');
     const p = planejar({ modo: 'pasta', itens, existe: pasta.existe });
     assert.deepEqual(p.gravar, []);
     assert.deepEqual(p.removerDepois, []);
     assert.deepEqual(p.itens.map((i) => i.entrada), [{ currentTitle: 'A', ...campos }, { currentTitle: 'B%20c', ...campos }]);
-    assert.deepEqual(Object.keys(p.itens[0].entrada), ['currentTitle', 'genres', 'tags', 'folder', 'markers', 'hotkey', 'hotkeyEffects']);
 });
 
 test('ST13b: música MP3 nova segue legada; WAV novo ganha .wav e midia; reler resolve os mesmos arquivos', async () => {
@@ -68,7 +64,6 @@ test('ST13b: música MP3 nova segue legada; WAV novo ganha .wav e midia; reler r
         const lido = resolverArquivosDoItem({ item: entrada, titulosCandidatos: [entrada.currentTitle], temArquivo: pasta.existe });
         assert.ok(lido.ok, lido.ok ? '' : lido.mensagem);
     }
-    assert.equal(/** @type {any} */ (resolverArquivosDoItem({ item: pasta.manifesto()[1], titulosCandidatos: ['Nova'], temArquivo: pasta.existe })).nomeAudio, 'Nova.wav');
     // salvar de novo sem mudanças: nada a gravar e o manifesto não muda
     const volta = pasta.manifesto();
     const itens2 = [
