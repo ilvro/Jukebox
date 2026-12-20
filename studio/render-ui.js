@@ -9,9 +9,18 @@ import { criarGerenciadorRender } from './render-job.mjs';
 import { criarFontesPcmDeMidias } from './transporte.js';
 import { fontesNecessarias } from './reproducao.mjs';
 import {
+    DESTINOS_PUBLICACAO_UI,
+    TEXTO_PUBLICAR,
     TEXTO_PUBLICAR_INDISPONIVEL,
+    TEXTO_STEMS_SEM_PUBLICACAO,
     TIPOS_ALVO_UI,
+    avaliarPublicacao,
     descreverAlvo,
+    descreverPendencia,
+    interpretarResultadoPublicacao,
+    linhasConfirmacaoPublicacao,
+    publicacoesDoProjeto,
+    validarNomePublicacao,
     iniciarRender,
     montarPedidoRender,
     textoEstimativa,
@@ -75,6 +84,7 @@ function el(tag, classe, texto) {
  *   criarContextoOffline?: ((canais: number, quadros: number, taxa: number) => any) | null,
  *   aoMensagem?: (texto: string, erro?: boolean) => void,
  *   baixar?: (bytes: Uint8Array, nome: string) => void,
+ *   obterIntegracao?: (() => Promise<{ integracao: ReturnType<typeof import('./integracao.js').criarIntegracaoBiblioteca>, servico: ReturnType<typeof import('./publicacao.js').criarServicoPublicacoes> }>) | null,
  * }} opcoes
  */
 export function montarDialogoRender(opcoes) {
@@ -130,15 +140,51 @@ export function montarDialogoRender(opcoes) {
     const btnFechar = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Fechar'));
     for (const b of [btnRenderizar, btnCancelar, btnPublicar, btnFechar]) b.type = 'button';
     btnPublicar.disabled = true;
-    btnPublicar.title = 'Publicação do áudio renderizado: disponível em breve.';
+    btnPublicar.title = 'Disponível depois de renderizar a mix completa.';
     btnCancelar.hidden = true;
     const acoes = el('div', 'studio__render-acoes');
     acoes.append(btnRenderizar, btnCancelar, btnPublicar, btnFechar);
-    dialogo.append(titulo, formulario, estimativa, btnSugestao, progresso, aviso, blocoClipping, resultados, acoes);
+
+    // Publicação (ST12b): confirmação inline com nome, destino e versão; resultado só com `integrada: true`.
+    const blocoPublicar = el('section', 'studio__render-publicar');
+    blocoPublicar.hidden = true;
+    blocoPublicar.setAttribute('aria-label', 'Publicar na biblioteca');
+    const inNome = /** @type {HTMLInputElement} */ (el('input'));
+    inNome.type = 'text';
+    inNome.maxLength = 120;
+    const selDestino = /** @type {HTMLSelectElement} */ (el('select'));
+    for (const d of DESTINOS_PUBLICACAO_UI) selDestino.append(new Option(d.rotulo, d.valor));
+    const selVersao = /** @type {HTMLSelectElement} */ (el('select'));
+    const dlPublicar = el('dl');
+    const btnConfirmarPub = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Confirmar publicação'));
+    const btnCancelarPub = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Cancelar publicação'));
+    const btnRepetirPub = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Tentar integrar de novo'));
+    const btnNovaVersao = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Usar nova versão'));
+    for (const b of [btnConfirmarPub, btnCancelarPub, btnRepetirPub, btnNovaVersao]) b.type = 'button';
+    btnRepetirPub.hidden = true;
+    btnNovaVersao.hidden = true;
+    const msgPublicar = el('p', 'studio__render-pub-msg');
+    msgPublicar.setAttribute('role', 'status');
+    const notaStems = el('p', 'studio__render-nota', TEXTO_STEMS_SEM_PUBLICACAO);
+    notaStems.hidden = true;
+    blocoPublicar.append(campo('Nome', inNome), campo('Destino', selDestino), campo('Versão', selVersao), dlPublicar, msgPublicar,
+        btnConfirmarPub, btnCancelarPub, btnRepetirPub, btnNovaVersao);
+    const blocoPendencias = el('section', 'studio__render-pendencias');
+    blocoPendencias.hidden = true;
+    blocoPendencias.setAttribute('aria-label', 'Publicações pendentes');
+    dialogo.append(titulo, formulario, estimativa, btnSugestao, progresso, aviso, blocoClipping, resultados, notaStems, blocoPublicar, blocoPendencias, acoes);
     host.append(dialogo);
 
     /** @type {ReturnType<typeof iniciarRender> | null} */
     let execucao = null;
+    /** Último WAV entregue e se o render foi de stems (stems não publicam). @type {any} */
+    let ultimaEntrada = null;
+    let ultimoRenderFoiStems = false;
+    /** @type {AbortController | null} */
+    let abortPublicacao = null;
+    /** @type {string | null} */
+    let integracaoPendenteId = null;
+    let publicando = false;
     let ocupado = false;
     /** @type {{ inicioFrame: number, fimFrame: number } | null} */
     let sugestaoAtual = null;
@@ -213,6 +259,8 @@ export function montarDialogoRender(opcoes) {
 
     /** @param {{ alvo: any, nome: string, bytes: Uint8Array, resumo: { rotulo: string, valor: string }[] }} e */
     function mostrarResultado(e) {
+        ultimaEntrada = e;
+        atualizarBotaoPublicar();
         const caixa = el('section', 'studio__render-resultado');
         const dl = el('dl');
         for (const r of e.resumo) dl.append(el('dt', undefined, r.rotulo), el('dd', undefined, r.valor));
@@ -231,6 +279,10 @@ export function montarDialogoRender(opcoes) {
         if (!projeto || !p.ok) return;
         const meu = ++token;
         resultados.replaceChildren();
+        ultimaEntrada = null;
+        ultimoRenderFoiStems = p.stems;
+        fecharPublicacao();
+        atualizarBotaoPublicar();
         blocoClipping.hidden = true;
         aviso.textContent = '';
         definirOcupado(true);
@@ -284,6 +336,7 @@ export function montarDialogoRender(opcoes) {
         execucao = null;
         if (meu !== token) return;
         definirOcupado(false);
+        atualizarBotaoPublicar();
         if (fim.cancelado) progresso.textContent = 'Render cancelado.';
         else if (fim.erro) {
             progresso.textContent = '';
@@ -294,6 +347,150 @@ export function montarDialogoRender(opcoes) {
                 : 'Nenhum WAV foi gerado.';
         }
         atualizarEstimativa(true);
+    }
+
+    function atualizarBotaoPublicar() {
+        notaStems.hidden = !(ultimoRenderFoiStems && ultimaEntrada);
+        if (!opcoes.obterIntegracao) {
+            btnPublicar.textContent = TEXTO_PUBLICAR_INDISPONIVEL;
+            btnPublicar.disabled = true;
+            return;
+        }
+        const a = ultimaEntrada ? avaliarPublicacao(ultimaEntrada, ultimoRenderFoiStems) : null;
+        btnPublicar.textContent = TEXTO_PUBLICAR;
+        btnPublicar.disabled = !a || !a.ok || ocupado || publicando;
+        btnPublicar.title = a && !a.ok ? a.motivo : 'Publicar o WAV renderizado na biblioteca do Jukebox';
+    }
+
+    function fecharPublicacao() {
+        abortPublicacao?.abort();
+        abortPublicacao = null;
+        publicando = false;
+        integracaoPendenteId = null;
+        blocoPublicar.hidden = true;
+        msgPublicar.textContent = '';
+        btnRepetirPub.hidden = true;
+        btnNovaVersao.hidden = true;
+        btnConfirmarPub.disabled = false;
+        btnConfirmarPub.hidden = false;
+    }
+
+    function atualizarLinhasPublicar() {
+        if (!ultimaEntrada) return;
+        const existente = selVersao.value || null;
+        dlPublicar.replaceChildren();
+        for (const l of linhasConfirmacaoPublicacao({ nome: inNome.value || '—', destino: selDestino.value, publicacaoId: existente, resumo: ultimaEntrada.resumo })) {
+            dlPublicar.append(el('dt', undefined, l.rotulo), el('dd', undefined, l.valor));
+        }
+    }
+
+    async function abrirPublicacao() {
+        const projeto = opcoes.obterProjeto();
+        if (!projeto || !ultimaEntrada || !opcoes.obterIntegracao) return;
+        const a = avaliarPublicacao(ultimaEntrada, ultimoRenderFoiStems);
+        if (!a.ok) { msgPublicar.textContent = a.motivo; return; }
+        blocoPublicar.hidden = false;
+        msgPublicar.textContent = '';
+        inNome.value = projeto.name;
+        selVersao.replaceChildren(new Option('Nova publicação', ''));
+        try {
+            const { servico } = await opcoes.obterIntegracao();
+            for (const pub of publicacoesDoProjeto(await servico.listarVersoes({ projectId: projeto.id }), projeto.id)) {
+                selVersao.append(new Option(`Nova versão de ${pub.nome} (v${pub.versao} → v${pub.versao + 1})`, pub.publicacaoId));
+            }
+        } catch (e) {
+            msgPublicar.textContent = `Não foi possível ler as publicações existentes: ${e instanceof Error ? e.message : String(e)}`;
+        }
+        atualizarLinhasPublicar();
+        inNome.focus();
+    }
+
+    /** @param {any} r Retorno de publicarEIntegrar/integrar/confirmarVersao. */
+    function mostrarResultadoPublicacao(r) {
+        const i = interpretarResultadoPublicacao(r);
+        msgPublicar.textContent = i.texto;
+        integracaoPendenteId = i.integracaoId;
+        btnRepetirPub.hidden = !i.podeRepetir;
+        btnNovaVersao.hidden = !i.podeUsarNovaVersao;
+        // Publicado (mesmo com pendência): publicar de novo criaria outra versão; só o erro permite tentar de novo.
+        btnConfirmarPub.hidden = i.tipo !== 'erro';
+        opcoes.aoMensagem?.(i.texto, i.tipo !== 'sucesso');
+        void atualizarPendencias();
+    }
+
+    async function confirmarPublicacao() {
+        const projeto = opcoes.obterProjeto();
+        if (!projeto || !ultimaEntrada || !opcoes.obterIntegracao || publicando) return;
+        const erroNome = validarNomePublicacao(inNome.value);
+        if (erroNome) { msgPublicar.textContent = erroNome; inNome.focus(); return; }
+        publicando = true;
+        btnConfirmarPub.disabled = true;
+        abortPublicacao = new AbortController();
+        const sinal = abortPublicacao.signal;
+        msgPublicar.textContent = 'Publicando…';
+        try {
+            const { integracao } = await opcoes.obterIntegracao();
+            const r = await integracao.publicarEIntegrar({
+                render: ultimaEntrada.render,
+                projectId: projeto.id,
+                projectRevision: ultimaEntrada.revisao,
+                nome: inNome.value.trim(),
+                destino: /** @type {'faixa' | 'sfx' | 'cena'} */ (selDestino.value),
+                publicacaoId: selVersao.value || undefined,
+                confirmarClipping: ultimaEntrada.confirmouClipping === true,
+                signal: sinal,
+            });
+            if (sinal.aborted) return;
+            mostrarResultadoPublicacao(r);
+        } catch (e) {
+            if (!sinal.aborted) msgPublicar.textContent = `A publicação falhou: ${e instanceof Error ? e.message : String(e)}`;
+        } finally {
+            publicando = false;
+            btnConfirmarPub.disabled = false;
+            atualizarBotaoPublicar();
+        }
+    }
+
+    /** @param {'integrar' | 'confirmarVersao'} metodo @param {string | null} id */
+    async function repetirIntegracao(metodo, id) {
+        if (!id || !opcoes.obterIntegracao) return;
+        msgPublicar.textContent = 'Integrando…';
+        try {
+            const { integracao } = await opcoes.obterIntegracao();
+            const r = await integracao[metodo](id);
+            mostrarResultadoPublicacao(r);
+        } catch (e) {
+            msgPublicar.textContent = `A integração falhou: ${e instanceof Error ? e.message : String(e)}`;
+        }
+    }
+
+    async function atualizarPendencias() {
+        blocoPendencias.replaceChildren();
+        blocoPendencias.hidden = true;
+        if (!opcoes.obterIntegracao) return;
+        try {
+            const { integracao, servico } = await opcoes.obterIntegracao();
+            const pend = await integracao.listarPendencias();
+            if (pend.length === 0) return;
+            const versoes = await servico.listarVersoes();
+            blocoPendencias.append(el('h3', undefined, 'Publicações pendentes'));
+            const ul = el('ul');
+            for (const i of pend) {
+                const li = el('li', undefined, `${descreverPendencia(i, versoes)} `);
+                const rep = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Repetir'));
+                const desc = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Descartar'));
+                rep.type = 'button';
+                desc.type = 'button';
+                rep.addEventListener('click', () => { void integracao.integrar(i.integracaoId).then(atualizarPendencias); }, { signal });
+                desc.addEventListener('click', () => { void servico.descartarIntegracao(i.integracaoId).then(atualizarPendencias); }, { signal });
+                li.append(rep, desc);
+                ul.append(li);
+            }
+            blocoPendencias.append(ul);
+            blocoPendencias.hidden = false;
+        } catch {
+            // Sem repositório utilizável: o painel simplesmente não aparece.
+        }
     }
 
     function cancelar() {
@@ -325,9 +522,17 @@ export function montarDialogoRender(opcoes) {
     btnCancelar.addEventListener('click', cancelar, ouvintes);
     btnGerarClipping.addEventListener('click', () => decidirPendente?.('gerar'), ouvintes);
     btnPularClipping.addEventListener('click', () => decidirPendente?.('pular'), ouvintes);
+    btnPublicar.addEventListener('click', () => void abrirPublicacao(), ouvintes);
+    btnConfirmarPub.addEventListener('click', () => void confirmarPublicacao(), ouvintes);
+    btnCancelarPub.addEventListener('click', () => { fecharPublicacao(); atualizarBotaoPublicar(); }, ouvintes);
+    btnRepetirPub.addEventListener('click', () => void repetirIntegracao('integrar', integracaoPendenteId), ouvintes);
+    btnNovaVersao.addEventListener('click', () => void repetirIntegracao('confirmarVersao', integracaoPendenteId), ouvintes);
+    inNome.addEventListener('input', atualizarLinhasPublicar, ouvintes);
+    selDestino.addEventListener('change', atualizarLinhasPublicar, ouvintes);
+    selVersao.addEventListener('change', atualizarLinhasPublicar, ouvintes);
     btnFechar.addEventListener('click', fechar, ouvintes);
     // Escape no <dialog> dispara `cancel` e depois `close`: cancela o job em ambos os casos.
-    dialogo.addEventListener('close', () => { cancelar(); token += 1; resultados.replaceChildren(); }, ouvintes);
+    dialogo.addEventListener('close', () => { cancelar(); token += 1; resultados.replaceChildren(); ultimaEntrada = null; fecharPublicacao(); }, ouvintes);
     signal.addEventListener('abort', () => { cancelar(); dialogo.remove(); }, { once: true });
 
     return {
@@ -342,6 +547,10 @@ export function montarDialogoRender(opcoes) {
             progresso.textContent = '';
             preencherAlvos();
             atualizarEstimativa();
+            ultimaEntrada = null;
+            fecharPublicacao();
+            atualizarBotaoPublicar();
+            void atualizarPendencias();
             selTipo.focus();
         },
         fechar,

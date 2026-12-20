@@ -5,6 +5,12 @@ import { criarClipe, criarFonte, criarGeradorIdSequencial, criarGrupo, criarPist
 import { criarGerenciadorRender } from '../studio/render-job.mjs';
 import {
     TEXTO_PUBLICAR_INDISPONIVEL,
+    avaliarPublicacao,
+    descreverPendencia,
+    interpretarResultadoPublicacao,
+    linhasConfirmacaoPublicacao,
+    publicacoesDoProjeto,
+    validarNomePublicacao,
     formatarTamanho,
     iniciarRender,
     montarPedidoRender,
@@ -191,4 +197,72 @@ test('erro do job devolve código, mensagem e sugestão', async () => {
     assert.equal(fim.ok, false);
     assert.equal(fim.erro.codigo, 'ORCAMENTO_EXCEDIDO');
     assert.deepEqual(fim.sugestao, { inicioFrame: 0, fimFrame: 10, frames: 10 });
+});
+
+test('publicação: só a mix completa publica; stems e pista só baixam', () => {
+    assert.equal(avaliarPublicacao({ alvo: { tipo: 'mix' } }, false).ok, true);
+    const st = avaliarPublicacao({ alvo: { tipo: 'pista', id: 'p1' } }, true);
+    assert.equal(st.ok, false);
+    assert.match(st.motivo, /Stems/);
+    assert.equal(avaliarPublicacao({ alvo: { tipo: 'pista', id: 'p1' } }, false).ok, false);
+});
+
+test('publicação: nova versão oferece só publicações do mesmo projeto, na última versão', () => {
+    const v = [
+        { publicacaoId: 'a', versao: 1, projectId: 'prj', nome: 'A', destino: 'faixa' },
+        { publicacaoId: 'a', versao: 2, projectId: 'prj', nome: 'A2', destino: 'faixa' },
+        { publicacaoId: 'b', versao: 1, projectId: 'outro', nome: 'B', destino: 'sfx' },
+    ];
+    assert.deepEqual(publicacoesDoProjeto(v, 'prj'), [{ publicacaoId: 'a', nome: 'A2', versao: 2, destino: 'faixa' }]);
+    assert.match(validarNomePublicacao('  '), /nome/);
+    assert.equal(validarNomePublicacao('ok'), null);
+});
+
+test('confirmação mostra nome, destino, duração, formato, tamanho, revisão e pico', () => {
+    const resumo = [{ rotulo: 'Duração', valor: '0:01' }, { rotulo: 'Formato', valor: 'WAV' }, { rotulo: 'Tamanho', valor: '1 KiB' }, { rotulo: 'Revisão', valor: '4' }, { rotulo: 'Pico de amostra', valor: '-6 dBFS' }];
+    const l = linhasConfirmacaoPublicacao({ nome: ' Meu SFX ', destino: 'sfx', resumo });
+    const m = Object.fromEntries(l.map((x) => [x.rotulo, x.valor]));
+    assert.equal(m.Nome, 'Meu SFX');
+    assert.equal(m.Destino, 'Efeito SFX');
+    assert.equal(m['Publicação'], 'nova publicação');
+    assert.equal(m['Pico de amostra'], '-6 dBFS');
+    const v = linhasConfirmacaoPublicacao({ nome: 'x', destino: 'cena', publicacaoId: 'a', resumo });
+    assert.match(v.find((x) => x.rotulo === 'Publicação').valor, /nova versão/);
+});
+
+test('resultado da publicação: êxito só com integrada true; pendência e confirmação têm ação', () => {
+    const manifesto = { nome: 'Faixa', versao: 2 };
+    const ok = interpretarResultadoPublicacao({ ok: true, integrada: true, manifesto, integracao: { integracaoId: 'i1' } });
+    assert.equal(ok.tipo, 'sucesso');
+    assert.match(interpretarResultadoPublicacao({ ok: true, integrada: true, aplicadaAgora: false, manifesto }).texto, /quando ela parar/);
+    const pend = interpretarResultadoPublicacao({ ok: true, integrada: false, estado: 'pendente', manifesto, pendencia: 'cena sem espaço', integracao: { integracaoId: 'i2' } });
+    assert.equal(pend.tipo, 'pendencia');
+    assert.equal(pend.podeRepetir, true);
+    assert.match(pend.texto, /cena sem espaço/);
+    const conf = interpretarResultadoPublicacao({ ok: true, integrada: false, aguardandoConfirmacao: true, versaoEmUso: 1, integracao: { integracaoId: 'i3' } });
+    assert.equal(conf.tipo, 'confirmar');
+    assert.equal(conf.podeUsarNovaVersao, true);
+    assert.match(conf.texto, /mantém a versão que iniciou/);
+    const sem = interpretarResultadoPublicacao({ ok: true, integrada: false, pendencia: 'x' });
+    assert.equal(sem.podeRepetir, false);
+    const erro = interpretarResultadoPublicacao({ ok: false, codigo: 'X', mensagem: 'Falhou.' });
+    assert.deepEqual([erro.tipo, erro.texto], ['erro', 'Falhou.']);
+    assert.equal(interpretarResultadoPublicacao({ ok: true, integrada: false, estado: 'pendente' }).tipo, 'pendencia');
+});
+
+test('pendência descrita com o nome da versão', () => {
+    assert.equal(descreverPendencia({ integracaoId: 'i', publicacaoId: 'a', versao: 1, destino: 'cena' }, [{ publicacaoId: 'a', versao: 1, nome: 'Tema' }]), 'Tema (v1) para Cena');
+});
+
+test('aoResultado entrega render, revisão e se o clipping foi confirmado (base da publicação)', async () => {
+    const p = projeto();
+    const pedido = montarPedidoRender({ projeto: p, tipo: 'mix', usarSelecao: false, selecaoRegua: null });
+    const entregas = [];
+    await iniciarRender({
+        projeto: p, pedido, gerenciador: criarGerenciadorRender({ renderizador: renderizadorFalso([sucesso(true)]) }),
+        decidirClipping: async () => 'gerar', aoResultado: (e) => { entregas.push(e); },
+    }).concluido;
+    assert.equal(entregas[0].confirmouClipping, true);
+    assert.equal(typeof entregas[0].render.gerarWav, 'function');
+    assert.equal(entregas[0].revisao, p.revision);
 });

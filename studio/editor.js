@@ -1322,9 +1322,18 @@ export function abrirStudio(opcoes = {}) {
     });
 
     // Render (ST11): diálogo dentro do host; usa o projeto vivo e a seleção da régua.
+    /** @type {Promise<any> | null} */
+    let integracaoPublicacao = null;
     const dialogoRender = montarDialogoRender({
         host,
         signal,
+        obterIntegracao: () => {
+            // Carga sob demanda: só quem publica abre o serviço e o adaptador da biblioteca.
+            integracaoPublicacao ??= import('./integracao-navegador.js')
+                .then((m) => m.criarIntegracaoNavegador({ repositorio, signal }))
+                .catch((e) => { integracaoPublicacao = null; throw e; });
+            return integracaoPublicacao;
+        },
         registroMidias,
         decodificador,
         obterProjeto: () => salvamento.obterProjetoAtual(),

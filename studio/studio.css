@@ -957,3 +957,24 @@
 .studio .studio__render-resultado dd {
     margin: 0;
 }
+
+.studio .studio__render-publicar,
+.studio .studio__render-pendencias {
+    margin: 0.5rem 0;
+    padding: 0.5rem;
+    border: 1px dashed currentColor;
+    border-radius: 4px;
+}
+.studio .studio__render-publicar[hidden],
+.studio .studio__render-pendencias[hidden],
+.studio .studio__render-nota[hidden] {
+    display: none;
+}
+.studio .studio__render-publicar dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.15rem 0.75rem;
+}
+.studio .studio__render-publicar dd {
+    margin: 0;
+}

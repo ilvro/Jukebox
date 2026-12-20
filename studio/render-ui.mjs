@@ -8,6 +8,8 @@ import { fimDosClipes, formatarQuadroComoTempo } from './geometria.mjs';
 import { formatarPico } from './mixer.mjs';
 
 export const FORMATO_WAV_TEXTO = 'WAV PCM 16-bit, estéreo';
+export const TEXTO_PUBLICAR = 'Publicar…';
+export const TEXTO_STEMS_SEM_PUBLICACAO = 'Stems só podem ser baixados na V1; a publicação na biblioteca vale para a mix completa.';
 export const TEXTO_PUBLICAR_INDISPONIVEL = 'Publicar… (disponível em breve)';
 
 export const TIPOS_ALVO_UI = Object.freeze({
@@ -205,7 +207,7 @@ export function resumoResultado(e) {
  *   disponibilidade?: Record<string, string> | Map<string, string>,
  *   aoEtapa?: (snap: any, stem: { indice: number, total: number }) => void,
  *   decidirClipping: (info: { alvo: AlvoRender, analise: any, indice: number, total: number }) => Promise<'gerar' | 'pular'>,
- *   aoResultado: (entrada: { alvo: AlvoRender, nome: string, bytes: Uint8Array, resumo: { rotulo: string, valor: string }[], indice: number, total: number }) => void | Promise<void>,
+ *   aoResultado: (entrada: { alvo: AlvoRender, nome: string, bytes: Uint8Array, render: any, confirmouClipping: boolean, revisao: number, resumo: { rotulo: string, valor: string }[], indice: number, total: number }) => void | Promise<void>,
  *   alteracoesNaoSalvas?: boolean,
  * }} p
  * @returns {{ cancelar: () => void, concluido: Promise<{ ok: boolean, cancelado: boolean, pulados: number, entregues: number, erro: { codigo: string, mensagem: string } | null, sugestao: unknown }> }}
@@ -238,6 +240,7 @@ export function iniciarRender(p) {
             const res = job.obterResultado();
             if (!res) return { ok: false, cancelado: false, pulados, entregues, erro: { codigo: 'SEM_RESULTADO', mensagem: 'O render terminou sem resultado.' }, sugestao: null };
             let bytes = res.wav;
+            let confirmouClipping = false;
             if (!bytes) {
                 const decisao = await p.decidirClipping({ alvo, analise: res.render.analise, indice, total });
                 if (cancelado) return { ok: false, cancelado: true, pulados, entregues, erro: null, sugestao: null };
@@ -248,11 +251,15 @@ export function iniciarRender(p) {
                 const w = res.render.gerarWav({ confirmarClipping: true });
                 if (!w.ok) return { ok: false, cancelado: false, pulados, entregues, erro: { codigo: w.codigo, mensagem: w.mensagem }, sugestao: null };
                 bytes = w.bytes;
+                confirmouClipping = true;
             }
             await p.aoResultado({
                 alvo,
                 nome: nomeArquivoWav(p.projeto, alvo),
                 bytes,
+                revisao: snap.revisao,
+                render: res.render,
+                confirmouClipping,
                 resumo: resumoResultado({ projeto: p.projeto, alvo, render: res.render, revisao: snap.revisao, alteracoesNaoSalvas: p.alteracoesNaoSalvas }),
                 indice,
                 total,
@@ -269,4 +276,110 @@ export function iniciarRender(p) {
         },
         concluido,
     };
+}
+
+export const DESTINOS_PUBLICACAO_UI = Object.freeze([
+    { valor: 'faixa', rotulo: 'Faixa da biblioteca' },
+    { valor: 'sfx', rotulo: 'Efeito SFX' },
+    { valor: 'cena', rotulo: 'Cena' },
+]);
+
+/**
+ * Só a mix completa publica na V1; stems e renders de pista/grupo apenas baixam.
+ * @param {{ alvo: AlvoRender }} entrada
+ * @param {boolean} stems
+ * @returns {{ ok: true } | { ok: false, motivo: string }}
+ */
+export function avaliarPublicacao(entrada, stems) {
+    if (stems) return { ok: false, motivo: TEXTO_STEMS_SEM_PUBLICACAO };
+    if (entrada.alvo.tipo !== 'mix') return { ok: false, motivo: 'Só a mix completa pode ser publicada; este render apenas baixa.' };
+    return { ok: true };
+}
+
+/**
+ * Publicações existentes do mesmo projeto, na última versão, para oferecer "nova versão de <nome>".
+ * @param {{ publicacaoId: string, versao: number, projectId: string, nome: string, destino: string }[]} versoes
+ * @param {string} projectId
+ * @returns {{ publicacaoId: string, nome: string, versao: number, destino: string }[]}
+ */
+export function publicacoesDoProjeto(versoes, projectId) {
+    /** @type {Map<string, { publicacaoId: string, nome: string, versao: number, destino: string }>} */
+    const ultimas = new Map();
+    for (const m of versoes) {
+        if (m.projectId !== projectId) continue;
+        const atual = ultimas.get(m.publicacaoId);
+        if (!atual || m.versao > atual.versao) ultimas.set(m.publicacaoId, { publicacaoId: m.publicacaoId, nome: m.nome, versao: m.versao, destino: m.destino });
+    }
+    return [...ultimas.values()];
+}
+
+/** @param {string} nome @returns {string | null} Mensagem de erro ou null. */
+export function validarNomePublicacao(nome) {
+    const t = String(nome ?? '').trim();
+    if (!t) return 'Informe um nome para a publicação.';
+    if (t.length > 120) return 'O nome pode ter no máximo 120 caracteres.';
+    return null;
+}
+
+/**
+ * Linhas da confirmação de publicação: nome, destino, duração, formato, tamanho, revisão e pico.
+ * @param {{ nome: string, destino: string, publicacaoId?: string | null, versaoNova?: number | null,
+ *   resumo: { rotulo: string, valor: string }[] }} e
+ * @returns {{ rotulo: string, valor: string }[]}
+ */
+export function linhasConfirmacaoPublicacao(e) {
+    const destino = DESTINOS_PUBLICACAO_UI.find((d) => d.valor === e.destino)?.rotulo ?? e.destino;
+    const pega = (/** @type {string} */ r) => e.resumo.find((x) => x.rotulo === r)?.valor ?? '—';
+    return [
+        { rotulo: 'Nome', valor: e.nome.trim() },
+        { rotulo: 'Destino', valor: destino },
+        { rotulo: 'Publicação', valor: e.publicacaoId ? `nova versão${e.versaoNova ? ` (v${e.versaoNova})` : ''} de uma publicação existente` : 'nova publicação' },
+        { rotulo: 'Duração', valor: pega('Duração') },
+        { rotulo: 'Formato', valor: pega('Formato') },
+        { rotulo: 'Tamanho', valor: pega('Tamanho') },
+        { rotulo: 'Revisão', valor: pega('Revisão') },
+        { rotulo: 'Pico de amostra', valor: pega('Pico de amostra') },
+    ];
+}
+
+/**
+ * Traduz o retorno de `publicarEIntegrar`/`integrar`/`confirmarVersao` para o que o diálogo mostra.
+ * Êxito só com `integrada === true`.
+ * @param {any} r
+ * @returns {{ tipo: 'sucesso' | 'pendencia' | 'confirmar' | 'erro', texto: string, integracaoId: string | null, podeRepetir: boolean, podeUsarNovaVersao: boolean }}
+ */
+export function interpretarResultadoPublicacao(r) {
+    const integracaoId = r?.integracao?.integracaoId ?? null;
+    if (!r || r.ok === false) {
+        return { tipo: 'erro', texto: r?.mensagem ?? 'A publicação falhou.', integracaoId: null, podeRepetir: false, podeUsarNovaVersao: false };
+    }
+    if (r.integrada === true) {
+        const nome = r.manifesto ? `${r.manifesto.nome} (v${r.manifesto.versao})` : 'A publicação';
+        const aviso = r.aplicadaAgora === false ? ' A faixa está tocando: a nova versão vale quando ela parar.' : '';
+        return { tipo: 'sucesso', texto: `${nome} publicada e integrada à biblioteca.${aviso}`, integracaoId, podeRepetir: false, podeUsarNovaVersao: false };
+    }
+    if (r.aguardandoConfirmacao === true) {
+        const em = r.versaoEmUso ? ` A biblioteca usa a v${r.versaoEmUso}.` : '';
+        return {
+            tipo: 'confirmar',
+            texto: `O áudio foi publicado, mas esta publicação já está na biblioteca em outra versão.${em} Se você usar a nova versão, a reprodução atual mantém a versão que iniciou; a nova vale na próxima vez que tocar.`,
+            integracaoId, podeRepetir: false, podeUsarNovaVersao: integracaoId !== null,
+        };
+    }
+    return {
+        tipo: 'pendencia',
+        texto: `O áudio foi publicado e está salvo, mas a integração ficou pendente: ${r.pendencia ?? 'motivo desconhecido'}`,
+        integracaoId, podeRepetir: integracaoId !== null, podeUsarNovaVersao: false,
+    };
+}
+
+/**
+ * Linha textual de uma integração pendente, para o painel de pendências.
+ * @param {{ integracaoId: string, publicacaoId: string, versao: number, destino: string }} i
+ * @param {{ publicacaoId: string, versao: number, nome: string }[]} versoes
+ */
+export function descreverPendencia(i, versoes) {
+    const nome = versoes.find((m) => m.publicacaoId === i.publicacaoId && m.versao === i.versao)?.nome ?? i.publicacaoId;
+    const destino = DESTINOS_PUBLICACAO_UI.find((d) => d.valor === i.destino)?.rotulo ?? i.destino;
+    return `${nome} (v${i.versao}) para ${destino}`;
 }
