@@ -2,6 +2,7 @@ import { rotuloDoGenero } from './rotulos.mjs';
 import { decidirAtalhoBiblioteca } from './superficie.mjs';
 import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong, hasActiveLoopRegion, exportSongLoopRegion } from "./player.js";
 import { buildSampleAssetUrls } from "./playback-guards.mjs";
+import { conferirCabecalhoDoItem, nomesEstaticosDoItem, resolverArquivosDoItem } from './studio/preset-formato.mjs';
 import {
     DEFAULT_PRESETS,
     buildPresetPublicAudioUrl,
@@ -1359,14 +1360,22 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
         .filter(Boolean);
     const tags = songMetadata.tags || [];
 
-    const loadPair = async fileTitle => {
-        const audioEntry = fileHandles.get(`${fileTitle}.mp3`);
-        const thumbnailEntry = fileHandles.get(`${fileTitle}.jpg`);
+    // `resolucao` vem de resolverArquivosDoItem: item antigo = <título>.mp3 + <título>.jpg; item com `midia` = nomes declarados
+    const loadPair = async resolucao => {
+        const audioEntry = fileHandles.get(resolucao.nomeAudio);
+        const thumbnailEntry = fileHandles.get(resolucao.nomeImagem);
         if (!audioEntry || !thumbnailEntry) throw new Error('Falta o áudio ou a miniatura');
-        const [audioFile, thumbnailFile] = await Promise.all([
+        let [audioFile, thumbnailFile] = await Promise.all([
             audioEntry.getFile(),
             thumbnailEntry.getFile()
         ]);
+        if (resolucao.explicita) {
+            // só itens com formato declarado são conferidos; o arquivo nunca é convertido nem renomeado
+            const cabecalho = new Uint8Array(await audioFile.slice(0, 16).arrayBuffer());
+            const conferido = conferirCabecalhoDoItem({ item: songMetadata, nomeArquivo: resolucao.nomeAudio, formato: resolucao.formato, bytes: cabecalho });
+            if (!conferido.ok) throw new Error(conferido.mensagem);
+            if (audioFile.type !== resolucao.mime) audioFile = new File([audioFile], audioFile.name, { type: resolucao.mime });
+        }
         return { audioFile, thumbnailFile };
     };
 
@@ -1378,21 +1387,26 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
 
         // Resolve the filename from the index instead of causing failed file
         // operations for every song while guessing Google Drive's encoding.
-        const fileTitle = [
-            currentTitle.replace(/%/g, '_'),
-            revertUnderscoreEncoding(currentTitle),
-            currentTitle,
-            decodedTitle
-        ].find(candidate =>
-            fileHandles.has(`${candidate}.mp3`) && fileHandles.has(`${candidate}.jpg`)
-        );
-        if (!fileTitle) throw new Error('Falta o áudio ou a miniatura');
-        const files = await loadPair(fileTitle);
+        const resolucao = resolverArquivosDoItem({
+            item: songMetadata,
+            titulosCandidatos: [
+                currentTitle.replace(/%/g, '_'),
+                revertUnderscoreEncoding(currentTitle),
+                currentTitle,
+                decodedTitle
+            ],
+            temArquivo: nome => fileHandles.has(nome)
+        });
+        if (!resolucao.ok) throw new Error(resolucao.mensagem);
+        const fileTitle = resolucao.fileTitle;
+        const files = await loadPair(resolucao);
 
         return {
             ...songMetadata,
             ...files,
             fileTitle,
+            // só presets com `midia` carregam o formato; nos antigos continua tudo como era (mp3)
+            ...(resolucao.explicita ? { audioFormato: resolucao.formato, audioNome: resolucao.nomeAudio } : {}),
             genres,
             tags,
             decodedTitle
@@ -1415,6 +1429,10 @@ function createPresetSongItem(song) {
     songItem.dataset.tags = song.tags.join(',');
     songItem.dataset.presetTitle = song.currentTitle;
     songItem.dataset.fileTitle = song.fileTitle;
+    if (song.audioFormato) {
+        songItem.dataset.audioFormat = song.audioFormato;
+        songItem.dataset.audioFileName = song.audioNome;
+    }
     songItem.dataset.searchTitle = song.decodedTitle.toLowerCase();
     if (song.folder) songItem.dataset.folder = song.folder;
 
@@ -1973,7 +1991,13 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
         const totalSongs = presetMetadata.length;
         presetMetadata.forEach((songMetadata) => {
             const { currentTitle, genres = [], tags = [], folder, markers, hotkey, hotkeyEffects } = songMetadata;
-            const { decodedTitle, audioStaticUrl, thumbnailStaticUrl } = buildSampleAssetUrls(currentTitle, presetFolderPath);
+            const { decodedTitle, audioStaticUrl: urlLegadaDoAudio, thumbnailStaticUrl: urlLegadaDaMiniatura } = buildSampleAssetUrls(currentTitle, presetFolderPath);
+            // item com `midia` declara os próprios nomes; sem ela, os URLs de sempre (.mp3/.jpg)
+            const nomes = nomesEstaticosDoItem(songMetadata);
+            const explicito = nomes.ok && nomes.explicita;
+            const urlDoArquivo = nome => `${presetFolderPath}${nome.replace(/%/g, '%25')}`;
+            const audioStaticUrl = explicito ? urlDoArquivo(nomes.audio) : urlLegadaDoAudio;
+            const thumbnailStaticUrl = explicito ? urlDoArquivo(nomes.imagem) : urlLegadaDaMiniatura;
             const updatedGenres = genres.map(genre => genre === 'modern' ? 'mystery' : genre).filter(g => g);
 
             const songItem = document.createElement('div');
@@ -2001,7 +2025,11 @@ async function loadDefaultPreset(preset = DEFAULT_PRESETS[0]) {
             loadedPresetFileNames.add(`${currentTitle}.mp3`);
             loadedPresetFileNames.add(`${currentTitle}.jpg`);
             // arquivo servido pelo próprio site: o mix publicado (mesa.js) cita o caminho em vez de subir os bytes
-            songItem.dataset.publicAudioUrl = buildPresetPublicAudioUrl(preset, currentTitle);
+            if (!explicito) songItem.dataset.publicAudioUrl = buildPresetPublicAudioUrl(preset, currentTitle);
+            if (explicito) {
+                songItem.dataset.audioFormat = nomes.formato;
+                songItem.dataset.audioFileName = nomes.audio;
+            }
             if (folder) songItem.dataset.folder = folder;
             addSongToPlayer(songItem, null, null, {
                 audioStaticUrl,
