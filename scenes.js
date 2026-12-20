@@ -9,6 +9,7 @@ import { getAllSongStates } from './song-state.mjs';
 import { DEFAULT_SCENES } from './default-scenes.js';
 import { montarCena } from './scene-build.js';
 import { decidirAtalhoBiblioteca } from './superficie.mjs';
+import { identidadeDePublicacao, resolverFaixaDeCena } from './studio/resolucao-cena.mjs';
 
 const SCENE_STORAGE_KEY = 'jukebox-scenes-v1';
 
@@ -75,14 +76,44 @@ function loadScenes() {
     }
 }
 
-function saveScenes() {
-    document.dispatchEvent(new Event('scenesUpdated'));
+function persistScenes(list = scenes) {
     try {
-        localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify(scenes));
+        localStorage.setItem(SCENE_STORAGE_KEY, JSON.stringify(list));
+        return true;
     } catch (error) {
         console.error('Could not save scenes:', error);
+        return false;
+    }
+}
+
+function saveScenes() {
+    document.dispatchEvent(new Event('scenesUpdated'));
+    if (!persistScenes()) {
         showSceneToast('As cenas funcionam nesta sessão, mas não puderam ser salvas.', true);
     }
+}
+
+/**
+ * Grava (ou troca, pelo mesmo id) uma cena vinda da integração do Studio. Só devolve `ok` se a cena chegou ao
+ * `localStorage`; se não, desfaz a mudança em memória (preserva a cena anterior) e devolve o motivo.
+ */
+export function registrarCenaIntegrada(scene) {
+    const index = scenes.findIndex(candidate => candidate.id === scene.id);
+    const anterior = index !== -1 ? scenes[index] : null;
+    const proximas = anterior ? scenes.map(candidate => (candidate.id === scene.id ? scene : candidate)) : [...scenes, scene];
+    if (!persistScenes(proximas)) {
+        return { ok: false, motivo: 'Não foi possível salvar a cena neste navegador (armazenamento cheio ou bloqueado).' };
+    }
+    scenes = proximas;
+    document.dispatchEvent(new Event('scenesUpdated'));
+    renderScenes();
+    return { ok: true, criada: !anterior };
+}
+
+/** Cena salva pelo id (cópia) ou `null`. */
+export function obterCena(id) {
+    const scene = scenes.find(candidate => candidate.id === id);
+    return scene ? structuredClone(scene) : null;
 }
 
 export function getScenesSnapshot() {
@@ -129,7 +160,8 @@ function getSongIdentity(state) {
         originalTitle: titleInput?.defaultValue?.trim() || '',
         sourceName: state.audioSource?.name || '',
         presetTitle: state.element?.dataset?.presetTitle || '',
-        fileTitle: state.element?.dataset?.fileTitle || ''
+        fileTitle: state.element?.dataset?.fileTitle || '',
+        ...identidadeDePublicacao(state)
     };
 }
 
@@ -223,7 +255,7 @@ function matchesSceneTrack(state, track) {
 }
 
 function resolveSceneTrack(track) {
-    return getAllSongStates().find(state => matchesSceneTrack(state, track)) || null;
+    return resolverFaixaDeCena(getAllSongStates(), track, matchesSceneTrack);
 }
 
 function countMissingTracks(scene) {

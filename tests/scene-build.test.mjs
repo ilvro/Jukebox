@@ -17,3 +17,11 @@ test('montarCena grava o formato de createScene, com volume pedido ou o da faixa
     assert.equal(c.tracks[1].region, null);
     assert.equal(c.tracks[1].songId, 's2');
 });
+
+test('montarCena mantém a referência leve de uma publicação do Studio na faixa', () => {
+    const identidade = { songId: 's1', title: 'Chuva', originalTitle: 'Chuva', sourceName: '', presetTitle: '', fileTitle: '', publicacaoId: 'pub-1', publicacaoVersao: 2 };
+    const c = montarCena({ id: 'x', nome: 'Chuva', agora: 1, faixas: [{ identidade, snapshot: null, volume: 1 }] });
+    assert.equal(c.tracks[0].publicacaoId, 'pub-1');
+    assert.equal(c.tracks[0].publicacaoVersao, 2);
+    assert.deepEqual(c.tracks[0].activeEffects, []);
+});

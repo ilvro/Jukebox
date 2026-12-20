@@ -440,8 +440,10 @@ function addSongToPlayer(songElement, audioFile, imageFile = null, options = {})
 
     registerSongState(songId, {
         audio: null,
-        audioSource: audioFile || null,
+        audioSource: audioFile || options.audioSource || null,
         audioFile: audioFile || null,
+        // faixa vinda de uma publicação do Studio (ver studio/integracao.js): identidade persistente e estado da mídia
+        publicacao: options.publicacao || null,
         audioFileHandle: options.audioFileHandle || null,
         audioStaticUrl: options.audioStaticUrl || null,
         audioBlobUrl: null,
@@ -455,6 +457,27 @@ function addSongToPlayer(songElement, audioFile, imageFile = null, options = {})
         currentTime: 0
     });
     addClickListenerToSongItem(songElement);
+}
+
+/**
+ * Troca (ou define) o áudio de uma faixa já registrada sem decodificar nada: só guarda o Blob e descarta o elemento de
+ * áudio antigo, que volta a nascer em `ensureSongAudio`. Faixa tocando ou em "Tocando agora" não é trocada
+ * (`{ ok: false, emUso: true }`): quem chamou tenta de novo quando ela parar.
+ */
+export function definirFonteDaFaixa(songId, blob) {
+    const state = getSongState(songId);
+    if (!state) return { ok: false, emUso: false };
+    if (state.status === 'playing' || state.status === 'player-paused') return { ok: false, emUso: true };
+    if (state.audio) evictSongAudio(songId);
+    if (state.audioBlobUrl) {
+        URL.revokeObjectURL(state.audioBlobUrl);
+        state.audioBlobUrl = null;
+    }
+    state.audioSource = blob;
+    state.audioFile = null;
+    state.audioStaticUrl = null;
+    if (state.element?.dataset) delete state.element.dataset.audioUrl;
+    return { ok: true, emUso: false };
 }
 
 function createAudioEditIndicator(message) {

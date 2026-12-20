@@ -255,6 +255,7 @@ function clearHotkey(songId) {
     clearSongHotkey(songId);
     if (expandedHotkeyEffectsSongId === songId) expandedHotkeyEffectsSongId = null;
     renderHotkeyPanel();
+    document.dispatchEvent(new CustomEvent('jukeboxAtalhoMudou', { detail: { songId } }));
 }
 
 function normalizeHotkeyEffects(effectKeys) {
@@ -285,7 +286,15 @@ function assignHotkey(key, songItem, effectKeys) {
     assignSongHotkey(songId, key, retainedEffects);
     renderHotkeyBadge(songItem, key);
     renderHotkeyPanel();
+    document.dispatchEvent(new CustomEvent('jukeboxAtalhoMudou', { detail: { songId } }));
 }
+
+// o catálogo de publicações do Studio (studio/integracao.js) devolve aos cartões publicados o atalho que o usuário deu
+document.addEventListener('jukeboxAplicarAtalho', event => {
+    const { songId, key, effects } = event.detail || {};
+    const item = getSongState(songId)?.element;
+    if (item && key) assignHotkey(key, item, effects);
+});
 
 function startHotkeyAssignment(songItem) {
     const hint = document.createElement('div');
@@ -2632,3 +2641,12 @@ document.addEventListener('keydown', (event) => {
         closeVisiblePopups();
     }
 });
+
+// catálogo de publicações do Studio: módulo carregado sob demanda, quando o navegador estiver ocioso (sem decodificar áudio)
+if (typeof indexedDB !== 'undefined') {
+    const iniciarCatalogoPublicado = () => import('./studio/catalogo-boot.js')
+        .then(m => m.iniciarCatalogoPublicado())
+        .catch(error => console.warn('Jukebox: sem o catálogo de publicações do Studio', error));
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(iniciarCatalogoPublicado, { timeout: 4000 });
+    else setTimeout(iniciarCatalogoPublicado, 1500);
+}
