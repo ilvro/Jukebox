@@ -23,7 +23,7 @@ export const TETO_CAUDA_SEGUNDOS = 30;
  * @property {boolean} dependeEventos Reage a `timeupdate`/regiões selecionadas.
  * @property {boolean} suporteOffline Roda em `OfflineAudioContext` com o mesmo resultado da prévia.
  * @property {(p: Record<string, number>) => number} latenciaFrames Atraso do sinal na taxa do projeto (compensado por pista).
- * @property {(p: Record<string, number>, sampleRate: number) => number} caudaSegundos Duração audível após o fim da entrada.
+ * @property {(p: Record<string, number>, sampleRate: number) => number} caudaSegundos Duração audível (-60 dB) após o fim da entrada, sem teto; `resumoDaCadeia` aplica o teto.
  *
  * @typedef {{ id: string, tipo: string, bypass: boolean, parametros: Record<string, number> }} EfeitoDocumento
  * @typedef {{ id: string, tipo: string, parametros: Record<string, number> }} EfeitoDoPlano
@@ -37,9 +37,11 @@ const SEM_CAUDA = () => 0;
 
 /** Ressonância do filtro: constante de tempo Q/(π f), até -60 dB (~6,9 constantes), limitada a 1 s. */
 const caudaDoFiltro = (/** @type {Record<string, number>} */ p) => Math.min(1, (6.9 * 10 ** (p.Q / 20)) / (Math.PI * p.frequency));
+/** O n-ésimo retorno tem amplitude wet * feedback^(n-1); a cauda vai até o último acima de -60 dB (0,001). */
 const caudaDoEco = (/** @type {Record<string, number>} */ p) => {
+    if (p.wet <= 0.001) return 0;
     const f = Math.max(0.01, Math.min(0.95, p.feedback));
-    return Math.min(TETO_CAUDA_SEGUNDOS, p.delayTime * Math.ceil(Math.log(0.001) / Math.log(f))); // limiar -60 dB
+    return p.delayTime * (1 + Math.floor(Math.log(0.001 / p.wet) / Math.log(f)));
 };
 
 const MOTIVO_PLAYBACK = 'Altera a duração ou a posição da fonte (playbackRate/pitch/reversão); bloqueado até haver política de duração e pré-render específica (ST10b), sem reinterpretar offsets.';
@@ -63,7 +65,7 @@ export const CATALOGO_EFEITOS = Object.freeze({
         dependeElemento: false, dependeEventos: false, suporteOffline: true, latenciaFrames: SEM_LATENCIA, caudaSegundos: caudaDoFiltro,
     },
     reverb: bloqueado('reverb', 'Reverb', 'Efeitos',
-        'Equivalência com o player não provada: o impulso do player usa Math.random (outro som a cada render) e a convolução só pode ser comparada num navegador real. O Studio já tem impulso determinístico (`gerarImpulsoReverb`), mas a cauda depende da ST10b.',
+        'Equivalência com o player não provada: o impulso do player usa Math.random (outro som a cada render) e o ConvolverNode normaliza o ganho de um jeito que só o navegador define. O Studio já tem impulso determinístico (`gerarImpulsoReverb`), mas falta provar a convolução num navegador real.',
         {
             parametros: {
                 preDelay: { min: 0, max: 0.25, padrao: 0.024, unidade: 's' }, duration: { min: 0.1, max: 10, padrao: 2.8, unidade: 's' },
@@ -71,18 +73,18 @@ export const CATALOGO_EFEITOS = Object.freeze({
                 lowpass: FREQUENCIA(7200), highpass: FREQUENCIA(110),
             },
             dependeEventos: true,
-            caudaSegundos: (p) => Math.min(TETO_CAUDA_SEGUNDOS, p.preDelay + p.duration),
+            caudaSegundos: (p) => p.preDelay + p.duration,
         }),
-    echo: bloqueado('echo', 'Eco', 'Efeitos',
-        'Equivalência com o player não provada: feedback cruzado entre dois delays com filtro e pan só pode ser comparado num navegador real, e a cauda (limiar -60 dB, teto de 30 s) depende da ST10b.',
-        {
-            parametros: {
-                delayTime: { min: 0.01, max: 2, padrao: 0.34, unidade: 's' }, feedback: { min: 0, max: 0.95, padrao: 0.42, unidade: '' },
-                wet: { min: 0, max: 1, padrao: 0.36, unidade: '' }, lowpass: FREQUENCIA(5200), stereoWidth: { min: 0, max: 1, padrao: 0.55, unidade: '' },
-            },
-            dependeEventos: true,
-            caudaSegundos: caudaDoEco,
-        }),
+    // Feedback acima de 0,95 é instável/inaudivelmente longo: fica fora da faixa e o documento é inválido.
+    echo: {
+        tipo: 'echo', nome: 'Eco', categoria: 'Efeitos', status: STATUS_EFEITO.HABILITADO, motivoBloqueio: null,
+        parametros: {
+            delayTime: { min: 0.01, max: 2, padrao: 0.34, unidade: 's' }, feedback: { min: 0, max: 0.95, padrao: 0.42, unidade: '' },
+            wet: { min: 0, max: 1, padrao: 0.36, unidade: '' }, dry: { min: 0, max: 1, padrao: 0.92, unidade: '' },
+            lowpass: FREQUENCIA(5200), stereoWidth: { min: 0, max: 1, padrao: 0.55, unidade: '' },
+        },
+        dependeElemento: false, dependeEventos: false, suporteOffline: true, latenciaFrames: SEM_LATENCIA, caudaSegundos: caudaDoEco,
+    },
     tremolo: bloqueado('tremolo', 'Tremolo', 'Efeitos',
         'O LFO é um OscillatorNode que nasce no instante da criação: a fase muda com busca e render. Falta política de fase determinística.',
         { dependeEventos: true }),
@@ -144,10 +146,11 @@ export function problemasDoEfeito(efeito) {
 }
 
 /**
- * Latência e cauda acumuladas da cadeia (só efeitos ativos e habilitados).
+ * Latência e cauda acumuladas da cadeia (só efeitos ativos e habilitados). A cauda soma as dos efeitos
+ * (conservador) e é limitada a `TETO_CAUDA_SEGUNDOS`; `caudaTruncada` indica o corte.
  * @param {EfeitoDoPlano[]} efeitos
  * @param {number} sampleRate
- * @returns {{ latenciaFrames: number, caudaSegundos: number }}
+ * @returns {{ latenciaFrames: number, caudaSegundos: number, caudaBrutaSegundos: number, caudaTruncada: boolean }}
  */
 export function resumoDaCadeia(efeitos, sampleRate) {
     let latenciaFrames = 0;
@@ -157,5 +160,5 @@ export function resumoDaCadeia(efeitos, sampleRate) {
         latenciaFrames += c.latenciaFrames(e.parametros);
         cauda += c.caudaSegundos(e.parametros, sampleRate);
     }
-    return { latenciaFrames, caudaSegundos: Math.min(TETO_CAUDA_SEGUNDOS, cauda) };
+    return { latenciaFrames, caudaSegundos: Math.min(TETO_CAUDA_SEGUNDOS, cauda), caudaBrutaSegundos: cauda, caudaTruncada: cauda > TETO_CAUDA_SEGUNDOS };
 }

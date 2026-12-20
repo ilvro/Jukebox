@@ -2,7 +2,8 @@
 // Lógica pura da interface de render do Studio (ST11, UI): pedido, textos, resumo, nome do arquivo, laço de
 // jobs (um por vez, com confirmação explícita de clipping) e textos da publicação.
 
-import { alvosDeStemsPorPista } from './renderizador.js';
+import { alvosDeStemsPorPista, POLITICAS_CAUDA } from './renderizador.js';
+import { CATALOGO_EFEITOS } from './efeitos-catalogo.mjs';
 import { fimDosClipes, formatarQuadroComoTempo } from './geometria.mjs';
 import { formatarPico } from './mixer.mjs';
 
@@ -10,6 +11,11 @@ export const FORMATO_WAV_TEXTO = 'WAV PCM 16-bit, estéreo';
 export const TEXTO_PUBLICAR = 'Publicar…';
 export const TEXTO_STEMS_SEM_PUBLICACAO = 'Stems só podem ser baixados na V1; a publicação na biblioteca vale para a mix completa.';
 export const TEXTO_PUBLICAR_INDISPONIVEL = 'Publicar… (disponível em breve)';
+
+export const ROTULOS_POLITICA_CAUDA = Object.freeze({
+    [POLITICAS_CAUDA.CORTE_EXATO]: 'Cortar no fim da seleção (loop exato)',
+    [POLITICAS_CAUDA.PRESERVAR_CAUDA]: 'Preservar a cauda dos efeitos',
+});
 
 export const TIPOS_ALVO_UI = Object.freeze({
     MIX: 'mix',
@@ -20,7 +26,7 @@ export const TIPOS_ALVO_UI = Object.freeze({
 
 /**
  * @typedef {import('./renderizador.js').AlvoRender} AlvoRender
- * @typedef {{ ok: true, inicioFrame: number, fimFrame: number, alvos: AlvoRender[], stems: boolean, origemIntervalo: 'regua' | 'projeto' | 'sugestao' }} PedidoRender
+ * @typedef {{ ok: true, inicioFrame: number, fimFrame: number, alvos: AlvoRender[], stems: boolean, origemIntervalo: 'regua' | 'projeto' | 'sugestao', politicaCauda: string }} PedidoRender
  */
 
 /**
@@ -32,6 +38,7 @@ export const TIPOS_ALVO_UI = Object.freeze({
  *   usarSelecao: boolean,
  *   selecaoRegua: { inicioFrame: number, fimFrame: number } | null,
  *   intervaloSugerido?: { inicioFrame: number, fimFrame: number } | null,
+ *   politicaCauda?: string,
  * }} e
  * @returns {PedidoRender | { ok: false, mensagem: string }}
  */
@@ -76,7 +83,8 @@ export function montarPedidoRender(e) {
         default:
             return { ok: false, mensagem: 'Alvo de render desconhecido.' };
     }
-    return { ok: true, ...intervalo, alvos, stems: e.tipo === TIPOS_ALVO_UI.STEMS, origemIntervalo: origem };
+    const politicaCauda = e.politicaCauda === POLITICAS_CAUDA.PRESERVAR_CAUDA ? POLITICAS_CAUDA.PRESERVAR_CAUDA : POLITICAS_CAUDA.CORTE_EXATO;
+    return { ok: true, ...intervalo, alvos, stems: e.tipo === TIPOS_ALVO_UI.STEMS, origemIntervalo: origem, politicaCauda };
 }
 
 /**
@@ -143,6 +151,15 @@ export function textoEtapa(snap, stem = null) {
 }
 
 /**
+ * @param {{ caudaFrames?: number, caudaTruncada?: boolean }} e
+ * @param {number} sampleRate
+ */
+function textoCauda(e, sampleRate) {
+    if (!(e.caudaFrames && e.caudaFrames > 0)) return '';
+    return ` (inclui ${formatarQuadroComoTempo(e.caudaFrames, sampleRate)} de cauda dos efeitos${e.caudaTruncada ? ', limitada ao teto de 30 s' : ''})`;
+}
+
+/**
  * Texto da estimativa ou da recusa, com a sugestão de seleção menor quando houver.
  * @param {any} estimativa Retorno de `renderizador.estimar`.
  * @param {number} sampleRate
@@ -153,7 +170,7 @@ export function textoEstimativa(estimativa, sampleRate) {
         const e = estimativa.estimativa;
         return {
             ok: true,
-            texto: `Memória estimada: ${formatarTamanho(e.bytesTotal)} de ${formatarTamanho(e.limite)}. WAV final: ${formatarTamanho(e.bytesWav)}, ${formatarQuadroComoTempo(e.frames, sampleRate)}.`,
+            texto: `Memória estimada: ${formatarTamanho(e.bytesTotal)} de ${formatarTamanho(e.limite)}. WAV final: ${formatarTamanho(e.bytesWav)}, ${formatarQuadroComoTempo(e.frames, sampleRate)}${textoCauda(e, sampleRate)}.`,
             sugestao: null,
         };
     }
@@ -173,7 +190,7 @@ export function textoEstimativa(estimativa, sampleRate) {
  * @param {{
  *   projeto: import('./projeto.mjs').ProjetoStudioV1,
  *   alvo: AlvoRender,
- *   render: { frames: number, sampleRate: number, bytesWav: number, analise: { picoAmostra: number, amostrasClipping: number, amostrasNaoFinitas: number } },
+ *   render: { frames: number, caudaFrames?: number, caudaTruncada?: boolean, sampleRate: number, bytesWav: number, analise: { picoAmostra: number, amostrasClipping: number, amostrasNaoFinitas: number } },
  *   revisao: number,
  *   alteracoesNaoSalvas?: boolean,
  * }} e
@@ -187,7 +204,7 @@ export function resumoResultado(e) {
     return [
         { rotulo: 'Nome', valor: nomeArquivoWav(e.projeto, e.alvo) },
         { rotulo: 'Alvo', valor: descreverAlvo(e.alvo, e.projeto) },
-        { rotulo: 'Duração', valor: formatarQuadroComoTempo(e.render.frames, e.render.sampleRate) },
+        { rotulo: 'Duração', valor: `${formatarQuadroComoTempo(e.render.frames, e.render.sampleRate)}${textoCauda(e.render, e.render.sampleRate)}` },
         { rotulo: 'Formato', valor: `${FORMATO_WAV_TEXTO}, ${e.render.sampleRate} Hz` },
         { rotulo: 'Tamanho', valor: formatarTamanho(e.render.bytesWav) },
         { rotulo: 'Revisão', valor: `${e.revisao}${e.alteracoesNaoSalvas ? ' (há alterações não salvas que não entram neste render)' : ''}` },
@@ -230,6 +247,7 @@ export function iniciarRender(p) {
                 inicioFrame: p.pedido.inicioFrame,
                 fimFrame: p.pedido.fimFrame,
                 alvo,
+                politicaCauda: p.pedido.politicaCauda,
                 disponibilidade: p.disponibilidade,
                 aoMudar: (snap) => p.aoEtapa?.(snap, { indice, total }),
             });
@@ -384,4 +402,34 @@ export function interpretarResultadoPublicacao(r) {
 export function descreverPendencia(i, versoes) {
     const nome = versoes.find((m) => m.publicacaoId === i.publicacaoId && m.versao === i.versao)?.nome ?? i.publicacaoId;
     return `${nome} (v${i.versao}) para ${rotuloDestino(i.destino)}`;
+}
+
+/**
+ * Efeitos ativos e bloqueados que impedem o render, em linguagem de interface.
+ * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
+ * @param {{ codigo: string, trackId?: string, efeitoId?: string }[]} problemas `problemas` da recusa `PLANO_BLOQUEADO`.
+ * @returns {{ pistaId: string, pistaNome: string, efeitoId: string, efeitoNome: string, motivo: string }[]}
+ */
+export function itensIncompativeis(projeto, problemas) {
+    /** @type {{ pistaId: string, pistaNome: string, efeitoId: string, efeitoNome: string, motivo: string }[]} */
+    const itens = [];
+    for (const p of problemas ?? []) {
+        if (p.codigo !== 'EFEITO_BLOQUEADO' || !p.trackId || !p.efeitoId) continue;
+        const pista = projeto.tracks.find((t) => t.id === p.trackId);
+        const efeito = pista?.effects.find((e) => e.id === p.efeitoId);
+        if (!pista || !efeito) continue;
+        const c = CATALOGO_EFEITOS[efeito.tipo];
+        itens.push({ pistaId: pista.id, pistaNome: pista.name, efeitoId: efeito.id, efeitoNome: c?.nome ?? efeito.tipo, motivo: c?.motivoBloqueio ?? 'tipo desconhecido' });
+    }
+    return itens;
+}
+
+/**
+ * Comando (um passo de desfazer) que põe em bypass os efeitos incompatíveis; `null` se não houver nenhum.
+ * @param {{ pistaId: string, efeitoId: string }[]} itens
+ * @returns {Record<string, any> | null}
+ */
+export function comandoDesativarIncompativeis(itens) {
+    if (itens.length === 0) return null;
+    return { tipo: 'lote', comandos: itens.map((i) => ({ tipo: 'efeito-bypass', pistaId: i.pistaId, efeitoId: i.efeitoId, bypass: true })) };
 }

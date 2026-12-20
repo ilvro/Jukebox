@@ -5,6 +5,7 @@
 // Progresso por etapas, sem percentual: `startRendering` não informa andamento.
 
 import { clonarProjeto } from './projeto.mjs';
+import { POLITICAS_CAUDA } from './renderizador.js';
 
 export const ESTADOS_JOB = Object.freeze({
     NA_FILA: 'na-fila',
@@ -28,22 +29,9 @@ export const ETAPAS_JOB = Object.freeze([
     ESTADOS_JOB.CODIFICANDO,
 ]);
 
-export const POLITICAS_CAUDA = Object.freeze({
-    CORTE_EXATO: 'corte-exato',
-    PRESERVAR_CAUDA: 'preservar-cauda',
-});
+export { POLITICAS_CAUDA };
 
 const ESTADOS_FINAIS = new Set([ESTADOS_JOB.CONCLUIDO, ESTADOS_JOB.CANCELADO, ESTADOS_JOB.ERRO]);
-
-/**
- * Quadros de cauda após o fim da seleção. Sem efeitos (ST10) não há cauda: sempre 0.
- * @param {import('./projeto.mjs').ProjetoStudioV1} _projeto
- * @param {string} _politica
- * @returns {number}
- */
-export function calcularCaudaFrames(_projeto, _politica) {
-    return 0;
-}
 
 /**
  * @typedef {Object} SnapshotJob
@@ -59,8 +47,9 @@ export function calcularCaudaFrames(_projeto, _politica) {
  * @property {number} fimFrame Fim da seleção pedida (sem cauda).
  * @property {import('./renderizador.js').AlvoRender} alvo
  * @property {string} politicaCauda Pedida.
- * @property {string} politicaEfetiva Aplicada (só `corte-exato` até a ST10).
- * @property {number} caudaFrames
+ * @property {string} politicaEfetiva Aplicada (igual à pedida; valor desconhecido vira `corte-exato`).
+ * @property {number} caudaFrames Quadros de cauda que a estimativa acrescentou à seleção (0 em `corte-exato`).
+ * @property {boolean} caudaTruncada A cauda passou do teto de 30 s.
  * @property {unknown} estimativa
  * @property {unknown} sugestao Seleção menor, só quando a decodificação das fontes completas também cabe.
  * @property {{ codigo: string, mensagem: string } | null} erro
@@ -92,7 +81,6 @@ export function criarGerenciadorRender(opcoes) {
     function criarJob(p, espera) {
         const congelado = clonarProjeto(p.projeto);
         const politicaCauda = p.politicaCauda ?? POLITICAS_CAUDA.CORTE_EXATO;
-        const caudaFrames = calcularCaudaFrames(congelado, politicaCauda);
         const controlador = new AbortController();
         /** @type {Record<string, any>} */
         const s = {
@@ -108,8 +96,9 @@ export function criarGerenciadorRender(opcoes) {
             fimFrame: p.fimFrame,
             alvo: p.alvo ?? { tipo: 'mix' },
             politicaCauda,
-            politicaEfetiva: POLITICAS_CAUDA.CORTE_EXATO,
-            caudaFrames,
+            politicaEfetiva: Object.values(POLITICAS_CAUDA).includes(politicaCauda) ? politicaCauda : POLITICAS_CAUDA.CORTE_EXATO,
+            caudaFrames: 0,
+            caudaTruncada: false,
             estimativa: null,
             sugestao: null,
             erro: null,
@@ -164,15 +153,16 @@ export function criarGerenciadorRender(opcoes) {
             try {
                 await espera;
                 if (finalizado) return;
-                const fimComCauda = p.fimFrame + caudaFrames;
                 mudar(ESTADOS_JOB.ESTIMANDO);
-                const base = { projeto: congelado, inicioFrame: p.inicioFrame, fimFrame: fimComCauda, alvo: s.alvo, disponibilidade: p.disponibilidade };
+                const base = { projeto: congelado, inicioFrame: p.inicioFrame, fimFrame: p.fimFrame, alvo: s.alvo, politicaCauda: s.politicaEfetiva, disponibilidade: p.disponibilidade };
                 const est = renderizador.estimar(base);
                 if (!est.ok) {
                     s.sugestao = est.sugestao ?? null;
                     return falhar(est);
                 }
                 s.estimativa = est.estimativa;
+                s.caudaFrames = est.estimativa.caudaFrames ?? 0;
+                s.caudaTruncada = est.estimativa.caudaTruncada ?? false;
                 if (finalizado) return;
 
                 const r = await renderizador.renderizar({

@@ -312,3 +312,23 @@ export function mensagemPlanoBloqueado(plano) {
     const midia = plano.problemas.filter((p) => p.codigo !== CODIGOS_PLANO.EFEITO_BLOQUEADO);
     return `Há ${midia.length} clipe(s) sem mídia disponível: ${midia[0].mensagem}`;
 }
+
+/**
+ * Quadros que a saída precisa ALÉM da seleção para conter a cauda da cadeia de cada pista (último evento da pista
+ * mais a cauda acumulada, limitada a 30 s). Só o áudio da seleção gera cauda; clipes depois do fim não entram.
+ * @param {PlanoAudio} plano
+ * @returns {{ frames: number, segundos: number, truncada: boolean }}
+ */
+export function calcularCauda(plano) {
+    let frames = 0;
+    let truncada = false;
+    for (const pista of plano.pistas) {
+        if (pista.efeitos.length === 0) continue;
+        const r = resumoDaCadeia(pista.efeitos, plano.sampleRate);
+        const ultimoFim = Math.max(...plano.eventos.filter((e) => e.trackId === pista.id).map((e) => e.inicioFrame + e.duracaoFrames));
+        const extra = ultimoFim + Math.ceil(r.caudaSegundos * plano.sampleRate) - plano.duracaoFrames;
+        if (extra > 0) truncada ||= r.caudaTruncada;
+        frames = Math.max(frames, extra);
+    }
+    return { frames, segundos: frames / plano.sampleRate, truncada };
+}

@@ -13,6 +13,15 @@ import {
     lerPanDigitado,
     planejarAjusteMixer,
 } from './mixer.mjs';
+import { CATALOGO_EFEITOS, efeitoHabilitado } from './efeitos-catalogo.mjs';
+import {
+    descreverCadeia,
+    planejarAdicionarEfeito,
+    planejarBypassEfeito,
+    planejarMoverEfeito,
+    planejarParametroEfeito,
+    planejarRemoverEfeito,
+} from './efeitos-gestos.mjs';
 
 /**
  * @typedef {Object} OpcoesMixer
@@ -55,6 +64,8 @@ export function montarMixer(opcoes) {
     const holds = new Map();
     /** @type {Map<string, { preenchimento: HTMLElement, leitura: HTMLElement }>} */
     let refs = new Map();
+    /** Pistas com o painel de efeitos aberto (só estado visual, nunca no documento). @type {Set<string>} */
+    const cadeiasAbertas = new Set();
     let rafId = 0;
     let rodando = false;
     const somenteLeitura = () => !opcoes.sessao || !opcoes.editavel();
@@ -100,6 +111,169 @@ export function montarMixer(opcoes) {
         }
         opcoes.aoEditar(r.documento);
         return true;
+    }
+
+    /**
+     * Executa um plano de comando de efeito pela sessão; devolve verdadeiro se confirmado.
+     * @param {{ ok: true, comando: Record<string, any> } | { ok: false, erro: { codigo: string, mensagem: string } }} plano
+     */
+    function executarEfeito(plano) {
+        if (!opcoes.sessao || somenteLeitura()) {
+            opcoes.mensagem('Projeto somente leitura: os efeitos não podem ser alterados.', true);
+            return false;
+        }
+        if (!plano.ok) {
+            if (plano.erro.codigo !== 'SEM_MUDANCA') opcoes.mensagem(plano.erro.mensagem, true);
+            return false;
+        }
+        const r = opcoes.sessao.executar(plano.comando, 'Efeitos');
+        if (!r.ok) {
+            opcoes.mensagem(r.erro.mensagem, true);
+            return false;
+        }
+        opcoes.aoEditar(r.documento);
+        return true;
+    }
+
+    /**
+     * Cadeia de efeitos da pista: ordem, bypass, parâmetros persistidos, resumo de latência/cauda e adição.
+     * @param {import('./projeto.mjs').PistaProjeto} pista
+     */
+    function painelEfeitos(pista) {
+        const det = /** @type {HTMLDetailsElement} */ (el('details', 'studio__mx-efeitos'));
+        det.dataset.studioEfeitosPista = pista.id;
+        det.open = cadeiasAbertas.has(pista.id);
+        det.addEventListener('toggle', () => {
+            if (det.open) cadeiasAbertas.add(pista.id);
+            else cadeiasAbertas.delete(pista.id);
+        }, { signal });
+        det.appendChild(el('summary', 'studio__mx-efeitos-titulo', `Efeitos (${pista.effects.length})`));
+
+        const desc = descreverCadeia(pista.effects, projeto.sampleRate);
+        det.appendChild(el('p', 'studio__mx-efeitos-resumo', desc.texto));
+        if (desc.aviso) {
+            const av = el('p', 'studio__mx-efeitos-aviso', desc.aviso);
+            av.setAttribute('role', 'status');
+            det.appendChild(av);
+        }
+
+        const travado = somenteLeitura();
+        if (pista.effects.length > 0) {
+            const lista = el('ul', 'studio__mx-efeitos-lista');
+            for (let idx = 0; idx < pista.effects.length; idx++) {
+                const ef = pista.effects[idx];
+                const entrada = Object.hasOwn(CATALOGO_EFEITOS, ef.tipo) ? CATALOGO_EFEITOS[ef.tipo] : null;
+                const nome = entrada?.nome ?? ef.tipo;
+                const li = el('li', 'studio__mx-efeito');
+                li.dataset.studioEfeito = ef.id;
+                if (ef.bypass) li.dataset.bypass = '1';
+
+                const cab = el('div', 'studio__mx-efeito-cab');
+                cab.appendChild(el('span', 'studio__mx-efeito-nome', nome));
+                if (!efeitoHabilitado(ef.tipo)) {
+                    const selo = el('span', 'studio__mx-efeito-bloqueado', 'Bloqueado');
+                    selo.title = entrada?.motivoBloqueio ?? 'Efeito bloqueado.';
+                    cab.appendChild(selo);
+                }
+
+                const acoes = el('div', 'studio__mx-efeito-acoes');
+                const btnSubir = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', '↑'));
+                btnSubir.type = 'button';
+                btnSubir.setAttribute('aria-label', `Mover ${nome} para cima`);
+                btnSubir.disabled = travado || idx === 0;
+                btnSubir.addEventListener('click', () => executarEfeito(planejarMoverEfeito(projeto, pista.id, ef.id, -1)), { signal });
+
+                const btnDescer = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', '↓'));
+                btnDescer.type = 'button';
+                btnDescer.setAttribute('aria-label', `Mover ${nome} para baixo`);
+                btnDescer.disabled = travado || idx === pista.effects.length - 1;
+                btnDescer.addEventListener('click', () => executarEfeito(planejarMoverEfeito(projeto, pista.id, ef.id, 1)), { signal });
+
+                const btnBypass = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn studio__mx-alternador', ef.bypass ? 'Bypass' : 'Ativo'));
+                btnBypass.type = 'button';
+                btnBypass.setAttribute('aria-pressed', ef.bypass ? 'true' : 'false');
+                btnBypass.setAttribute('aria-label', ef.bypass ? `Ativar ${nome}` : `Colocar ${nome} em bypass`);
+                btnBypass.disabled = travado;
+                btnBypass.addEventListener('click', () => executarEfeito(planejarBypassEfeito(projeto, pista.id, ef.id, !ef.bypass)), { signal });
+
+                const btnRemover = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', 'Remover'));
+                btnRemover.type = 'button';
+                btnRemover.setAttribute('aria-label', `Remover ${nome}`);
+                btnRemover.disabled = travado;
+                btnRemover.addEventListener('click', () => executarEfeito(planejarRemoverEfeito(projeto, pista.id, ef.id)), { signal });
+
+                acoes.append(btnSubir, btnDescer, btnBypass, btnRemover);
+                cab.appendChild(acoes);
+                li.appendChild(cab);
+
+                if (!efeitoHabilitado(ef.tipo) && entrada?.motivoBloqueio) {
+                    li.appendChild(el('p', 'studio__mx-efeito-motivo', entrada.motivoBloqueio));
+                }
+
+                const entradasParam = Object.entries(entrada?.parametros ?? {});
+                if (entradasParam.length > 0) {
+                    const params = el('div', 'studio__mx-efeito-params');
+                    for (const [chave, faixa] of entradasParam) {
+                        const rotulo = faixa.unidade ? `${chave} (${faixa.unidade})` : chave;
+                        const valorAtual = String(ef.parametros[chave] ?? faixa.padrao);
+                        const lbl = el('label', 'studio__mx-campo', `${rotulo} `);
+                        const inp = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input studio__mx-input'));
+                        inp.type = 'text';
+                        inp.inputMode = 'decimal';
+                        inp.value = valorAtual;
+                        inp.disabled = travado;
+                        inp.setAttribute('aria-label', `${nome}: ${rotulo}`);
+                        const aplicar = () => {
+                            if (inp.value === valorAtual) return;
+                            const plano = planejarParametroEfeito(projeto, pista.id, ef.id, chave, inp.value);
+                            if (!plano.ok) {
+                                if (plano.erro.codigo === 'SEM_MUDANCA') {
+                                    inp.setAttribute('aria-invalid', 'false');
+                                    inp.value = valorAtual;
+                                    return;
+                                }
+                                inp.setAttribute('aria-invalid', 'true');
+                                opcoes.mensagem(plano.erro.mensagem, true);
+                                inp.value = valorAtual;
+                                return;
+                            }
+                            const ok = executarEfeito(plano);
+                            inp.setAttribute('aria-invalid', ok ? 'false' : 'true');
+                            if (!ok) inp.value = valorAtual;
+                        };
+                        inp.addEventListener('change', aplicar, { signal });
+                        inp.addEventListener('keydown', (e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                aplicar();
+                            }
+                        }, { signal });
+                        lbl.appendChild(inp);
+                        params.appendChild(lbl);
+                    }
+                    li.appendChild(params);
+                }
+
+                lista.appendChild(li);
+            }
+            det.appendChild(lista);
+        }
+
+        const add = el('div', 'studio__mx-efeitos-add');
+        const sel = /** @type {HTMLSelectElement} */ (el('select', 'studio__tl-input studio__mx-efeitos-select'));
+        sel.setAttribute('aria-label', `Adicionar efeito em ${pista.name}`);
+        for (const entrada of Object.values(CATALOGO_EFEITOS)) {
+            const rotulo = efeitoHabilitado(entrada.tipo) ? entrada.nome : `${entrada.nome} (bloqueado)`;
+            sel.append(new Option(rotulo, entrada.tipo));
+        }
+        sel.disabled = travado;
+        const btnAdd = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', 'Adicionar'));
+        btnAdd.type = 'button';
+        btnAdd.disabled = travado;
+        btnAdd.addEventListener('click', () => executarEfeito(planejarAdicionarEfeito(projeto, pista.id, sel.value)), { signal });
+        add.append(sel, btnAdd);
+        det.appendChild(add);
+        return det;
     }
 
     /**
@@ -242,6 +416,7 @@ export function montarMixer(opcoes) {
                 return r.ok ? { ok: true, aplicar: () => ajustar({ alvo: 'pista', id: p.id, campo: 'pan', valor: r.pan }) } : r;
             });
             linha.appendChild(medidor(p.id, p.name));
+            linha.appendChild(painelEfeitos(p));
             corpo.appendChild(linha);
         }
         atualizarAviso();
@@ -302,6 +477,7 @@ export function montarMixer(opcoes) {
             projeto = novo;
             const solo = opcoes.solo.ids;
             for (const id of [...solo]) if (!novo.tracks.some((p) => p.id === id)) solo.delete(id);
+            for (const id of [...cadeiasAbertas]) if (!novo.tracks.some((p) => p.id === id)) cadeiasAbertas.delete(id);
             renderizar();
         },
         destruir,

@@ -5,25 +5,9 @@
 
 import { ganhoNoQuadro } from './curvas.mjs';
 import { avaliarVertices, verticesDaAutomacao } from './automacao.mjs';
-import { aplicarEfeitosReferencia } from './efeitos-referencia.mjs';
+import { aplicarEfeitosReferencia, ganhosDePan } from './efeitos-referencia.mjs';
 
-/**
- * Ganhos do pan para um barramento de `canais` canais.
- * @param {number} pan Em [-1, 1]; fora disso é limitado.
- * @param {1 | 2} canais
- * @returns {{ ll: number, lr: number, rl: number, rr: number }} saída L = ll·inL + lr·inR; R = rl·inL + rr·inR
- */
-export function ganhosDePan(pan, canais) {
-    const p = Math.min(1, Math.max(-1, pan));
-    if (canais === 1) {
-        const x = (p + 1) / 2;
-        return { ll: Math.cos((x * Math.PI) / 2), lr: 0, rl: Math.sin((x * Math.PI) / 2), rr: 0 };
-    }
-    const x = p <= 0 ? p + 1 : p;
-    const gl = Math.cos((x * Math.PI) / 2);
-    const gr = Math.sin((x * Math.PI) / 2);
-    return p <= 0 ? { ll: 1, lr: gl, rl: 0, rr: gr } : { ll: gl, lr: 0, rl: gr, rr: 1 };
-}
+export { ganhosDePan };
 
 /**
  * Avalia a mix estéreo do plano.

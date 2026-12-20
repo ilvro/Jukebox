@@ -15,8 +15,14 @@ function desconectarNo(no) {
 }
 
 /**
+ * @typedef {{ nos: any[], primeiros: any[] }} NosCriados `primeiros`: nós ligados direto à entrada.
+ * @typedef {{ contexto: any, entrada: any, saida: any, parametros: Record<string, number> }} DadosEfeito
+ */
+
+/**
  * Filtro de 4 polos como no player: dois biquads iguais em cascata (`FilterEffect`).
- * @param {{ contexto: any, tipo: 'lowpass' | 'highpass', entrada: any, saida: any, parametros: Record<string, number> }} p
+ * @param {DadosEfeito & { tipo: 'lowpass' | 'highpass' }} p
+ * @returns {NosCriados}
  */
 function criarFiltro({ contexto, tipo, entrada, saida, parametros }) {
     const nos = [contexto.createBiquadFilter(), contexto.createBiquadFilter()];
@@ -28,13 +34,55 @@ function criarFiltro({ contexto, tipo, entrada, saida, parametros }) {
     entrada.connect(nos[0]);
     nos[0].connect(nos[1]);
     nos[1].connect(saida);
-    return nos;
+    return { nos, primeiros: [nos[0]] };
 }
 
-/** @type {Readonly<Record<string, (p: any) => any[]>>} */
+/**
+ * Eco como `createEchoChain` do player (dois delays com retorno cruzado, tom e pan), em paralelo com o sinal seco.
+ * O atraso é arredondado a quadros inteiros da taxa do contexto para não depender da interpolação do navegador.
+ * @param {DadosEfeito} p
+ * @returns {NosCriados}
+ */
+function criarEco({ contexto, entrada, saida, parametros }) {
+    const atraso = Math.max(1, Math.round(parametros.delayTime * contexto.sampleRate)) / contexto.sampleRate;
+    const lado = (/** @type {number} */ pan) => {
+        const delay = contexto.createDelay(2);
+        const tom = contexto.createBiquadFilter();
+        const retorno = contexto.createGain();
+        const panner = contexto.createStereoPanner();
+        delay.delayTime.value = atraso;
+        tom.type = 'lowpass';
+        tom.frequency.value = parametros.lowpass;
+        tom.Q.value = 0.3;
+        retorno.gain.value = parametros.feedback;
+        panner.pan.value = pan;
+        delay.connect(tom);
+        tom.connect(panner);
+        tom.connect(retorno);
+        return { delay, tom, retorno, panner };
+    };
+    const esq = lado(-parametros.stereoWidth);
+    const dir = lado(parametros.stereoWidth);
+    const umido = contexto.createGain();
+    const seco = contexto.createGain();
+    umido.gain.value = parametros.wet;
+    seco.gain.value = parametros.dry;
+    esq.retorno.connect(dir.delay);
+    dir.retorno.connect(esq.delay);
+    esq.panner.connect(umido);
+    dir.panner.connect(umido);
+    entrada.connect(esq.delay);
+    entrada.connect(seco);
+    umido.connect(saida);
+    seco.connect(saida);
+    return { nos: [esq.delay, esq.tom, esq.retorno, esq.panner, dir.delay, dir.tom, dir.retorno, dir.panner, umido, seco], primeiros: [esq.delay, seco] };
+}
+
+/** @type {Readonly<Record<string, (p: DadosEfeito & { tipo: string }) => NosCriados>>} */
 const FABRICAS = Object.freeze({
-    lowpass: (p) => criarFiltro({ ...p, tipo: 'lowpass' }),
-    highpass: (p) => criarFiltro({ ...p, tipo: 'highpass' }),
+    lowpass: (p) => criarFiltro(/** @type {any} */ (p)),
+    highpass: (p) => criarFiltro(/** @type {any} */ (p)),
+    echo: criarEco,
 });
 
 /**
@@ -47,8 +95,8 @@ export function criarNosEfeito({ contexto, tipo, entrada, saida, parametros }) {
         const c = CATALOGO_EFEITOS[tipo];
         return { ok: false, codigo: 'EFEITO_BLOQUEADO', mensagem: c ? `${c.nome} está bloqueado: ${c.motivoBloqueio}` : `Efeito desconhecido: ${tipo}.` };
     }
-    const nos = FABRICAS[tipo]({ contexto, entrada, saida, parametros: resolverParametros(tipo, parametros) });
-    return { ok: true, nos, desconectar: () => { entrada.disconnect?.(nos[0]); nos.forEach(desconectarNo); } };
+    const { nos, primeiros } = FABRICAS[tipo]({ contexto, tipo, entrada, saida, parametros: resolverParametros(tipo, parametros) });
+    return { ok: true, nos, desconectar: () => { primeiros.forEach((n) => entrada.disconnect?.(n)); nos.forEach(desconectarNo); } };
 }
 
 /**
@@ -79,7 +127,7 @@ export function criarCadeiaEfeitos({ contexto, entrada, saida, efeitos }) {
 /**
  * Impulso do reverb: determinístico e identificado (mesmos parâmetros, mesmos bytes), ao contrário do player,
  * que sorteia com `Math.random`. Ruído de gerador mulberry32 semeado pelo id, com envelope `(1 - t)^decay`.
- * Ainda sem uso: o reverb segue bloqueado no catálogo até haver prova de equivalência (ST10b).
+ * Sem uso por enquanto: o reverb segue bloqueado no catálogo (a convolução do navegador não foi comparada).
  * @param {{ sampleRate: number, duracao: number, decay: number }} p
  * @returns {{ id: string, canais: Float32Array[] }}
  */

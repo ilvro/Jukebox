@@ -24,7 +24,7 @@ function renderizadorFalso() {
     const chamadas = [];
     return {
         chamadas,
-        estimar: (p) => ({ ok: true, estimativa: { frames: p.fimFrame - p.inicioFrame } }),
+        estimar: (p) => ({ ok: true, estimativa: { frames: p.fimFrame - p.inicioFrame, caudaFrames: p.politicaCauda === 'preservar-cauda' ? 77 : 0, caudaTruncada: p.politicaCauda === 'preservar-cauda' } }),
         renderizar(p) {
             const d = diferido();
             const registro = { p, ...d, terminou: false };
@@ -196,18 +196,25 @@ test('estimativa excedida recusa antes de criar contexto; sugestão só quando a
     assert.equal(criados.length, 0);
 });
 
-test('cauda: preservar-cauda tem cauda 0 antes dos efeitos; corte-exato é o efetivo', async () => {
+test('cauda: a política chega ao renderizador com a seleção intacta e o job expõe a cauda estimada', async () => {
     const rf = renderizadorFalso();
     const g = criarGerenciadorRender({ renderizador: rf });
     const job = g.iniciar({ projeto: projeto(), inicioFrame: 100, fimFrame: 900, politicaCauda: POLITICAS_CAUDA.PRESERVAR_CAUDA });
     await tick();
     const s = job.obterEstado();
-    assert.equal(s.politicaCauda, 'preservar-cauda');
-    assert.equal(s.politicaEfetiva, 'corte-exato');
-    assert.equal(s.caudaFrames, 0);
+    assert.equal(s.politicaEfetiva, 'preservar-cauda');
+    assert.equal(s.caudaFrames, 77);
+    assert.equal(s.caudaTruncada, true);
     assert.equal(rf.chamadas[0].p.fimFrame, 900);
+    assert.equal(rf.chamadas[0].p.politicaCauda, 'preservar-cauda');
     rf.chamadas[0].resolver(sucesso());
     await job.concluido;
+    const j2 = g.iniciar({ projeto: projeto(), inicioFrame: 0, fimFrame: 10, politicaCauda: 'inexistente' });
+    await tick();
+    assert.equal(j2.obterEstado().politicaEfetiva, 'corte-exato');
+    assert.equal(j2.obterEstado().caudaFrames, 0);
+    rf.chamadas[1].resolver(sucesso());
+    await j2.concluido;
 });
 
 test('clipping: sem confirmação o job conclui sem WAV e aguardando; com confirmação codifica', async () => {

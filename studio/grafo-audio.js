@@ -23,7 +23,7 @@ export const MENSAGEM_PAN_INDISPONIVEL =
  */
 export function verificarCapacidadesMix(ctx, plano) {
     if (typeof ctx.createStereoPanner === 'function') return null;
-    return plano.pistas.some(pistaPrecisaPanner) ? MENSAGEM_PAN_INDISPONIVEL : null;
+    return plano.pistas.some((p) => pistaPrecisaPanner(p) || p.efeitos.some((e) => e.tipo === 'echo')) ? MENSAGEM_PAN_INDISPONIVEL : null;
 }
 
 /**

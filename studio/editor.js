@@ -1050,6 +1050,16 @@ export function abrirStudio(opcoes = {}) {
         if (snap.mensagem) montagemAtual?.timeline?.mostrarMensagem(snap.mensagem, true);
     });
 
+    // Cada comando confirmado vira uma alteração do documento (com autosave); editar pausa a prévia.
+    const sessao = criarSessaoEdicao({
+        obterDocumento: () => salvamento.obterProjetoAtual(),
+        registrar: (documento) => {
+            const ok = registrarAlteracaoDocumentoStudio(documento, { autosave: true });
+            if (ok) reproducao.aoEdicao();
+            return ok;
+        },
+    });
+
     // Diálogo de render: usa o projeto vivo e a seleção da régua.
     /** @type {Promise<any> | null} */
     let integracaoPublicacao = null;
@@ -1067,17 +1077,13 @@ export function abrirStudio(opcoes = {}) {
         decodificador,
         obterProjeto: () => salvamento.obterProjetoAtual(),
         obterSelecaoRegua: () => montagemAtual?.timeline?.obterSelecaoRegua() ?? null,
-        aoMensagem: (texto, erro) => montagemAtual?.timeline?.mostrarMensagem(texto, erro),
-    });
-
-    // Cada comando confirmado vira uma alteração do documento (com autosave); editar pausa a prévia.
-    const sessao = criarSessaoEdicao({
-        obterDocumento: () => salvamento.obterProjetoAtual(),
-        registrar: (documento) => {
-            const ok = registrarAlteracaoDocumentoStudio(documento, { autosave: true });
-            if (ok) reproducao.aoEdicao();
-            return ok;
+        aplicarComando: (comando) => {
+            const r = sessao.executar(comando, 'Render');
+            if (!r.ok) return { ok: false, mensagem: r.erro.mensagem };
+            montagemAtual?.timeline?.atualizarProjeto(r.documento);
+            return { ok: true };
         },
+        aoMensagem: (texto, erro) => montagemAtual?.timeline?.mostrarMensagem(texto, erro),
     });
 
     inputArquivo.addEventListener('change', async () => {

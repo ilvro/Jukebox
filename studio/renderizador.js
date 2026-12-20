@@ -2,7 +2,7 @@
 // Render offline do Studio (ST11a): mix, pista ou grupo isolado, e stems um por vez, em WAV PCM 16-bit.
 // Mesmo plano (modo 'publicacao') e mesmo grafo da prévia, sobre um `OfflineAudioContext` próprio por render.
 
-import { compilarPlano, isolarAlvo, mensagemPlanoBloqueado, MODO_PLANO } from './plano-audio.mjs';
+import { calcularCauda, compilarPlano, isolarAlvo, mensagemPlanoBloqueado, MODO_PLANO } from './plano-audio.mjs';
 import { criarBufferDaVariante, criarExecucaoAudio, entradaFontesOrcamento, pinarFontesDoPlano, verificarCapacidadesMix } from './grafo-audio.js';
 import { calcularMaximoQuadrosRender, estimarOrcamentoRender } from './recursos.mjs';
 import { analisarPicos, calcularTamanhoWav, codificarWavPcm16, CODIGOS_WAV } from './wav.mjs';
@@ -29,13 +29,20 @@ export const CODIGOS_RENDER = Object.freeze({
 
 /** @typedef {import('./grafo-audio.js').FontesPcm} FontesPcm */
 
+export const POLITICAS_CAUDA = Object.freeze({
+    CORTE_EXATO: 'corte-exato',
+    PRESERVAR_CAUDA: 'preservar-cauda',
+});
+
 /**
  * @typedef {Object} ResultadoRender
  * @property {true} ok
  * @property {AlvoRender} alvo
  * @property {number} sampleRate
  * @property {number} inicioFrame Origem da seleção na timeline.
- * @property {number} frames Duração em quadros: igual à da seleção, com silêncio inicial/final incluído.
+ * @property {number} frames Duração em quadros: a da seleção (com silêncio inicial/final) mais `caudaFrames`.
+ * @property {number} caudaFrames Quadros de cauda dos efeitos além da seleção (0 em `corte-exato`).
+ * @property {boolean} caudaTruncada A cauda passou do teto de 30 s e foi cortada.
  * @property {Float32Array[]} canais Saída estéreo em float (L, R).
  * @property {ReturnType<typeof analisarPicos>} analise Pré-análise: pico de amostra e clipping.
  * @property {number} bytesWav Tamanho do WAV que `gerarWav` produzirá.
@@ -67,9 +74,10 @@ export function criarRenderizador(opcoes) {
     const falha = (codigo, mensagem, problemas) => ({ ok: false, codigo, mensagem, ...(problemas ? { problemas } : {}) });
 
     /**
-     * Valida seleção, limite RIFF, plano de publicação e alvo, sem tocar em PCM nem criar contexto.
-     * @param {{ projeto: import('./projeto.mjs').ProjetoStudioV1, inicioFrame: number, fimFrame: number, alvo?: AlvoRender, disponibilidade?: Record<string, string> | Map<string, string> }} p
-     * @returns {{ falha: FalhaRender } | { falha?: undefined, alvo: AlvoRender, plano: import('./plano-audio.mjs').PlanoAudio, frames: number, tamanho: { ok: true, bytesDados: number, bytesTotal: number } }}
+     * Valida seleção, limite RIFF, plano de publicação e alvo, sem tocar em PCM nem criar contexto. Em
+     * `preservar-cauda` a saída se estende pela cauda da mix inteira (todos os stems têm os mesmos quadros).
+     * @param {{ projeto: import('./projeto.mjs').ProjetoStudioV1, inicioFrame: number, fimFrame: number, alvo?: AlvoRender, politicaCauda?: string, disponibilidade?: Record<string, string> | Map<string, string> }} p
+     * @returns {{ falha: FalhaRender } | { falha?: undefined, alvo: AlvoRender, plano: import('./plano-audio.mjs').PlanoAudio, frames: number, cauda: { frames: number, truncada: boolean }, tamanho: { ok: true, bytesDados: number, bytesTotal: number } }}
      */
     function prepararPlano(p) {
         const alvo = p.alvo ?? { tipo: 'mix' };
@@ -77,17 +85,21 @@ export function criarRenderizador(opcoes) {
         if (!Number.isSafeInteger(inicioFrame) || !Number.isSafeInteger(fimFrame) || inicioFrame < 0 || fimFrame <= inicioFrame) {
             return { falha: falha(CODIGOS_RENDER.SELECAO_INVALIDA, 'A seleção precisa ser um intervalo [início, fim) não vazio em quadros.') };
         }
-        const frames = fimFrame - inicioFrame;
-        const tamanho = calcularTamanhoWav(frames, CANAIS_SAIDA);
-        if (!tamanho.ok) return { falha: falha(tamanho.codigo, tamanho.mensagem) };
+        const selecao = fimFrame - inicioFrame;
+        const inicial = calcularTamanhoWav(selecao, CANAIS_SAIDA);
+        if (!inicial.ok) return { falha: falha(inicial.codigo, inicial.mensagem) };
         const bruto = compilarPlano(projeto, { inicioFrame, fimFrame, modo: MODO_PLANO.PUBLICACAO, disponibilidade: p.disponibilidade });
         if (!bruto.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, bruto.erro.mensagem) };
         if (bruto.bloqueado) {
             return { falha: falha(CODIGOS_RENDER.PLANO_BLOQUEADO, mensagemPlanoBloqueado(bruto), bruto.problemas) };
         }
-        const plano = isolarAlvo(bruto, projeto, alvo);
-        if (!plano.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, plano.erro.mensagem) };
-        return { alvo, plano, frames, tamanho };
+        const isolado = isolarAlvo(bruto, projeto, alvo);
+        if (!isolado.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, isolado.erro.mensagem) };
+        const cauda = p.politicaCauda === POLITICAS_CAUDA.PRESERVAR_CAUDA ? calcularCauda(bruto) : { frames: 0, truncada: false };
+        const frames = selecao + cauda.frames;
+        const tamanho = calcularTamanhoWav(frames, CANAIS_SAIDA);
+        if (!tamanho.ok) return { falha: falha(tamanho.codigo, tamanho.mensagem) };
+        return { alvo, plano: { ...isolado, duracaoFrames: frames }, frames, cauda, tamanho };
     }
 
     /**
@@ -111,17 +123,17 @@ export function criarRenderizador(opcoes) {
      * quando a DECODIFICAÇÃO das fontes completas (PCM + cópias em buffer, que não encolhem com a seleção)
      * ainda cabe junto da saída reduzida; a sugestão é reavaliada pelo mesmo caminho antes de ser oferecida.
      * @param {Parameters<typeof prepararPlano>[0]} p
-     * @returns {{ ok: true, estimativa: { frames: number, bytesWav: number, bytesSaidaFloat: number, bytesBuffersAudio: number, bytesTotal: number, limite: number }, plano: import('./plano-audio.mjs').PlanoAudio }
+     * @returns {{ ok: true, estimativa: { frames: number, caudaFrames: number, caudaTruncada: boolean, bytesWav: number, bytesSaidaFloat: number, bytesBuffersAudio: number, bytesTotal: number, limite: number }, plano: import('./plano-audio.mjs').PlanoAudio }
      *   | (FalhaRender & { sugestao?: { inicioFrame: number, fimFrame: number, frames: number } | null, motivoSemSugestao?: string })}
      */
     function estimar(p) {
         const prep = prepararPlano(p);
         if (prep.falha) return prep.falha;
-        const { plano, frames, tamanho } = prep;
+        const { plano, frames, tamanho, cauda } = prep;
         const entrada = entradaOrcamento(p.projeto, plano, frames, tamanho.bytesTotal);
         const orc = estimarOrcamentoRender(entrada);
         if (orc.ok) {
-            return { ok: true, estimativa: { frames, bytesWav: tamanho.bytesTotal, bytesSaidaFloat: orc.bytesSaidaFloat, bytesBuffersAudio: orc.bytesBuffersAudio, bytesTotal: orc.bytesTotal, limite: orc.limite }, plano };
+            return { ok: true, estimativa: { frames, caudaFrames: cauda.frames, caudaTruncada: cauda.truncada, bytesWav: tamanho.bytesTotal, bytesSaidaFloat: orc.bytesSaidaFloat, bytesBuffersAudio: orc.bytesBuffersAudio, bytesTotal: orc.bytesTotal, limite: orc.limite }, plano };
         }
         const teto = calcularMaximoQuadrosRender({ bytesPcmPinados: entrada.bytesPcmPinados, fontes: entrada.fontes, canaisSaida: CANAIS_SAIDA, limiteBytesTrabalho: limite });
         /** @type {{ inicioFrame: number, fimFrame: number, frames: number } | null} */
@@ -129,7 +141,7 @@ export function criarRenderizador(opcoes) {
         /** @type {string | undefined} */
         let motivoSemSugestao = teto.ok ? undefined : teto.motivo;
         if (teto.ok) {
-            const fim = p.inicioFrame + Math.min(frames - 1, teto.maxQuadros);
+            const fim = p.inicioFrame + Math.min(frames - 1, teto.maxQuadros) - cauda.frames;
             if (fim > p.inicioFrame) {
                 const nova = prepararPlano({ ...p, fimFrame: fim });
                 if (!nova.falha) {
@@ -150,6 +162,7 @@ export function criarRenderizador(opcoes) {
      *   fimFrame: number,
      *   alvo?: AlvoRender,
      *   disponibilidade?: Record<string, string> | Map<string, string>,
+     *   politicaCauda?: string,
      *   signal?: AbortSignal,
      *   aoEtapa?: (etapa: 'estimando' | 'preparando-fontes' | 'renderizando' | 'analisando') => void,
      * }} p
@@ -163,7 +176,7 @@ export function criarRenderizador(opcoes) {
         p.aoEtapa?.('estimando');
         const prep = prepararPlano(p);
         if (prep.falha) return prep.falha;
-        const { alvo, plano, frames, tamanho } = prep;
+        const { alvo, plano, frames, tamanho, cauda } = prep;
 
         const dono = `render-${++contadorDono}`;
         /** @type {import('./projeto.mjs').FonteProjeto[]} */
@@ -212,6 +225,8 @@ export function criarRenderizador(opcoes) {
                 sampleRate,
                 inicioFrame,
                 frames,
+                caudaFrames: cauda.frames,
+                caudaTruncada: cauda.truncada,
                 canais,
                 analise,
                 bytesWav: tamanho.bytesTotal,

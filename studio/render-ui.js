@@ -13,7 +13,10 @@ import {
     TEXTO_PUBLICAR_INDISPONIVEL,
     TEXTO_STEMS_SEM_PUBLICACAO,
     TIPOS_ALVO_UI,
+    ROTULOS_POLITICA_CAUDA,
     avaliarPublicacao,
+    comandoDesativarIncompativeis,
+    itensIncompativeis,
     descreverAlvo,
     descreverPendencia,
     interpretarResultadoPublicacao,
@@ -73,6 +76,7 @@ function el(tag, classe, texto) {
  *   criarContextoOffline?: ((canais: number, quadros: number, taxa: number) => any) | null,
  *   aoMensagem?: (texto: string, erro?: boolean) => void,
  *   baixar?: (bytes: Uint8Array, nome: string) => void,
+ *   aplicarComando?: ((comando: Record<string, any>) => { ok: boolean, mensagem?: string }) | null,
  *   obterIntegracao?: (() => Promise<{ integracao: ReturnType<typeof import('./integracao.js').criarIntegracaoBiblioteca>, servico: ReturnType<typeof import('./publicacao.js').criarServicoPublicacoes> }>) | null,
  * }} opcoes
  */
@@ -91,6 +95,8 @@ export function montarDialogoRender(opcoes) {
     const selAlvo = /** @type {HTMLSelectElement} */ (el('select'));
     const selIntervalo = /** @type {HTMLSelectElement} */ (el('select'));
     selIntervalo.append(new Option('Projeto inteiro', 'projeto'), new Option('Seleção da régua', 'regua'));
+    const selCauda = /** @type {HTMLSelectElement} */ (el('select'));
+    for (const [v, r] of Object.entries(ROTULOS_POLITICA_CAUDA)) selCauda.append(new Option(r, v));
     /** @param {string} rotulo @param {HTMLElement} controle */
     const campo = (rotulo, controle) => {
         const l = el('label', 'studio__render-campo');
@@ -99,7 +105,7 @@ export function montarDialogoRender(opcoes) {
     };
     const campoAlvo = campo('Pista ou grupo', selAlvo);
     const formulario = el('div', 'studio__render-form');
-    formulario.append(campo('Alvo', selTipo), campoAlvo, campo('Intervalo', selIntervalo));
+    formulario.append(campo('Alvo', selTipo), campoAlvo, campo('Intervalo', selIntervalo), campo('Cauda', selCauda));
 
     const estimativa = el('p', 'studio__render-estimativa');
     estimativa.setAttribute('role', 'status');
@@ -111,6 +117,17 @@ export function montarDialogoRender(opcoes) {
     const btnSugestao = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Usar a seleção sugerida'));
     btnSugestao.type = 'button';
     btnSugestao.hidden = true;
+
+    // Efeitos bloqueados no plano: lista o item (pista, efeito, motivo) e deixa desativar (um passo) ou cancelar.
+    const blocoIncompativel = el('section', 'studio__render-incompativel');
+    blocoIncompativel.hidden = true;
+    blocoIncompativel.setAttribute('role', 'alert');
+    const listaIncompativel = el('ul');
+    const btnDesativarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Desativar esses efeitos'));
+    const btnCancelarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Cancelar o render'));
+    btnDesativarIncompativeis.type = 'button';
+    btnCancelarIncompativeis.type = 'button';
+    blocoIncompativel.append(el('p', undefined, 'O render não pode incluir estes efeitos:'), listaIncompativel, btnDesativarIncompativeis, btnCancelarIncompativeis);
 
     const blocoClipping = el('div', 'studio__render-clipping');
     blocoClipping.hidden = true;
@@ -161,7 +178,7 @@ export function montarDialogoRender(opcoes) {
     const blocoPendencias = el('section', 'studio__render-pendencias');
     blocoPendencias.hidden = true;
     blocoPendencias.setAttribute('aria-label', 'Publicações pendentes');
-    dialogo.append(titulo, formulario, estimativa, btnSugestao, progresso, aviso, blocoClipping, resultados, notaStems, blocoPublicar, blocoPendencias, acoes);
+    dialogo.append(titulo, formulario, estimativa, btnSugestao, blocoIncompativel, progresso, aviso, blocoClipping, resultados, notaStems, blocoPublicar, blocoPendencias, acoes);
     host.append(dialogo);
 
     /** @type {ReturnType<typeof iniciarRender> | null} */
@@ -177,6 +194,8 @@ export function montarDialogoRender(opcoes) {
     let ocupado = false;
     /** @type {{ inicioFrame: number, fimFrame: number } | null} */
     let sugestaoAtual = null;
+    /** @type {{ pistaId: string, efeitoId: string }[]} */
+    let itensBloqueados = [];
     /** Seleção menor aceita pelo usuário; vale até ele mudar alvo ou intervalo. @type {{ inicioFrame: number, fimFrame: number } | null} */
     let intervaloForcado = null;
     /** @type {((d: 'gerar' | 'pular') => void) | null} */
@@ -213,6 +232,7 @@ export function montarDialogoRender(opcoes) {
             usarSelecao: selIntervalo.value === 'regua',
             selecaoRegua: opcoes.obterSelecaoRegua(),
             intervaloSugerido: intervaloForcado,
+            politicaCauda: selCauda.value,
         });
     }
 
@@ -222,6 +242,7 @@ export function montarDialogoRender(opcoes) {
         aviso.textContent = '';
         btnSugestao.hidden = true;
         sugestaoAtual = null;
+        mostrarIncompativeis([]);
         const projeto = opcoes.obterProjeto();
         const p = pedido();
         if (!projeto || !p.ok) {
@@ -229,7 +250,8 @@ export function montarDialogoRender(opcoes) {
             btnRenderizar.disabled = true;
             return;
         }
-        const est = novoRenderizador().estimar({ projeto, inicioFrame: p.inicioFrame, fimFrame: p.fimFrame, alvo: p.alvos[0] });
+        const est = novoRenderizador().estimar({ projeto, inicioFrame: p.inicioFrame, fimFrame: p.fimFrame, alvo: p.alvos[0], politicaCauda: p.politicaCauda });
+        if (!est.ok && est.codigo === 'PLANO_BLOQUEADO') mostrarIncompativeis(itensIncompativeis(projeto, /** @type {any} */ (est).problemas ?? []));
         const t = textoEstimativa(est, projeto.sampleRate);
         estimativa.textContent = (intervaloForcado ? 'Seleção sugerida aplicada. ' : '') + (p.stems ? `${t.texto} (stems: um por vez, cada um com este orçamento.)` : t.texto);
         sugestaoAtual = t.sugestao;
@@ -237,11 +259,30 @@ export function montarDialogoRender(opcoes) {
         btnRenderizar.disabled = !t.ok || ocupado;
     }
 
+    /** @param {ReturnType<typeof itensIncompativeis>} itens */
+    function mostrarIncompativeis(itens) {
+        itensBloqueados = itens;
+        blocoIncompativel.hidden = itens.length === 0;
+        listaIncompativel.replaceChildren(...itens.map((i) => el('li', undefined, `${i.pistaNome}: ${i.efeitoNome}. ${i.motivo}`)));
+        btnDesativarIncompativeis.hidden = !opcoes.aplicarComando;
+    }
+
+    function desativarIncompativeis() {
+        const comando = comandoDesativarIncompativeis(itensBloqueados);
+        if (!comando || !opcoes.aplicarComando) return;
+        const r = opcoes.aplicarComando(comando);
+        if (!r.ok) {
+            aviso.textContent = r.mensagem ?? 'Não foi possível desativar os efeitos.';
+            return;
+        }
+        atualizarEstimativa();
+    }
+
     /** @param {boolean} v */
     function definirOcupado(v) {
         ocupado = v;
         btnCancelar.hidden = !v;
-        for (const c of [selTipo, selAlvo, selIntervalo, btnSugestao]) c.disabled = v;
+        for (const c of [selTipo, selAlvo, selIntervalo, selCauda, btnSugestao, btnDesativarIncompativeis]) c.disabled = v;
         btnRenderizar.disabled = v;
     }
 
@@ -275,7 +316,7 @@ export function montarDialogoRender(opcoes) {
         aviso.textContent = '';
         definirOcupado(true);
         const renderizador = novoRenderizador();
-        const est = renderizador.estimar({ projeto, inicioFrame: p.inicioFrame, fimFrame: p.fimFrame, alvo: p.alvos[0] });
+        const est = renderizador.estimar({ projeto, inicioFrame: p.inicioFrame, fimFrame: p.fimFrame, alvo: p.alvos[0], politicaCauda: p.politicaCauda });
         if (!est.ok) {
             definirOcupado(false);
             atualizarEstimativa(true);
@@ -502,6 +543,9 @@ export function montarDialogoRender(opcoes) {
     selTipo.addEventListener('change', () => { preencherAlvos(); atualizarEstimativa(); }, ouvintes);
     selAlvo.addEventListener('change', () => atualizarEstimativa(), ouvintes);
     selIntervalo.addEventListener('change', () => atualizarEstimativa(), ouvintes);
+    selCauda.addEventListener('change', () => atualizarEstimativa(), ouvintes);
+    btnDesativarIncompativeis.addEventListener('click', desativarIncompativeis, ouvintes);
+    btnCancelarIncompativeis.addEventListener('click', () => { mostrarIncompativeis([]); btnRenderizar.disabled = true; }, ouvintes);
     btnSugestao.addEventListener('click', () => {
         intervaloForcado = sugestaoAtual;
         atualizarEstimativa(true);

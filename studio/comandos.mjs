@@ -20,6 +20,12 @@
 //                           define o ponto do quadro (substitui o que já existir ali); padrão `linear`
 //   remover-ponto-automacao { pistaId, parametro, frame }
 //   automacao               { pistaId, pontos }   substitui a lista inteira (usado pelas inversas e pelo lote da UI)
+//   efeitos                 { pistaId, efeitos }   substitui a cadeia inteira (inversas e lotes da UI)
+//   efeito-adicionar        { pistaId, efeito: { tipo, id?, bypass?, parametros? }, indice? }   parâmetros faltantes ficam no padrão do catálogo
+//   efeito-remover          { pistaId, efeitoId }
+//   efeito-mover            { pistaId, efeitoId, indice }   nova posição na cadeia (ordem de processamento)
+//   efeito-bypass           { pistaId, efeitoId, bypass }
+//   efeito-parametro        { pistaId, efeitoId, parametro, valor }
 //   lote      { comandos }                           composto atômico
 //   patch     { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
 
@@ -28,6 +34,7 @@ import { ehObjetoSimples, validarProjeto } from './validacao.mjs';
 import { ehDuracaoQuadrosValida, ehQuadroValido } from './tempo.mjs';
 import { FORMAS_CURVA } from './curvas.mjs';
 import { PARAMETROS_AUTOMACAO, problemasDePontos } from './automacao.mjs';
+import { problemasDoEfeito, resolverParametros } from './efeitos-catalogo.mjs';
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} ProjetoStudioV1 */
 /** @typedef {import('./projeto.mjs').ClipeProjeto} ClipeProjeto */
@@ -51,6 +58,12 @@ export const TIPOS_COMANDO = Object.freeze({
     PONTO_AUTOMACAO: 'ponto-automacao',
     REMOVER_PONTO_AUTOMACAO: 'remover-ponto-automacao',
     AUTOMACAO: 'automacao',
+    EFEITOS: 'efeitos',
+    EFEITO_ADICIONAR: 'efeito-adicionar',
+    EFEITO_REMOVER: 'efeito-remover',
+    EFEITO_MOVER: 'efeito-mover',
+    EFEITO_BYPASS: 'efeito-bypass',
+    EFEITO_PARAMETRO: 'efeito-parametro',
     LOTE: 'lote',
     PATCH: 'patch',
 });
@@ -206,6 +219,19 @@ function diferencaAutomacao(de, para) {
         .map((p) => ({ tipo: TIPOS_COMANDO.AUTOMACAO, pistaId: p.id, pontos: structuredClone(p.automation) }));
 }
 
+/**
+ * Comandos `efeitos` que restauram a cadeia de `de` nas pistas cuja cadeia difere em `para`.
+ * @param {ProjetoStudioV1} de
+ * @param {ProjetoStudioV1} para
+ * @returns {Record<string, any>[]}
+ */
+function diferencaEfeitos(de, para) {
+    const mapa = new Map(para.tracks.map((p) => [p.id, p]));
+    return de.tracks
+        .filter((p) => mapa.has(p.id) && !iguais(p.effects, mapa.get(p.id)?.effects))
+        .map((p) => ({ tipo: TIPOS_COMANDO.EFEITOS, pistaId: p.id, efeitos: structuredClone(p.effects) }));
+}
+
 /** Ordem canônica da lista: parâmetro (gain, pan) e quadro. */
 const ordenarPontos = (/** @type {import('./automacao.mjs').PontoAutomacao[]} */ pontos) =>
     pontos.sort((a, b) => PARAMETROS_AUTOMACAO.indexOf(a.parametro) - PARAMETROS_AUTOMACAO.indexOf(b.parametro) || a.frame - b.frame);
@@ -219,6 +245,28 @@ function obterPistaDeAutomacao(estado, comando, caminho) {
     const pista = estado.pistas.find((p) => p.id === comando.pistaId);
     if (!pista) parametroInvalido(`${caminho}.pistaId`, `Pista "${comando.pistaId}" não existe.`);
     return pista;
+}
+
+/**
+ * Efeito `comando.efeitoId` da cadeia (ou erro de parâmetro).
+ * @param {ProjetoStudioV1['tracks'][number]} pista
+ * @param {Record<string, any>} comando
+ * @param {string} caminho
+ */
+function obterEfeito(pista, comando, caminho) {
+    const indice = pista.effects.findIndex((e) => e.id === comando.efeitoId);
+    if (indice < 0) parametroInvalido(`${caminho}.efeitoId`, `Efeito "${comando.efeitoId}" não existe na pista.`);
+    return { indice, efeito: pista.effects[indice] };
+}
+
+/**
+ * Recusa o efeito com o primeiro problema estrutural encontrado.
+ * @param {unknown} efeito
+ * @param {string} caminho
+ */
+function exigirEfeitoValido(efeito, caminho) {
+    const p = problemasDoEfeito(efeito)[0];
+    if (p) parametroInvalido(p.campo ? `${caminho}.${p.campo}` : caminho, p.mensagem);
 }
 
 /**
@@ -476,6 +524,49 @@ function executar(estado, comando, caminho) {
             pista.automation = structuredClone(comando.pontos);
             return;
         }
+        case TIPOS_COMANDO.EFEITOS: {
+            const pista = obterPistaDeAutomacao(estado, comando, caminho);
+            if (!Array.isArray(comando.efeitos)) parametroInvalido(`${caminho}.efeitos`, 'efeitos exige a lista de efeitos.');
+            pista.effects = structuredClone(comando.efeitos);
+            return;
+        }
+        case TIPOS_COMANDO.EFEITO_ADICIONAR: {
+            const pista = obterPistaDeAutomacao(estado, comando, caminho);
+            const dado = comando.efeito;
+            if (!ehObjeto(dado)) parametroInvalido(`${caminho}.efeito`, 'efeito-adicionar exige o efeito.');
+            const base = { id: dado.id ?? estado.gerarId('fx'), tipo: dado.tipo, bypass: dado.bypass ?? false };
+            exigirEfeitoValido({ ...base, parametros: dado.parametros ?? {} }, `${caminho}.efeito`);
+            const indice = comando.indice ?? pista.effects.length;
+            if (!Number.isInteger(indice) || indice < 0 || indice > pista.effects.length) parametroInvalido(`${caminho}.indice`, 'indice fora da cadeia.');
+            pista.effects.splice(indice, 0, { ...base, parametros: resolverParametros(base.tipo, dado.parametros) });
+            return;
+        }
+        case TIPOS_COMANDO.EFEITO_REMOVER: {
+            const pista = obterPistaDeAutomacao(estado, comando, caminho);
+            pista.effects.splice(obterEfeito(pista, comando, caminho).indice, 1);
+            return;
+        }
+        case TIPOS_COMANDO.EFEITO_MOVER: {
+            const pista = obterPistaDeAutomacao(estado, comando, caminho);
+            const { indice, efeito } = obterEfeito(pista, comando, caminho);
+            if (!Number.isInteger(comando.indice) || comando.indice < 0 || comando.indice >= pista.effects.length) parametroInvalido(`${caminho}.indice`, 'indice fora da cadeia.');
+            pista.effects.splice(indice, 1);
+            pista.effects.splice(comando.indice, 0, efeito);
+            return;
+        }
+        case TIPOS_COMANDO.EFEITO_BYPASS: {
+            const { efeito } = obterEfeito(obterPistaDeAutomacao(estado, comando, caminho), comando, caminho);
+            if (typeof comando.bypass !== 'boolean') parametroInvalido(`${caminho}.bypass`, 'bypass deve ser booleano.');
+            efeito.bypass = comando.bypass;
+            return;
+        }
+        case TIPOS_COMANDO.EFEITO_PARAMETRO: {
+            const { efeito } = obterEfeito(obterPistaDeAutomacao(estado, comando, caminho), comando, caminho);
+            const novo = { ...efeito, parametros: { ...efeito.parametros, [comando.parametro]: comando.valor } };
+            exigirEfeitoValido(novo, caminho);
+            efeito.parametros = novo.parametros;
+            return;
+        }
         case TIPOS_COMANDO.LOTE: {
             if (!Array.isArray(comando.comandos) || comando.comandos.length === 0) {
                 parametroInvalido(`${caminho}.comandos`, 'lote exige lista não vazia de comandos.');
@@ -522,11 +613,11 @@ export function aplicarComando(documento, comando, opcoes = {}) {
         const diretaClipes = diferencaClipes(documento.clips, copia.clips);
         const clipesMudaram = inversaClipes.remover.length > 0 || inversaClipes.inserir.length > 0;
         /** Com mudança de mix ou de automação, a inversa restaura também os valores antigos das pistas/grupos. */
-        const compor = (/** @type {Record<string, any>} */ patch, /** @type {unknown[]} */ ajustes, /** @type {Record<string, any>[]} */ automacoes) => {
+        const compor = (/** @type {Record<string, any>} */ patch, /** @type {unknown[]} */ ajustes, /** @type {Record<string, any>[]} */ extras) => {
             const partes = [
                 ...(clipesMudaram ? [patch] : []),
                 ...(ajustes.length > 0 ? [{ tipo: TIPOS_COMANDO.MIXER, ajustes }] : []),
-                ...automacoes,
+                ...extras,
             ];
             if (partes.length === 0) return patch;
             return partes.length === 1 ? partes[0] : { tipo: TIPOS_COMANDO.LOTE, comandos: partes };
@@ -534,8 +625,8 @@ export function aplicarComando(documento, comando, opcoes = {}) {
         return {
             ok: true,
             documento: copia,
-            inversa: compor(inversaClipes, diferencaMixer(documento, copia), diferencaAutomacao(documento, copia)),
-            direta: compor(diretaClipes, diferencaMixer(copia, documento), diferencaAutomacao(copia, documento)),
+            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia)]),
+            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento)]),
             criados: estado.criados,
         };
     } catch (erro) {
