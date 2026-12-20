@@ -140,11 +140,14 @@ export function criarControleReproducao(opcoes) {
             if (st.estado === 'tocando' || st.estado === 'pausado' || st.estado === 'suspenso') return opcoes.transporte.buscar(quadro);
             return false;
         },
-        /** Chamar depois de cada edição confirmada (inclui desfazer/refazer). */
-        aoEdicao() {
+        /**
+         * Chamar depois de cada edição confirmada (inclui desfazer/refazer) ou de mudança de solo.
+         * @param {string} [mensagem]
+         */
+        aoEdicao(mensagem = MENSAGEM_EDICAO_DURANTE_PREVIA) {
             if (opcoes.transporte.obterEstado().estado === 'tocando') {
                 opcoes.transporte.pausar();
-                opcoes.aoMensagem(MENSAGEM_EDICAO_DURANTE_PREVIA, false);
+                opcoes.aoMensagem(mensagem, false);
                 return true;
             }
             return false;

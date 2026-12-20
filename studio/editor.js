@@ -80,6 +80,7 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {ReturnType<typeof criarSessaoEdicao>} sessao
  * @property {ReturnType<typeof criarTransporte>} transporte
  * @property {ReturnType<typeof criarControleReproducao>} reproducao
+ * @property {{ ids: Set<string>, aoMudar: () => void }} solo
  * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
  */
@@ -350,6 +351,8 @@ function atualizarTimeline(slot, corpo, signal) {
     montagemAtual.timelineAbort = controle;
     montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal, picos: montagemAtual.picos,
         sessao: montagemAtual.sessao,
+        solo: montagemAtual.solo,
+        medicao: { lerPicos: () => montagemAtual?.transporte.lerPicos() ?? null },
         reproducao: {
             tocar: () => montagemAtual?.reproducao.tocar() ?? Promise.resolve(null),
             alternar: () => montagemAtual?.reproducao.alternar() ?? Promise.resolve(null),
@@ -1290,8 +1293,11 @@ export function abrirStudio(opcoes = {}) {
 
     // Transporte da prévia: um por montagem, sobre a escuta privada e o PCM do registro de mídias.
     const taxaAtual = () => salvamento.obterProjetoAtual()?.sampleRate ?? 48000;
+    // Solo é monitoração: fica fora do documento e entra no plano da escuta via `obterSolo`.
+    const solo = new Set();
     const transporte = criarTransporte({
         escuta,
+        obterSolo: () => [...solo],
         obterProjeto: () => /** @type {import('./projeto.mjs').ProjetoStudioV1} */ (salvamento.obterProjetoAtual()),
         fontesPcm: {
             obterPcm: (f) => criarFontesPcmDeMidias(registroMidias, taxaAtual()).obterPcm(f),
@@ -1407,6 +1413,7 @@ export function abrirStudio(opcoes = {}) {
         sessao,
         transporte,
         reproducao,
+        solo: { ids: solo, aoMudar: () => reproducao.aoEdicao('O solo mudou: a prévia foi pausada. Toque para ouvir com o novo solo.') },
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
             renderizarPainelDocumento(

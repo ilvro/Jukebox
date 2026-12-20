@@ -17,6 +17,7 @@
 //   alinhar  { clipeIds, quadro? }                    início de todos em `quadro` (padrão: início do primeiro)
 //   crossfade { clipeIds: [a, b], curva? }         dois clipes sobrepostos na mesma pista; fade-out de um e fade-in do outro cobrem a sobreposição
 //   lote     { comandos: [...] }                      composto atômico (um arrasto de grupo = um comando)
+//   mixer    { ajustes: [{ alvo: 'pista' | 'grupo', id, campo: 'gain' | 'pan' | 'muted', valor }] }   ganho/pan/mudo de pistas e grupos (pan só em pistas)
 //   patch    { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
 
 import { clonarProjeto, criarClipe } from './projeto.mjs';
@@ -42,6 +43,7 @@ export const TIPOS_COMANDO = Object.freeze({
     EXCLUIR: 'excluir',
     ALINHAR: 'alinhar',
     CROSSFADE: 'crossfade',
+    MIXER: 'mixer',
     LOTE: 'lote',
     PATCH: 'patch',
 });
@@ -138,7 +140,39 @@ function aplicarPatch(clipes, comando, caminho) {
 }
 
 /**
- * @typedef {{ clipes: ClipeProjeto[], gerarId: (prefixo?: string) => string, criados: string[] }} Estado
+/** Campos da mix editáveis por comando `mixer` (o solo é monitoração e fica fora do documento). */
+export const CAMPOS_MIXER = Object.freeze({ pista: ['gain', 'pan', 'muted'], grupo: ['gain', 'muted'] });
+
+/**
+ * Valores de pistas e grupos que diferem entre `de` e `para`, no formato de `ajustes` do comando `mixer`
+ * (os valores de `de`: aplicá-los em `para` volta ao estado `de`).
+ * @param {ProjetoStudioV1} de
+ * @param {ProjetoStudioV1} para
+ * @returns {{ alvo: 'pista' | 'grupo', id: string, campo: string, valor: any }[]}
+ */
+function diferencaMixer(de, para) {
+    /** @type {{ alvo: 'pista' | 'grupo', id: string, campo: string, valor: any }[]} */
+    const ajustes = [];
+    for (const [alvo, lista, outra, campos] of /** @type {const} */ ([
+        ['pista', de.tracks, para.tracks, CAMPOS_MIXER.pista],
+        ['grupo', de.groups, para.groups, CAMPOS_MIXER.grupo],
+    ])) {
+        const mapa = new Map(outra.map((x) => [x.id, x]));
+        for (const item of lista) {
+            const novo = mapa.get(item.id);
+            if (!novo) continue;
+            for (const campo of campos) {
+                if (/** @type {any} */ (item)[campo] !== /** @type {any} */ (novo)[campo]) {
+                    ajustes.push({ alvo, id: item.id, campo, valor: /** @type {any} */ (item)[campo] });
+                }
+            }
+        }
+    }
+    return ajustes;
+}
+
+/**
+ * @typedef {{ clipes: ClipeProjeto[], pistas: ProjetoStudioV1['tracks'], grupos: ProjetoStudioV1['groups'], gerarId: (prefixo?: string) => string, criados: string[] }} Estado
  */
 
 /**
@@ -339,6 +373,29 @@ function executar(estado, comando, caminho) {
             segundo.fadeInCurve = curva;
             return;
         }
+        case TIPOS_COMANDO.MIXER: {
+            if (!Array.isArray(comando.ajustes) || comando.ajustes.length === 0) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.ajustes`, 'mixer exige lista não vazia de ajustes.');
+            }
+            comando.ajustes.forEach((/** @type {any} */ a, /** @type {number} */ i) => {
+                const c = `${caminho}.ajustes[${i}]`;
+                if (!ehObjeto(a) || (a.alvo !== 'pista' && a.alvo !== 'grupo') || typeof a.id !== 'string') {
+                    throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, c, 'Ajuste de mixer inválido.');
+                }
+                const lista = a.alvo === 'pista' ? estado.pistas : estado.grupos;
+                const item = /** @type {Record<string, any> | undefined} */ (lista.find((x) => x.id === a.id));
+                if (!item) throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${c}.id`, `${a.alvo === 'pista' ? 'Pista' : 'Grupo'} "${a.id}" não existe.`);
+                if (!CAMPOS_MIXER[/** @type {'pista' | 'grupo'} */ (a.alvo)].includes(a.campo)) {
+                    throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${c}.campo`, `Campo "${a.campo}" não é editável em ${a.alvo}.`);
+                }
+                const ok = a.campo === 'muted'
+                    ? typeof a.valor === 'boolean'
+                    : (typeof a.valor === 'number' && Number.isFinite(a.valor) && (a.campo === 'gain' ? a.valor >= 0 : Math.abs(a.valor) <= 1));
+                if (!ok) throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${c}.valor`, `Valor inválido para ${a.campo}.`);
+                item[a.campo] = a.valor;
+            });
+            return;
+        }
         case TIPOS_COMANDO.LOTE: {
             if (!Array.isArray(comando.comandos) || comando.comandos.length === 0) {
                 throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.comandos`, 'lote exige lista não vazia de comandos.');
@@ -365,8 +422,11 @@ export function aplicarComando(documento, comando, opcoes = {}) {
     try {
         const copia = clonarProjeto(documento);
         const antigos = structuredClone(copia.clips);
+        const antesMixer = clonarProjeto(documento);
         const estado = {
             clipes: copia.clips,
+            pistas: copia.tracks,
+            grupos: copia.groups,
             gerarId: opcoes.gerarId ?? ((prefixo = 'item') => `${prefixo}-${Math.random().toString(36).slice(2, 10)}`),
             criados: /** @type {string[]} */ ([]),
         };
@@ -379,11 +439,24 @@ export function aplicarComando(documento, comando, opcoes = {}) {
                 erro: { codigo: CODIGOS_COMANDO.PROJETO_INVALIDO, caminho: primeiro.caminho, mensagem: primeiro.mensagem, problemas: validacao.problemas },
             };
         }
+        const inversaClipes = diferencaClipes(copia.clips, antigos);
+        const diretaClipes = diferencaClipes(antigos, copia.clips);
+        const ajustesInversos = diferencaMixer(antesMixer, copia);
+        const ajustesDiretos = diferencaMixer(copia, antesMixer);
+        if (ajustesInversos.length === 0) {
+            return { ok: true, documento: copia, inversa: inversaClipes, direta: diretaClipes, criados: estado.criados };
+        }
+        // Com mudança de mix, a inversa restaura os valores antigos de pistas/grupos (e os clipes, se também mudaram).
+        const clipesMudaram = inversaClipes.remover.length > 0 || inversaClipes.inserir.length > 0;
+        /** @param {Record<string, any>} patch @param {unknown[]} ajustes */
+        const compor = (patch, ajustes) => (clipesMudaram
+            ? { tipo: TIPOS_COMANDO.LOTE, comandos: [patch, { tipo: TIPOS_COMANDO.MIXER, ajustes }] }
+            : { tipo: TIPOS_COMANDO.MIXER, ajustes });
         return {
             ok: true,
             documento: copia,
-            inversa: diferencaClipes(copia.clips, antigos),
-            direta: diferencaClipes(antigos, copia.clips),
+            inversa: compor(inversaClipes, ajustesInversos),
+            direta: compor(diretaClipes, ajustesDiretos),
             criados: estado.criados,
         };
     } catch (erro) {

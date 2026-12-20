@@ -6,6 +6,10 @@
 import { pontosDaCurva, recortarCurva } from './curvas.mjs';
 import { pistaPrecisaPanner } from './plano-audio.mjs';
 
+/** Janela do analisador de medição, em amostras (~85 ms a 48 kHz). */
+export const TAMANHO_JANELA_MEDICAO = 4096;
+const TAP_MESTRE = '#mestre';
+
 export const MENSAGEM_PAN_INDISPONIVEL =
     'Este navegador não oferece StereoPannerNode; o pan e as fontes mono não podem ser processados na prévia.';
 
@@ -52,6 +56,46 @@ export function criarExecucaoAudio(ctx, destino) {
     const barramentos = new Map();
     /** @type {Map<string, any>} nó de ganho de cada grupo */
     const nosGrupo = new Map();
+
+    /** Taps de medição (AnalyserNode só lê; não altera o roteamento nem o som). */
+    /** @type {Map<string, { analisador: any, origem: any, amostras: Float32Array }>} */
+    const taps = new Map();
+
+    /**
+     * Liga um analisador de leitura a `origem`. No-op em contextos sem `createAnalyser`.
+     * @param {string} id
+     * @param {any} origem
+     */
+    function criarTap(id, origem) {
+        if (taps.has(id) || typeof ctx.createAnalyser !== 'function') return;
+        const analisador = ctx.createAnalyser();
+        analisador.fftSize = TAMANHO_JANELA_MEDICAO;
+        origem.connect(analisador);
+        taps.set(id, { analisador, origem, amostras: new Float32Array(analisador.fftSize) });
+    }
+
+    /**
+     * Pico de amostra (maior |x|) das últimas `TAMANHO_JANELA_MEDICAO` amostras de cada tap.
+     * É pico de amostra, não true peak, e pode perder picos entre duas leituras muito espaçadas.
+     * @returns {{ mestre: number, pistas: Record<string, number> } | null}
+     */
+    function lerPicos() {
+        if (!viva || taps.size === 0) return null;
+        /** @type {Record<string, number>} */
+        const pistas = {};
+        let mestre = 0;
+        for (const [id, t] of taps) {
+            t.analisador.getFloatTimeDomainData(t.amostras);
+            let pico = 0;
+            for (let i = 0; i < t.amostras.length; i += 1) {
+                const v = Math.abs(t.amostras[i]);
+                if (v > pico) pico = v;
+            }
+            if (id === TAP_MESTRE) mestre = pico;
+            else pistas[id] = pico;
+        }
+        return { mestre, pistas };
+    }
 
     /** @param {any} no */
     function fixo(no) {
@@ -100,6 +144,7 @@ export function criarExecucaoAudio(ctx, destino) {
             saida = panner;
         }
         saida.connect(pista.grupos.length > 0 ? noDoGrupo(pista.grupos, 0) : destino);
+        criarTap(pista.id, saida);
         barramentos.set(pista.id, soma);
         return soma;
     }
@@ -126,6 +171,7 @@ export function criarExecucaoAudio(ctx, destino) {
      */
     function agendarEventos({ plano, bufferDaFonte, instanteDoQuadro, deFrame = 0, ateFrame = plano.duracaoFrames, aoTerminarNo }) {
         if (!viva) return 0;
+        criarTap(TAP_MESTRE, destino);
         const taxa = plano.sampleRate;
         let agendados = 0;
         for (const ev of plano.eventos) {
@@ -172,6 +218,11 @@ export function criarExecucaoAudio(ctx, destino) {
             try { fonte.disconnect(); } catch { /* já desconectado */ }
             try { par.ganho.disconnect(); } catch { /* já desconectado */ }
         }
+        for (const t of taps.values()) {
+            try { t.origem.disconnect(t.analisador); } catch { /* já desconectado */ }
+            try { t.analisador.disconnect(); } catch { /* já desconectado */ }
+        }
+        taps.clear();
         for (const no of nosFixos) {
             try { no.disconnect(); } catch { /* já desconectado */ }
         }
@@ -183,7 +234,8 @@ export function criarExecucaoAudio(ctx, destino) {
     return {
         agendarEventos,
         cancelar,
-        nosAtivos: () => nos.size * 2 + nosFixos.size,
+        nosAtivos: () => nos.size * 2 + nosFixos.size + taps.size,
+        lerPicos,
         estaViva: () => viva,
     };
 }

@@ -30,6 +30,8 @@ import {
 } from './geometria.mjs';
 import { fimDoIntervalo } from './tempo.mjs';
 import { resumirColunas } from './picos.mjs';
+import { montarMixer } from './mixer.js';
+import { planejarCrossfade } from './mixer.mjs';
 import { escolherIntervaloTocar, normalizarSelecaoRegua } from './reproducao.mjs';
 import {
     CAMPOS_EDITAVEIS,
@@ -63,6 +65,8 @@ const ATRASO_PERSISTENCIA_MS = 250;
  *   obterEstado: () => { estado: string, posicaoFrame: number, mensagem: string | null },
  *   aoMudarEstado: (fn: (s: any) => void) => () => void, aoMudarPosicao: (fn: (p: number) => void) => () => void,
  * } | null} [reproducao] Controle da prévia (ST07b); sem ele não há botões de reprodução.
+ * @property {{ ids: Set<string>, aoMudar: () => void } | null} [solo] Solo de monitoração (fora do documento).
+ * @property {{ lerPicos: () => ({ mestre: number, pistas: Record<string, number> } | null) } | null} [medicao] Leitura de pico de amostra do transporte.
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos (ST05b); sem ele, só placeholder.
  */
@@ -219,6 +223,17 @@ export function montarTimeline(opcoes) {
     const btnDividir = botao('Dividir', 'Dividir a seleção no playhead (S)', 'dividir');
     const btnDuplicar = botao('Duplicar', 'Duplicar a seleção (Ctrl+D)', 'duplicar');
     const btnExcluir = botao('Excluir', 'Excluir a seleção (Delete)', 'excluir');
+    const rotuloCurva = el('label', 'studio__tl-campo', 'Curva ');
+    const selCurva = /** @type {HTMLSelectElement} */ (el('select', 'studio__tl-input'));
+    selCurva.dataset.studioTl = 'curva-crossfade';
+    selCurva.setAttribute('aria-label', 'Curva do crossfade');
+    for (const [valor, texto] of [['linear', 'Linear'], ['potencia-constante', 'Potência constante']]) {
+        const o = /** @type {HTMLOptionElement} */ (el('option', '', texto));
+        o.value = valor;
+        selCurva.appendChild(o);
+    }
+    rotuloCurva.appendChild(selCurva);
+    const btnCrossfade = botao('Crossfade', 'Criar crossfade entre os dois clipes selecionados que se sobrepõem na mesma pista', 'crossfade');
     const rotuloSeguintes = el('label', 'studio__tl-campo');
     const chkSeguintes = /** @type {HTMLInputElement} */ (el('input'));
     chkSeguintes.type = 'checkbox';
@@ -242,7 +257,7 @@ export function montarTimeline(opcoes) {
     mensagem.setAttribute('role', 'status');
     mensagem.setAttribute('aria-live', 'polite');
     mensagem.dataset.studioTl = 'mensagem';
-    barraEdicao.append(btnDesfazer, btnRefazer, btnRecuar, btnAvancar, btnDividir, btnDuplicar, btnExcluir, rotuloSeguintes, rotuloSnap, rotuloPlayhead, mensagem);
+    barraEdicao.append(btnDesfazer, btnRefazer, btnRecuar, btnAvancar, btnDividir, btnDuplicar, btnExcluir, rotuloCurva, btnCrossfade, rotuloSeguintes, rotuloSnap, rotuloPlayhead, mensagem);
     const barraTransporte = el('div', 'studio__tl-barra studio__tl-barra-transporte');
     barraTransporte.setAttribute('role', 'toolbar');
     barraTransporte.setAttribute('aria-label', 'Reprodução da prévia');
@@ -291,6 +306,9 @@ export function montarTimeline(opcoes) {
     detMixer.dataset.studioTl = 'mixer';
     detMixer.append(el('summary', 'studio__tl-resumo', 'Mixer'));
     const corpoMixer = el('div', 'studio__tl-painel-corpo');
+    const slotMixer = el('div', 'studio__tl-slot-mixer');
+    const slotGrupos = el('div', 'studio__tl-slot-grupos');
+    corpoMixer.append(slotMixer, slotGrupos);
     detMixer.appendChild(corpoMixer);
     lateral.append(detProps, detMixer);
 
@@ -656,18 +674,25 @@ export function montarTimeline(opcoes) {
         if (sessao) corpoProps.appendChild(el('p', 'studio__tl-dica studio__tl-aviso-historico', sessao.aviso));
     }
 
+    /** @type {ReturnType<typeof montarMixer> | null} */
+    let mixer = null;
+
     function renderizarMixer() {
-        corpoMixer.textContent = '';
-        if (projeto.tracks.length === 0) {
-            corpoMixer.appendChild(el('p', 'studio__tl-vazio', 'Sem pistas.'));
-            return;
+        if (mixer) mixer.atualizarProjeto(projeto);
+        else {
+            mixer = montarMixer({
+                host: slotMixer,
+                projeto,
+                sessao,
+                editavel,
+                solo: opcoes.solo ?? { ids: new Set(), aoMudar: () => {} },
+                reproducao: reproducao && opcoes.medicao ? { lerPicos: opcoes.medicao.lerPicos, obterEstado: reproducao.obterEstado, aoMudarEstado: reproducao.aoMudarEstado } : null,
+                mensagem: mostrarMensagem,
+                aoEditar: (doc) => atualizarProjeto(doc),
+                signal,
+            });
         }
-        const ul = el('ul', 'studio__tl-mixer');
-        for (const p of projeto.tracks) {
-            ul.appendChild(el('li', 'studio__tl-mixer-item',
-                `${p.name}: ganho ${p.gain}, pan ${p.pan}${p.muted ? ', mudo' : ''}`));
-        }
-        corpoMixer.appendChild(ul);
+        slotGrupos.textContent = '';
         for (const g of projeto.groups) {
             const b = botao(`Selecionar grupo ${g.name}`, `Selecionar todos os clipes do grupo ${g.name}`, 'selecionar-grupo');
             b.addEventListener('click', () => {
@@ -677,7 +702,7 @@ export function montarTimeline(opcoes) {
                 mostrarMensagem(ids.length > 0 ? `${ids.length} clipe(s) do grupo ${g.name} selecionados.` : `O grupo ${g.name} não tem clipes.`);
                 mudouVista();
             }, { signal });
-            corpoMixer.appendChild(b);
+            slotGrupos.appendChild(b);
         }
     }
 
@@ -903,6 +928,8 @@ export function montarTimeline(opcoes) {
         btnDesfazer.disabled = !pode || !sessao?.podeDesfazer();
         btnRefazer.disabled = !pode || !sessao?.podeRefazer();
         for (const b of [btnRecuar, btnAvancar, btnDividir, btnDuplicar, btnExcluir]) b.disabled = !pode || !tem;
+        btnCrossfade.disabled = !pode || selecionados.size !== 2;
+        selCurva.disabled = !pode;
         chkSeguintes.disabled = !pode;
         chkSnap.disabled = !pode;
         barraEdicao.hidden = !sessao;
@@ -939,6 +966,10 @@ export function montarTimeline(opcoes) {
     btnAvancar.addEventListener('click', () => moverPorPasso(1), { signal });
     btnDividir.addEventListener('click', dividirNoPlayhead, { signal });
     btnDuplicar.addEventListener('click', duplicarSelecao, { signal });
+    btnCrossfade.addEventListener('click', () => {
+        const curva = selCurva.value === 'potencia-constante' ? 'potencia-constante' : 'linear';
+        executarPlano(planejarCrossfade(idsSelecionados(), curva), 'Crossfade');
+    }, { signal });
     btnExcluir.addEventListener('click', excluirSelecao, { signal });
     chkSeguintes.addEventListener('change', () => { deslocarSeguintes = chkSeguintes.checked; }, { signal });
     chkSnap.addEventListener('change', () => { snapAtivo = chkSnap.checked; }, { signal });

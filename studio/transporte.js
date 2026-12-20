@@ -478,6 +478,8 @@ export function criarTransporte(opcoes) {
         fechar,
         obterEstado,
         nosAtivos: () => (execucao ? execucao.nosAtivos() : 0),
+        /** Pico de amostra por pista e do mestre da execução atual (`null` se parado). Só leitura. */
+        lerPicos: () => (execucao ? execucao.lerPicos() : null),
         /** @param {(s: ReturnType<typeof obterEstado>) => void} fn */
         aoMudarEstado(fn) { ouvintes.add(fn); return () => { ouvintes.delete(fn); }; },
         /** @param {(posicaoFrame: number) => void} fn */
