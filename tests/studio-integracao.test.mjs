@@ -243,3 +243,49 @@ test('falha de publicação (WAV recusado) não deixa faixa nem integração', a
     assert.equal(publicados().length, 0);
     assert.deepEqual(await s.servico.listarIntegracoes(), []);
 });
+
+test('o boot do catálogo não cria o banco do Studio para quem nunca o usou', async () => {
+    const { bancoStudioExiste, iniciarCatalogoPublicado, NOME_BANCO_STUDIO_BOOT } = await import('../studio/catalogo-boot.js');
+    const { NOME_BANCO_STUDIO } = await import('../studio/repositorio.js');
+    assert.equal(NOME_BANCO_STUDIO_BOOT, NOME_BANCO_STUDIO);
+    let aberturas = 0;
+    const idb = (bancos) => ({ databases: async () => bancos, open: () => { aberturas += 1; throw new Error('não deveria abrir'); } });
+    assert.equal(await bancoStudioExiste(idb([{ name: 'outro' }])), false);
+    assert.equal(await bancoStudioExiste(idb([{ name: NOME_BANCO_STUDIO }])), true);
+    assert.equal(await bancoStudioExiste({ open() {} }), true, 'sem databases(): abre normalmente');
+    assert.equal(await bancoStudioExiste({ databases: async () => { throw new Error('x'); } }), true);
+    const r = await iniciarCatalogoPublicado({ indexedDB: idb([]) });
+    assert.deepEqual(r, { ignorado: true, motivo: 'sem-banco' });
+    assert.equal(aberturas, 0);
+});
+
+test('obterCatalogoPublicado é idempotente: boot e Studio compartilham a mesma instância e a mesma escuta', async () => {
+    const { obterCatalogoPublicado, iniciarCatalogoPublicado, CHAVE_CATALOGO_PUBLICADO } = await import('../studio/catalogo-boot.js');
+    const { criarIntegracaoNavegador } = await import('../studio/integracao-navegador.js');
+    const alvo = {};
+    let ouvintes = 0;
+    const doc = { addEventListener: () => { ouvintes += 1; }, dispatchEvent: () => {}, createElement: globalThis.document.createElement };
+    const repositorio = criarRepositorioStudio({ armazenamento: criarArmazenamentoMemoria() });
+    // duas chamadas concorrentes (boot e Studio) devolvem a mesma coisa e registram a escuta uma vez
+    const [a, b] = await Promise.all([obterCatalogoPublicado({ alvo, doc, repositorio }), obterCatalogoPublicado({ alvo, doc, repositorio })]);
+    assert.equal(a, b);
+    assert.equal(alvo[CHAVE_CATALOGO_PUBLICADO], a);
+    assert.equal(ouvintes, 3);
+    assert.equal(await obterCatalogoPublicado({ alvo, doc }), a);
+    assert.equal(ouvintes, 3);
+    // o boot depois do Studio reutiliza a instância; banco inexistente não impede o Studio de criar a sua
+    const idbVazio = { databases: async () => [] };
+    const sobBoot = await iniciarCatalogoPublicado({ alvo, doc, indexedDB: idbVazio, repositorio });
+    assert.equal(sobBoot.integracao, a.integracao);
+    const alvo2 = {};
+    assert.deepEqual(await iniciarCatalogoPublicado({ alvo: alvo2, doc, indexedDB: idbVazio }), { ignorado: true, motivo: 'sem-banco' });
+    assert.equal(alvo2[CHAVE_CATALOGO_PUBLICADO], undefined);
+    const doStudio = await obterCatalogoPublicado({ alvo: alvo2, doc, repositorio, biblioteca: criarBibliotecaNavegador({ doc: globalThis.document }), cenas: criarCenasNavegador() });
+    assert.equal(alvo2[CHAVE_CATALOGO_PUBLICADO], doStudio);
+    // o caminho real do Studio usa o global da sessão
+    delete globalThis[CHAVE_CATALOGO_PUBLICADO];
+    const x = await criarIntegracaoNavegador({ repositorio, doc });
+    const y = await criarIntegracaoNavegador({ repositorio, doc });
+    assert.equal(x.integracao, y.integracao);
+    delete globalThis[CHAVE_CATALOGO_PUBLICADO];
+});
