@@ -4,6 +4,7 @@ import { getScenesSnapshot, getActiveSceneId, activateSceneById } from './scenes
 import { rankQuickSearchItems } from './quick-search-logic.mjs';
 import { rotuloDoGenero } from './rotulos.mjs';
 import { avisarAtalhoDaCasca, ehEmbutidoNaCasca } from './vendor/mesa-core/index.js';
+import { SUPERFICIE_STUDIO, aoMudarSuperficie, decidirAtalhoBiblioteca } from './superficie.mjs';
 
 let overlay = null;
 let input = null;
@@ -12,13 +13,6 @@ let isOpen = false;
 let currentResults = [];
 let selectedIndex = 0;
 let previouslyFocused = null;
-
-function isTypingTarget(target) {
-    if (!target || !(target instanceof Element)) return false;
-    const tag = target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-    return Boolean(target.isContentEditable || target.closest('[contenteditable="true"]'));
-}
 
 function hasBlockingModalOpen() {
     if (document.querySelector('dialog[open]')) return true;
@@ -305,21 +299,58 @@ export function closeQuickSearch() {
     previouslyFocused = null;
 }
 
+aoMudarSuperficie(superficie => {
+    if (superficie === SUPERFICIE_STUDIO && isOpen) {
+        closeQuickSearch();
+    }
+});
+
 document.addEventListener('keydown', event => {
     const isCtrlK = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k';
-    const isSlash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey;
 
     if (isCtrlK) {
-        event.preventDefault();
-        event.stopPropagation();
-        // Dentro da casca da Mesa, o Ctrl K é a busca global da casca; a `/` segue abrindo a busca de faixas e cenas.
-        if (ehEmbutidoNaCasca() && avisarAtalhoDaCasca('busca')) return;
-        if (isOpen) closeQuickSearch();
-        else openQuickSearch();
+        const decisao = decidirAtalhoBiblioteca({
+            key: event.key,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            altKey: event.altKey,
+            target: event.target,
+            activeElement: document.activeElement,
+        }, {
+            canal: 'busca-rapida',
+            embutidoNaCasca: ehEmbutidoNaCasca(),
+        });
+
+        if (decisao.acao === 'repassar-casca') {
+            event.preventDefault();
+            event.stopPropagation();
+            // Dentro da casca da Mesa, o Ctrl K é a busca global da casca; a `/` segue abrindo a busca de faixas e cenas.
+            avisarAtalhoDaCasca('busca');
+            return;
+        }
+        if (decisao.permitir && decisao.acao === 'executar') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (isOpen) closeQuickSearch();
+            else openQuickSearch();
+        }
         return;
     }
 
-    if (isSlash && !isOpen && !isTypingTarget(event.target) && !hasBlockingModalOpen()) {
+    const decisaoBarra = decidirAtalhoBiblioteca({
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        target: event.target,
+        activeElement: document.activeElement,
+    }, {
+        canal: 'busca-barra',
+        buscaAberta: isOpen,
+        modalBloqueante: hasBlockingModalOpen(),
+    });
+
+    if (decisaoBarra.permitir) {
         event.preventDefault();
         event.stopPropagation();
         openQuickSearch();

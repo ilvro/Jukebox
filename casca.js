@@ -5,6 +5,7 @@ import { getAllSongStates } from './song-state.mjs';
 import { getActiveSceneId, getScenesSnapshot } from './scenes.js';
 import { pedidoDeCena, pedidoDeEfeito } from './mesa.js';
 import { montarAcoes, montarSubtitulo, atenderAcao, atenderNavegacao } from './casca-estado.mjs';
+import { aoMudarSuperficie, ehStudioAtivo } from './superficie.mjs';
 
 export const embutido = ehEmbutidoNaCasca();
 
@@ -14,6 +15,48 @@ const clicar = id => document.getElementById(id)?.click();
 let conexao = null;
 let menu = null;
 let enviarAgendado = false;
+let moduloStudioPromessa = null;
+
+function carregarModuloStudio() {
+    if (!moduloStudioPromessa) {
+        moduloStudioPromessa = import('./studio/editor.js').catch(erro => {
+            moduloStudioPromessa = null;
+            console.error('[Studio] Não foi possível carregar o editor:', erro);
+            return null;
+        });
+    }
+    return moduloStudioPromessa;
+}
+
+async function abrirOuAlternarStudio(origem = null) {
+    fecharMenu();
+    const mod = await carregarModuloStudio();
+    if (!mod) return;
+    if (mod.estaStudioMontado()) {
+        mod.fecharStudio();
+    } else {
+        mod.abrirStudio({ origem, onFechar: agendarEnvio });
+    }
+    agendarEnvio();
+}
+
+async function garantirBibliotecaAntes(fn) {
+    if (ehStudioAtivo()) {
+        const mod = await carregarModuloStudio();
+        mod?.fecharStudio();
+    }
+    fn();
+}
+
+function iniciarEntradaStudio() {
+    document.documentElement.dataset.superficie = ehStudioAtivo() ? 'studio' : 'biblioteca';
+    const botaoStudio = document.getElementById('open-studio-button');
+    if (botaoStudio) {
+        botaoStudio.addEventListener('click', () => {
+            void abrirOuAlternarStudio(botaoStudio);
+        });
+    }
+}
 
 function estadoAtual() {
     const estados = getAllSongStates();
@@ -27,6 +70,7 @@ function estadoAtual() {
         cenasAbertas: aberto('scene-panel'),
         atalhosAbertos: aberto('hotkey-panel'),
         menuAberto: menu !== null,
+        studioAberto: ehStudioAtivo(),
     };
 }
 
@@ -104,11 +148,12 @@ function iniciar() {
     document.documentElement.dataset.casca = '1';
 
     const comandos = {
-        player: () => window.showPlayer?.(),
-        cenas: () => clicar('show-scenes-button'),
-        atalhos: () => window.toggleHotkeyPanel?.(),
-        ajustes: () => clicar('settings-button'),
-        gerenciar: alternarMenu,
+        player: () => { void garantirBibliotecaAntes(() => window.showPlayer?.()); },
+        cenas: () => { void garantirBibliotecaAntes(() => clicar('show-scenes-button')); },
+        atalhos: () => { void garantirBibliotecaAntes(() => window.toggleHotkeyPanel?.()); },
+        studio: () => { void abrirOuAlternarStudio(document.activeElement instanceof HTMLElement ? document.activeElement : null); },
+        ajustes: () => { void garantirBibliotecaAntes(() => clicar('settings-button')); },
+        gerenciar: () => { void garantirBibliotecaAntes(alternarMenu); },
     };
     const pedidos = { pedidoDeCena, pedidoDeEfeito, cenasAbertas: () => aberto('scene-panel'), abrirCenas: () => clicar('show-scenes-button') };
     conexao = conectarACasca({
@@ -119,6 +164,7 @@ function iniciar() {
     });
 
     for (const evento of ['songsUpdated', 'scenesUpdated', 'sceneActivated', 'playbackUpdated']) document.addEventListener(evento, agendarEnvio);
+    aoMudarSuperficie(agendarEnvio);
     const observador = new MutationObserver(agendarEnvio);
     for (const id of ['player-container', 'scene-panel', 'hotkey-panel']) {
         const el = document.getElementById(id);
@@ -129,4 +175,5 @@ function iniciar() {
     enviar();
 }
 
+iniciarEntradaStudio();
 if (embutido) iniciar();

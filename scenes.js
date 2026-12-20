@@ -8,6 +8,7 @@ import {
 import { getAllSongStates } from './song-state.mjs';
 import { DEFAULT_SCENES } from './default-scenes.js';
 import { montarCena } from './scene-build.js';
+import { decidirAtalhoBiblioteca } from './superficie.mjs';
 
 const SCENE_STORAGE_KEY = 'jukebox-scenes-v1';
 
@@ -583,7 +584,13 @@ dialogOverlay.addEventListener('mousedown', event => {
     if (event.target === dialogOverlay) closeDialog();
 });
 document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !dialogOverlay.hidden) closeDialog();
+    const decisao = decidirAtalhoBiblioteca({
+        key: event.key,
+        target: event.target,
+        activeElement: document.activeElement,
+    }, { canal: 'escape-cena' });
+    if (!decisao.permitir) return;
+    if (!dialogOverlay.hidden) closeDialog();
 });
 document.addEventListener('songsUpdated', () => {
     if (!scenePanel.classList.contains('is-collapsed')) renderScenes();

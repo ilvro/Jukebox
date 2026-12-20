@@ -1,4 +1,5 @@
 import { rotuloDoGenero } from './rotulos.mjs';
+import { decidirAtalhoBiblioteca } from './superficie.mjs';
 import { addSongToPlayer, clearAllSongs, getMarkers, setMarkers, fadeIn, fadeTo, cutTo, playSong, prepareHotkeyPlayback, fadeOut, stopSong, removeSongAudio, resetSong, downloadSong, hasActiveLoopRegion, exportSongLoopRegion } from "./player.js";
 import { buildSampleAssetUrls } from "./playback-guards.mjs";
 import {
@@ -298,6 +299,16 @@ function startHotkeyAssignment(songItem) {
     };
 
     const onKeyDown = (event) => {
+        const decisao = decidirAtalhoBiblioteca({
+            key: event.key,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            altKey: event.altKey,
+            repeat: event.repeat,
+            target: event.target,
+            activeElement: document.activeElement,
+        }, { canal: 'hotkey-atribuicao' });
+        if (!decisao.permitir) return;
         if (event.key === 'Escape') {
             cleanup();
             return;
@@ -317,10 +328,16 @@ function startHotkeyAssignment(songItem) {
 // restarting it — using fade, an instant cut, or inserting it alongside the
 // currently playing songs, depending on hotkeyMode
 document.addEventListener('keydown', (event) => {
-    const activeTag = document.activeElement?.tagName;
-    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
-    if (!/^[1-9]$/.test(event.key)) return;
-    if (event.repeat) return;
+    const decisao = decidirAtalhoBiblioteca({
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        repeat: event.repeat,
+        target: event.target,
+        activeElement: document.activeElement,
+    }, { canal: 'hotkey-faixa' });
+    if (!decisao.permitir) return;
 
     const songId = getSongIdForHotkey(event.key);
     if (!songId) return;
@@ -2605,7 +2622,13 @@ if (dimmer) {
 }
 
 document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && dimmer?.style.visibility === 'visible') {
+    const decisao = decidirAtalhoBiblioteca({
+        key: event.key,
+        target: event.target,
+        activeElement: document.activeElement,
+    }, { canal: 'escape-popup' });
+    if (!decisao.permitir) return;
+    if (dimmer?.style.visibility === 'visible') {
         closeVisiblePopups();
     }
 });

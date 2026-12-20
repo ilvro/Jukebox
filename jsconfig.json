@@ -11,6 +11,6 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": []
   },
-  "include": ["*.js", "*.mjs", "mixing", "vendor"],
+  "include": ["*.js", "*.mjs", "mixing", "studio", "vendor"],
   "exclude": ["server.js", "node_modules"]
 }

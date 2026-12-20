@@ -8,26 +8,36 @@ test('subtítulo com e sem cena ativa e contagem de faixas', () => {
     assert.equal(montarSubtitulo({ faixas: 12, tocando: 2 }), '12 faixas · 2 tocando');
     assert.equal(montarSubtitulo({ faixas: 12, tocando: 3, cenaAtiva: 'Taverna' }), 'Cena “Taverna” · 3 tocando');
     assert.equal(montarSubtitulo({ faixas: 12, cenaAtiva: 'Taverna' }), 'Cena “Taverna”');
+    assert.equal(montarSubtitulo({ faixas: 12, studioAberto: true }), 'Studio');
+    assert.equal(montarSubtitulo({ faixas: 12, tocando: 2, studioAberto: true }), 'Studio · 2 tocando');
 });
 
-test('as cinco ações e o estado de cada uma', () => {
+test('as ações da casca e o estado de cada uma', () => {
     const base = montarAcoes();
-    assert.deepEqual(base.map(a => a.id), ['gerenciar', 'player', 'cenas', 'atalhos', 'ajustes']);
+    assert.deepEqual(base.map(a => a.id), ['gerenciar', 'player', 'cenas', 'atalhos', 'studio', 'ajustes']);
     assert.ok(base.every(a => a.tipo === 'normal'));
     assert.equal(base[1].rotulo, 'Tocando');
-    const vivo = montarAcoes({ noPlayer: 2, tocando: 2, cenaAtiva: 'X', atalhosAbertos: true, menuAberto: true });
+    const vivo = montarAcoes({ noPlayer: 2, tocando: 2, cenaAtiva: 'X', atalhosAbertos: true, menuAberto: true, studioAberto: true });
     assert.equal(vivo[1].rotulo, 'Tocando (2)');
-    assert.deepEqual(vivo.map(a => a.tipo), ['destaque', 'destaque', 'destaque', 'destaque', 'normal']);
+    assert.deepEqual(vivo.map(a => a.tipo), ['destaque', 'destaque', 'destaque', 'destaque', 'destaque', 'normal']);
     assert.equal(montarAcoes({ playerAberto: true })[1].tipo, 'destaque');
     assert.equal(montarAcoes({ cenasAbertas: true })[2].tipo, 'destaque');
+    assert.equal(montarAcoes({ studioAberto: true })[4].tipo, 'destaque');
 });
 
 test('atenderAcao despacha só ações conhecidas', () => {
     const chamadas = [];
-    const comandos = { player: () => chamadas.push('player'), cenas: () => chamadas.push('cenas'), atalhos: () => chamadas.push('atalhos'), ajustes: () => chamadas.push('ajustes'), gerenciar: () => chamadas.push('gerenciar') };
-    for (const id of ['player', 'cenas', 'atalhos', 'ajustes', 'gerenciar']) assert.equal(atenderAcao(id, comandos), true);
+    const comandos = {
+        player: () => chamadas.push('player'),
+        cenas: () => chamadas.push('cenas'),
+        atalhos: () => chamadas.push('atalhos'),
+        studio: () => chamadas.push('studio'),
+        ajustes: () => chamadas.push('ajustes'),
+        gerenciar: () => chamadas.push('gerenciar'),
+    };
+    for (const id of ['player', 'cenas', 'atalhos', 'studio', 'ajustes', 'gerenciar']) assert.equal(atenderAcao(id, comandos), true);
     assert.equal(atenderAcao('nada', comandos), false);
-    assert.deepEqual(chamadas, ['player', 'cenas', 'atalhos', 'ajustes', 'gerenciar']);
+    assert.deepEqual(chamadas, ['player', 'cenas', 'atalhos', 'studio', 'ajustes', 'gerenciar']);
 });
 
 test('atenderNavegacao abre Cenas e toca; efeito toca; outras refs são ignoradas', () => {
