@@ -1,10 +1,11 @@
 // @ts-check
 // Avaliação de referência da mix (ST08a): soma o plano em Float64, sem Web Audio (testes do grafo e do render).
-// Ordem: fonte -> ganho/fade do clipe -> soma da pista -> ganho e pan da pista -> grupos -> mestre (ganho 1).
+// Ordem: fonte -> ganho/fade do clipe -> soma da pista -> ganho e pan da pista -> efeitos -> grupos -> mestre (ganho 1).
 // O pan segue `StereoPannerNode` (mono: x = (pan + 1) / 2; estéreo: x = pan <= 0 ? pan + 1 : pan).
 
 import { ganhoNoQuadro } from './curvas.mjs';
 import { avaliarVertices, verticesDaAutomacao } from './automacao.mjs';
+import { aplicarEfeitosReferencia } from './efeitos-referencia.mjs';
 
 /**
  * Ganhos do pan para um barramento de `canais` canais.
@@ -62,13 +63,22 @@ export function avaliarMix(plano, obterCanais, opcoes = {}) {
         const vGain = verticesDaAutomacao(pista.automacao.gain, pista.gain, 'gain');
         const vPan = verticesDaAutomacao(pista.automacao.pan, pista.pan, 'pan');
         let k = ganhosDePan(pista.pan, n);
+        /** @type {Float64Array} */
+        let pistaL = new Float64Array(frames);
+        /** @type {Float64Array} */
+        let pistaR = new Float64Array(frames);
         for (let i = 0; i < frames; i += 1) {
             if (vPan.length > 0) k = ganhosDePan(avaliarVertices(vPan, pista.pan, de + i), n);
-            const escala = (vGain.length > 0 ? avaliarVertices(vGain, pista.gain, de + i) : pista.gain) * ganhoGrupos;
+            const escala = vGain.length > 0 ? avaliarVertices(vGain, pista.gain, de + i) : pista.gain;
             const l = somaL[i] * escala;
             const r = somaR ? somaR[i] * escala : 0;
-            saidaL[i] += k.ll * l + k.lr * r;
-            saidaR[i] += k.rl * l + k.rr * r;
+            pistaL[i] = k.ll * l + k.lr * r;
+            pistaR[i] = k.rl * l + k.rr * r;
+        }
+        if (pista.efeitos.length > 0) [pistaL, pistaR] = aplicarEfeitosReferencia([pistaL, pistaR], pista.efeitos, plano.sampleRate);
+        for (let i = 0; i < frames; i += 1) {
+            saidaL[i] += pistaL[i] * ganhoGrupos;
+            saidaR[i] += pistaR[i] * ganhoGrupos;
         }
     }
 

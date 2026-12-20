@@ -4,6 +4,7 @@
 import { DISPONIBILIDADE_FONTE, VERSAO_ESQUEMA_ATUAL } from './projeto.mjs';
 import { FORMAS_CURVA } from './curvas.mjs';
 import { problemasDePontos } from './automacao.mjs';
+import { problemasDoEfeito } from './efeitos-catalogo.mjs';
 import {
     ehDuracaoQuadrosValida,
     ehInteiroSeguro,
@@ -42,6 +43,8 @@ export const CODIGOS_VALIDACAO = Object.freeze({
     CURVA_FADE_INVALIDA: 'CURVA_FADE_INVALIDA',
     PONTO_AUTOMACAO_INVALIDO: 'PONTO_AUTOMACAO_INVALIDO',
     PONTO_AUTOMACAO_DUPLICADO: 'PONTO_AUTOMACAO_DUPLICADO',
+    EFEITO_INVALIDO: 'EFEITO_INVALIDO',
+    EFEITO_DUPLICADO: 'EFEITO_DUPLICADO',
     REFERENCIA_INVALIDA: 'REFERENCIA_INVALIDA',
     REFERENCIA_GRUPO_INEXISTENTE: 'REFERENCIA_GRUPO_INEXISTENTE',
     REFERENCIA_PISTA_INEXISTENTE: 'REFERENCIA_PISTA_INEXISTENTE',
@@ -310,6 +313,17 @@ export function validarProjeto(documento) {
         for (const campo of ['automation', 'effects']) {
             exigir(Array.isArray(pista[campo]), CODIGOS_VALIDACAO.COLECAO_INVALIDA, `${base}.${campo}`, `${campo} da pista deve ser um array.`);
         }
+        const idsEfeitos = new Set();
+        (Array.isArray(pista.effects) ? pista.effects : []).forEach((efeito, i) => {
+            for (const p of problemasDoEfeito(efeito)) {
+                exigir(false, CODIGOS_VALIDACAO.EFEITO_INVALIDO, `${base}.effects[${i}]${p.campo ? `.${p.campo}` : ''}`, p.mensagem);
+            }
+            const id = efeito?.id;
+            if (typeof id === 'string' && id !== '') {
+                exigir(!idsEfeitos.has(id), CODIGOS_VALIDACAO.EFEITO_DUPLICADO, `${base}.effects[${i}].id`, `Já existe efeito com id "${id}" nesta pista.`);
+                idsEfeitos.add(id);
+            }
+        });
         for (const p of problemasDePontos(pista.automation)) {
             exigir(false, p.duplicado ? CODIGOS_VALIDACAO.PONTO_AUTOMACAO_DUPLICADO : CODIGOS_VALIDACAO.PONTO_AUTOMACAO_INVALIDO,
                 `${base}.automation[${p.indice}]${p.campo ? `.${p.campo}` : ''}`, p.mensagem);

@@ -5,6 +5,7 @@
 
 import { pontosDaCurva, recortarCurva } from './curvas.mjs';
 import { avaliarVertices, verticesDaAutomacao } from './automacao.mjs';
+import { criarCadeiaEfeitos } from './efeitos.js';
 import { pistaPrecisaPanner } from './plano-audio.mjs';
 
 /** Janela do analisador de medição, em amostras (~85 ms a 48 kHz). */
@@ -199,7 +200,16 @@ export function criarExecucaoAudio(ctx, destino) {
             pan = panner.pan;
         }
         params.set(pista.id, { gain: soma.gain, pan });
-        saida.connect(pista.grupos.length > 0 ? noDoGrupo(pista.grupos, 0) : destino);
+        const proximo = pista.grupos.length > 0 ? noDoGrupo(pista.grupos, 0) : destino;
+        if (pista.efeitos.length > 0) {
+            // Efeitos depois de ganho/pan e antes dos grupos; um efeito recusado nunca chega aqui (o plano o bloqueia).
+            const cadeia = criarCadeiaEfeitos({ contexto: ctx, entrada: saida, saida: proximo, efeitos: pista.efeitos });
+            if (!cadeia.ok) throw new Error(cadeia.mensagem);
+            cadeia.nos.forEach(fixo);
+            saida = /** @type {any} */ (cadeia.fim);
+        } else {
+            saida.connect(proximo);
+        }
         criarTap(pista.id, saida);
         barramentos.set(pista.id, soma);
         return soma;
@@ -269,7 +279,10 @@ export function criarExecucaoAudio(ctx, destino) {
             const duracao = fim - ini;
             const curva = recortarCurva(ev.curva, corte);
             const pista = /** @type {import('./plano-audio.mjs').PistaDoPlano} */ (plano.pistas.find((p) => p.id === ev.trackId));
-            const when = instanteDoQuadro(ini);
+            // Compensa a latência da cadeia de efeitos adiantando a pista, sem tocar nos quadros do clipe.
+            const lat = pista.latenciaFrames;
+            const iniAdiantado = Math.max(ini - lat, deFrame);
+            const when = instanteDoQuadro(iniAdiantado);
 
             const fonte = ctx.createBufferSource();
             fonte.buffer = bufferDaFonte(ev.sourceId);
@@ -277,7 +290,7 @@ export function criarExecucaoAudio(ctx, destino) {
             const pontos = pontosDaCurva(curva, duracao);
             ganho.gain.setValueAtTime(pontos[0].valor, when);
             for (let i = 1; i < pontos.length; i += 1) {
-                ganho.gain.linearRampToValueAtTime(pontos[i].valor, instanteDoQuadro(ini + pontos[i].frame));
+                ganho.gain.linearRampToValueAtTime(pontos[i].valor, instanteDoQuadro(iniAdiantado + pontos[i].frame));
             }
             fonte.connect(ganho);
             ganho.connect(barramentoDaPista(pista));
@@ -292,7 +305,7 @@ export function criarExecucaoAudio(ctx, destino) {
             fonte.start(when, (ev.offsetFonteFrame + corte) / taxa, duracao / taxa);
             agendados += 1;
         }
-        for (const pista of pistasAgendadas) agendarAutomacao(pista, deFrame, ateFrame, instanteDoQuadro);
+        for (const pista of pistasAgendadas) agendarAutomacao(pista, deFrame, ateFrame, (f) => instanteDoQuadro(f - pista.latenciaFrames));
         return agendados;
     }
 

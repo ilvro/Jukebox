@@ -84,7 +84,7 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  * @property {boolean} muted
  * @property {string | null} parentGroupId
  * @property {import('./automacao.mjs').PontoAutomacao[]} automation
- * @property {unknown[]} effects
+ * @property {import('./efeitos-catalogo.mjs').EfeitoDocumento[]} effects Cadeia em ordem de processamento.
  */
 
 /**
@@ -257,7 +257,7 @@ export function criarGrupo(dados = {}, opcoes = {}) {
  *   muted?: boolean,
  *   parentGroupId?: string | null,
  *   automation?: import('./automacao.mjs').PontoAutomacao[],
- *   effects?: unknown[],
+ *   effects?: import('./efeitos-catalogo.mjs').EfeitoDocumento[],
  * }} [dados={}]
  * @param {OpcoesFabrica} [opcoes]
  * @returns {PistaProjeto}

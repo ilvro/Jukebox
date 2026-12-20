@@ -5,6 +5,7 @@ import { DISPONIBILIDADE_FONTE } from './projeto.mjs';
 import { estimarBytesPcm } from './recursos.mjs';
 import { criarCurvaDoClipe, recortarCurva } from './curvas.mjs';
 import { pontosDoParametro } from './automacao.mjs';
+import { CATALOGO_EFEITOS, efeitoHabilitado, resolverParametros, resumoDaCadeia } from './efeitos-catalogo.mjs';
 import { ehIntervaloValido, intersecaoIntervalos } from './tempo.mjs';
 
 export const MODO_PLANO = Object.freeze({
@@ -18,6 +19,7 @@ export const CODIGOS_PLANO = Object.freeze({
     FONTE_AUSENTE: 'FONTE_AUSENTE',
     FONTE_INDISPONIVEL: 'FONTE_INDISPONIVEL',
     PISTA_AUSENTE: 'PISTA_AUSENTE',
+    EFEITO_BLOQUEADO: 'EFEITO_BLOQUEADO',
 });
 
 export const MOTIVO_OMISSAO = Object.freeze({
@@ -49,6 +51,9 @@ export const MOTIVO_OMISSAO = Object.freeze({
  * @property {{ gain: PontoAutomacao[], pan: PontoAutomacao[] }} automacao Pontos da pista por parâmetro, ordenados, com
  *   `frame` relativo à origem da seleção (pode ser negativo). `gain`/`pan` da pista são o valor base.
  *
+ * @property {import('./efeitos-catalogo.mjs').EfeitoDoPlano[]} efeitos Cadeia ativa (sem bypass), depois de ganho/pan e antes dos grupos.
+ * @property {number} latenciaFrames Atraso conhecido da cadeia; o grafo adianta a pista por esse valor, sem mexer nos clipes.
+ *
  * @typedef {import('./automacao.mjs').PontoAutomacao} PontoAutomacao
  *
  * @typedef {Object} ProblemaPlano
@@ -57,6 +62,8 @@ export const MOTIVO_OMISSAO = Object.freeze({
  * @property {string} sourceId
  * @property {string} mensagem
  * @property {string} [disponibilidade]
+ * @property {string} [trackId] Só em `EFEITO_BLOQUEADO` (com `clipId` e `sourceId` vazios).
+ * @property {string} [efeitoId]
  *
  * @typedef {Object} RecursosPlano
  * @property {string[]} fontesPin Fontes a fixar no cache PCM antes de tocar (ordem de primeiro uso).
@@ -195,8 +202,24 @@ export function compilarPlano(projeto, opcoes) {
         else {
             const pontos = /** @type {import('./projeto.mjs').PistaProjeto} */ (pistas.get(e.trackId)).automation;
             const relativos = (/** @type {'gain' | 'pan'} */ nome) => pontosDoParametro(pontos, nome).map((p) => ({ ...p, frame: p.frame - inicioFrame }));
-            mapaPistas.set(e.trackId, { id: e.pista.id, gain: e.pista.gain, pan: e.pista.pan, canais, grupos: e.pista.grupos, automacao: { gain: relativos('gain'), pan: relativos('pan') } });
+            mapaPistas.set(e.trackId, { id: e.pista.id, gain: e.pista.gain, pan: e.pista.pan, canais, grupos: e.pista.grupos, automacao: { gain: relativos('gain'), pan: relativos('pan') }, efeitos: [], latenciaFrames: 0 });
         }
+    }
+    for (const [trackId, pistaPlano] of mapaPistas) {
+        for (const ef of /** @type {import('./projeto.mjs').PistaProjeto} */ (pistas.get(trackId)).effects ?? []) {
+            const e = /** @type {import('./efeitos-catalogo.mjs').EfeitoDocumento} */ (ef);
+            if (e.bypass) continue;
+            if (efeitoHabilitado(e.tipo)) {
+                pistaPlano.efeitos.push({ id: e.id, tipo: e.tipo, parametros: resolverParametros(e.tipo, e.parametros) });
+                continue;
+            }
+            const c = CATALOGO_EFEITOS[e.tipo];
+            problemas.push({
+                codigo: CODIGOS_PLANO.EFEITO_BLOQUEADO, clipId: '', sourceId: '', trackId, efeitoId: e.id,
+                mensagem: `Efeito "${c?.nome ?? e.tipo}" da pista ${trackId} está bloqueado: ${c?.motivoBloqueio ?? 'tipo desconhecido'}`,
+            });
+        }
+        pistaPlano.latenciaFrames = resumoDaCadeia(pistaPlano.efeitos, projeto.sampleRate).latenciaFrames;
     }
     const pistasPlano = projeto.tracks.filter((p) => mapaPistas.has(p.id)).map((p) => /** @type {PistaDoPlano} */ (mapaPistas.get(p.id)));
 
@@ -284,5 +307,8 @@ export function isolarAlvo(plano, projeto, alvo) {
  * @returns {string}
  */
 export function mensagemPlanoBloqueado(plano) {
-    return `Há ${plano.problemas.length} clipe(s) sem mídia disponível: ${plano.problemas[0].mensagem}`;
+    const efeitos = plano.problemas.filter((p) => p.codigo === CODIGOS_PLANO.EFEITO_BLOQUEADO);
+    if (efeitos.length === plano.problemas.length) return `Há ${efeitos.length} efeito(s) incompatível(is) com prévia e render: ${efeitos[0].mensagem}`;
+    const midia = plano.problemas.filter((p) => p.codigo !== CODIGOS_PLANO.EFEITO_BLOQUEADO);
+    return `Há ${midia.length} clipe(s) sem mídia disponível: ${midia[0].mensagem}`;
 }
