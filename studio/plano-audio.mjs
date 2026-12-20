@@ -36,8 +36,16 @@ export const MOTIVO_OMISSAO = Object.freeze({
  * @property {number} offsetFonteFrame Offset na variante da fonte (quadros do projeto).
  * @property {number} duracaoFrames
  * @property {CurvaClipe} curva Curva em quadros locais ao evento (0 = `inicioFrame`).
+ * @property {number} canais Canais da fonte (1 ou 2).
  * @property {{ id: string, gain: number, pan: number, grupos: { id: string, gain: number }[] }} pista
  *   `grupos`: ancestrais do mais próximo da pista até a raiz.
+ *
+ * @typedef {Object} PistaDoPlano
+ * @property {string} id
+ * @property {number} gain
+ * @property {number} pan
+ * @property {number} canais Canais do barramento da pista: máximo dos canais das fontes dos seus eventos, limitado a 2.
+ * @property {{ id: string, gain: number }[]} grupos Ancestrais do mais próximo até a raiz.
  *
  * @typedef {Object} ProblemaPlano
  * @property {string} codigo
@@ -59,6 +67,7 @@ export const MOTIVO_OMISSAO = Object.freeze({
  * @property {number} fimFrame
  * @property {number} duracaoFrames `fimFrame - inicioFrame`.
  * @property {EventoAudio[]} eventos Ordenados por início, pista e clipe.
+ * @property {PistaDoPlano[]} pistas Pistas com eventos, na ordem do documento (barramentos do grafo).
  * @property {{ clipId: string, trackId: string, motivo: string }[]} omitidos Clipes na seleção que não soam.
  * @property {ProblemaPlano[]} problemas
  * @property {boolean} bloqueado `true` quando há problema; a render deve recusar.
@@ -160,7 +169,8 @@ export function compilarPlano(projeto, opcoes) {
             inicioFrame: inter.inicioFrame - inicioFrame,
             offsetFonteFrame: clipe.sourceOffsetFrame + deslocamento,
             duracaoFrames: inter.fimFrame - inter.inicioFrame,
-            curva: recortarCurva(criarCurvaDoClipe(clipe), deslocamento),
+            canais: fonte.channels,
+            curva: recortarCurva(criarCurvaDoClipe(clipe, { tipoFadeIn: clipe.fadeInCurve, tipoFadeOut: clipe.fadeOutCurve }), deslocamento),
             pista: { id: pista.id, gain: pista.gain, pan: pista.pan, grupos: cadeia.map((g) => ({ id: g.id, gain: g.gain })) },
         });
     }
@@ -171,6 +181,16 @@ export function compilarPlano(projeto, opcoes) {
             (ordemPista.get(a.trackId) ?? 0) - (ordemPista.get(b.trackId) ?? 0) ||
             (a.clipId < b.clipId ? -1 : a.clipId > b.clipId ? 1 : 0)
     );
+
+    /** @type {Map<string, PistaDoPlano>} */
+    const mapaPistas = new Map();
+    for (const e of eventos) {
+        const atual = mapaPistas.get(e.trackId);
+        const canais = Math.min(2, Math.max(1, e.canais));
+        if (atual) atual.canais = Math.max(atual.canais, canais);
+        else mapaPistas.set(e.trackId, { id: e.pista.id, gain: e.pista.gain, pan: e.pista.pan, canais, grupos: e.pista.grupos });
+    }
+    const pistasPlano = projeto.tracks.filter((p) => mapaPistas.has(p.id)).map((p) => /** @type {PistaDoPlano} */ (mapaPistas.get(p.id)));
 
     const fontesPin = [...new Set(eventos.map((e) => e.sourceId))];
     const porFonte = fontesPin.map((id) => {
@@ -186,6 +206,7 @@ export function compilarPlano(projeto, opcoes) {
         fimFrame,
         duracaoFrames: fimFrame - inicioFrame,
         eventos,
+        pistas: pistasPlano,
         omitidos,
         problemas,
         bloqueado: problemas.length > 0,
@@ -200,4 +221,15 @@ export function compilarPlano(projeto, opcoes) {
  */
 function recusa(codigo, mensagem) {
     return { ok: false, erro: { codigo, mensagem } };
+}
+
+/**
+ * Indica se o barramento da pista precisa de `StereoPannerNode`: pan diferente de zero, ou fonte mono
+ * (a lei de pan de potência constante também define o centro mono, -3 dB por canal).
+ * Barramento estéreo com pan 0 é identidade e dispensa o nó.
+ * @param {{ pan: number, canais: number }} pista
+ * @returns {boolean}
+ */
+export function pistaPrecisaPanner(pista) {
+    return pista.pan !== 0 || pista.canais === 1;
 }

@@ -4,7 +4,8 @@
 // só à UI (posição); todo agendamento sai de `ctx.currentTime` e de índices de ciclo, sem acumular durações.
 
 import { compilarPlano } from './plano-audio.mjs';
-import { criarBufferDaVariante, criarExecucaoAudio } from './grafo-audio.js';
+import { criarBufferDaVariante, criarExecucaoAudio, verificarCapacidadesMix } from './grafo-audio.js';
+import { estimarOrcamentoReproducao } from './recursos.mjs';
 
 /** Antecedência mínima centralizada entre `currentTime` e o primeiro quadro tocado. */
 export const ANTECEDENCIA_MINIMA_SEGUNDOS = 0.1;
@@ -28,6 +29,8 @@ export const MENSAGEM_SUSPENSAO =
  * @property {(fonte: import('./projeto.mjs').FonteProjeto) => { canais: Float32Array[], sampleRate: number, convertedFrames: number } | null} obterPcm
  * @property {(fonte: import('./projeto.mjs').FonteProjeto, dono: string) => boolean} pinar
  * @property {(fonte: import('./projeto.mjs').FonteProjeto, dono: string) => void} despinar
+ * @property {() => number} [bytesPinados] Total de PCM pinado no cache (todos os donos); se ausente, usa a estimativa do plano.
+ * @property {number} [limiteBytes] Teto de trabalho para PCM pinado mais cópias em `AudioBuffer`.
  */
 
 /**
@@ -41,6 +44,8 @@ export function criarFontesPcmDeMidias(midias, sampleRate) {
         obterPcm: (f) => midias.obterDerivadoPcm({ hash: f.hash, sampleRate }),
         pinar: (f, dono) => Boolean(midias.pinarDerivadoPcm({ hash: f.hash, sampleRate }, dono)),
         despinar: (f, dono) => { midias.despinarDerivadoPcm({ hash: f.hash, sampleRate }, dono); },
+        bytesPinados: () => /** @type {any} */ (midias).obterResumoCachePcm?.().bytesPinados ?? 0,
+        limiteBytes: /** @type {any} */ (midias).obterLimiteBytesTrabalhoPcm?.(),
     };
 }
 
@@ -370,6 +375,17 @@ export function criarTransporte(opcoes) {
             variantes.set(id, variante);
         }
 
+        // Orçamento: PCM pinado + cópias em AudioBuffer (uma por fonte do plano) antes de tocar.
+        const orcamento = estimarOrcamentoReproducao({
+            bytesPcmPinados: Math.max(fontesPcm.bytesPinados?.() ?? 0, novo.recursos.bytesPcmEstimados),
+            fontes: novo.recursos.fontesPin.map((id) => {
+                const f = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
+                return { quadros: f.projectFrames, canais: f.channels };
+            }),
+            limiteBytesTrabalho: fontesPcm.limiteBytes,
+        });
+        if (!orcamento.ok) return abortar('orcamento-excedido', orcamento.mensagem);
+
         const res = await escuta.iniciar({
             confirmarSimultaneo: params.confirmarSimultaneo ?? null,
             permitirSimultaneo: params.permitirSimultaneo,
@@ -379,10 +395,15 @@ export function criarTransporte(opcoes) {
             return abortar(res.motivo, res.mensagem ?? 'A escuta privada não pôde ser iniciada.');
         }
 
+        const bloqueioMix = verificarCapacidadesMix(res.contexto, novo);
+        if (bloqueioMix) return abortar('pan-indisponivel', bloqueioMix);
+
         if (bufferCtx !== res.contexto) {
             buffers = new Map();
             bufferCtx = res.contexto;
         }
+        // Só ficam as cópias das fontes do plano atual (as demais não estão em uso e seriam memória a mais).
+        for (const id of [...buffers.keys()]) if (!variantes.has(id)) buffers.delete(id);
         try {
             for (const [id, variante] of variantes) {
                 if (!buffers.has(id)) buffers.set(id, criarBufferDaVariante(res.contexto, variante));

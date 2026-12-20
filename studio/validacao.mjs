@@ -3,6 +3,7 @@
 // Nunca corrige valores silenciosamente; distingue corrupção/erro estrutural de avisos de disponibilidade.
 
 import { DISPONIBILIDADE_FONTE, VERSAO_ESQUEMA_ATUAL } from './projeto.mjs';
+import { FORMAS_CURVA } from './curvas.mjs';
 import {
     ehDuracaoQuadrosValida,
     ehInteiroSeguro,
@@ -38,6 +39,7 @@ export const CODIGOS_VALIDACAO = Object.freeze({
     BOOLEANO_INVALIDO: 'BOOLEANO_INVALIDO',
     FADE_INVALIDO: 'FADE_INVALIDO',
     FADE_EXCEDE_DURACAO: 'FADE_EXCEDE_DURACAO',
+    CURVA_FADE_INVALIDA: 'CURVA_FADE_INVALIDA',
     REFERENCIA_INVALIDA: 'REFERENCIA_INVALIDA',
     REFERENCIA_GRUPO_INEXISTENTE: 'REFERENCIA_GRUPO_INEXISTENTE',
     REFERENCIA_PISTA_INEXISTENTE: 'REFERENCIA_PISTA_INEXISTENTE',
@@ -640,6 +642,17 @@ export function validarProjeto(documento) {
                     `${base}.gain`,
                     'gain do clipe deve ser um número finito maior ou igual a 0.'
                 );
+            }
+
+            for (const campo of /** @type {const} */ (['fadeInCurve', 'fadeOutCurve'])) {
+                const forma = clipe[campo];
+                if (forma !== undefined && !(typeof forma === 'string' && Object.hasOwn(FORMAS_CURVA, forma))) {
+                    adicionarProblema(
+                        CODIGOS_VALIDACAO.CURVA_FADE_INVALIDA,
+                        `${base}.${campo}`,
+                        `${campo} deve ser uma das formas: ${Object.keys(FORMAS_CURVA).join(', ')}.`
+                    );
+                }
             }
 
             const fadeInValido = ehQuadroValido(clipe.fadeIn);

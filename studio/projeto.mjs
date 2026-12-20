@@ -106,6 +106,8 @@ export const DISPONIBILIDADE_FONTE = Object.freeze({
  * @property {number} gain
  * @property {number} fadeIn
  * @property {number} fadeOut
+ * @property {string} [fadeInCurve] Forma do fade-in (padrão `'linear'`; ver `FORMAS_CURVA`).
+ * @property {string} [fadeOutCurve] Forma do fade-out (padrão `'linear'`).
  */
 
 /**
@@ -331,12 +333,15 @@ export function criarPista(dados = {}, opcoes = {}) {
  *   gain?: number,
  *   fadeIn?: number,
  *   fadeOut?: number,
+ *   fadeInCurve?: string,
+ *   fadeOutCurve?: string,
  * }} dados
  * @param {OpcoesFabrica} [opcoes]
  * @returns {ClipeProjeto}
  */
 export function criarClipe(dados, opcoes = {}) {
-    return {
+    /** @type {ClipeProjeto} */
+    const clipe = {
         id: dados.id ?? proximoId(opcoes, 'clp'),
         trackId: dados.trackId,
         sourceId: dados.sourceId,
@@ -347,6 +352,9 @@ export function criarClipe(dados, opcoes = {}) {
         fadeIn: dados.fadeIn ?? 0,
         fadeOut: dados.fadeOut ?? 0,
     };
+    if (dados.fadeInCurve !== undefined) clipe.fadeInCurve = dados.fadeInCurve;
+    if (dados.fadeOutCurve !== undefined) clipe.fadeOutCurve = dados.fadeOutCurve;
+    return clipe;
 }
 
 /**

@@ -15,12 +15,14 @@
 //   duplicar { clipeIds }                             cópias logo após o fim da seleção, mesmas pistas
 //   excluir  { clipeIds }
 //   alinhar  { clipeIds, quadro? }                    início de todos em `quadro` (padrão: início do primeiro)
+//   crossfade { clipeIds: [a, b], curva? }         dois clipes sobrepostos na mesma pista; fade-out de um e fade-in do outro cobrem a sobreposição
 //   lote     { comandos: [...] }                      composto atômico (um arrasto de grupo = um comando)
 //   patch    { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
 
 import { clonarProjeto, criarClipe } from './projeto.mjs';
 import { validarProjeto } from './validacao.mjs';
 import { ehDuracaoQuadrosValida, ehQuadroValido } from './tempo.mjs';
+import { FORMAS_CURVA } from './curvas.mjs';
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} ProjetoStudioV1 */
 /** @typedef {import('./projeto.mjs').ClipeProjeto} ClipeProjeto */
@@ -39,6 +41,7 @@ export const TIPOS_COMANDO = Object.freeze({
     DUPLICAR: 'duplicar',
     EXCLUIR: 'excluir',
     ALINHAR: 'alinhar',
+    CROSSFADE: 'crossfade',
     LOTE: 'lote',
     PATCH: 'patch',
 });
@@ -49,6 +52,7 @@ export const CODIGOS_COMANDO = Object.freeze({
     CLIPE_INEXISTENTE: 'CLIPE_INEXISTENTE',
     QUADRO_FORA_DO_CLIPE: 'QUADRO_FORA_DO_CLIPE',
     CLIPES_NAO_REUNIVEIS: 'CLIPES_NAO_REUNIVEIS',
+    CLIPES_NAO_SOBREPOSTOS: 'CLIPES_NAO_SOBREPOSTOS',
     PROJETO_INVALIDO: 'PROJETO_INVALIDO',
 });
 
@@ -241,6 +245,8 @@ function executar(estado, comando, caminho) {
             const direito = { ...clipe, id: novoIdClipe(estado), startFrame: quadro, sourceOffsetFrame: clipe.sourceOffsetFrame + duracaoEsq, durationFrames: fim - quadro, fadeIn: 0 };
             clipe.durationFrames = duracaoEsq;
             clipe.fadeOut = 0;
+            delete clipe.fadeOutCurve;
+            delete direito.fadeInCurve;
             ajustarFades(clipe);
             ajustarFades(direito);
             estado.clipes.splice(estado.clipes.indexOf(clipe) + 1, 0, direito);
@@ -260,6 +266,8 @@ function executar(estado, comando, caminho) {
             }
             esq.durationFrames += dir.durationFrames;
             esq.fadeOut = dir.fadeOut;
+            if (dir.fadeOutCurve !== undefined) esq.fadeOutCurve = dir.fadeOutCurve;
+            else delete esq.fadeOutCurve;
             ajustarFades(esq);
             estado.clipes.splice(estado.clipes.indexOf(dir), 1);
             return;
@@ -307,6 +315,28 @@ function executar(estado, comando, caminho) {
             const alvos = obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`);
             const quadro = comando.quadro === undefined ? alvos[0].startFrame : exigirQuadro(comando.quadro, `${caminho}.quadro`);
             for (const c of alvos) c.startFrame = quadro;
+            return;
+        }
+        case TIPOS_COMANDO.CROSSFADE: {
+            const alvos = obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`);
+            if (alvos.length !== 2) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.clipeIds`, 'crossfade exige exatamente dois clipes.');
+            }
+            const curva = comando.curva ?? 'linear';
+            if (typeof curva !== 'string' || !Object.hasOwn(FORMAS_CURVA, curva)) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.curva`, `curva deve ser: ${Object.keys(FORMAS_CURVA).join(', ')}.`);
+            }
+            const [primeiro, segundo] = alvos[0].startFrame <= alvos[1].startFrame ? alvos : [alvos[1], alvos[0]];
+            const fimPrimeiro = primeiro.startFrame + primeiro.durationFrames;
+            const fimSegundo = segundo.startFrame + segundo.durationFrames;
+            if (primeiro.trackId !== segundo.trackId || segundo.startFrame <= primeiro.startFrame || segundo.startFrame >= fimPrimeiro || fimSegundo <= fimPrimeiro) {
+                throw new ErroDeComando(CODIGOS_COMANDO.CLIPES_NAO_SOBREPOSTOS, `${caminho}.clipeIds`, 'Crossfade exige dois clipes da mesma pista que se sobreponham parcialmente (o segundo começa dentro do primeiro e termina depois).');
+            }
+            const sobreposicao = fimPrimeiro - segundo.startFrame;
+            primeiro.fadeOut = sobreposicao;
+            primeiro.fadeOutCurve = curva;
+            segundo.fadeIn = sobreposicao;
+            segundo.fadeInCurve = curva;
             return;
         }
         case TIPOS_COMANDO.LOTE: {

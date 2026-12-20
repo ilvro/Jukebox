@@ -4,6 +4,21 @@
 // nunca de somas de durações arredondadas.
 
 import { pontosDaCurva, recortarCurva } from './curvas.mjs';
+import { pistaPrecisaPanner } from './plano-audio.mjs';
+
+export const MENSAGEM_PAN_INDISPONIVEL =
+    'Este navegador não oferece StereoPannerNode; o pan e as fontes mono não podem ser processados na prévia.';
+
+/**
+ * Verifica capacidades exigidas pelo roteamento do plano. Devolve a mensagem de bloqueio ou `null`.
+ * @param {any} ctx
+ * @param {import('./plano-audio.mjs').PlanoAudio} plano
+ * @returns {string | null}
+ */
+export function verificarCapacidadesMix(ctx, plano) {
+    if (typeof ctx.createStereoPanner === 'function') return null;
+    return plano.pistas.some(pistaPrecisaPanner) ? MENSAGEM_PAN_INDISPONIVEL : null;
+}
 
 /**
  * Copia o PCM de uma variante (um Float32Array por canal) para um AudioBuffer do contexto.
@@ -30,6 +45,64 @@ export function criarExecucaoAudio(ctx, destino) {
     let viva = true;
     /** @type {Set<{ fonte: any, ganho: any }>} */
     const nos = new Set();
+    /** Barramentos de pista e nós de grupo: vivem até `cancelar()`. */
+    /** @type {Set<any>} */
+    const nosFixos = new Set();
+    /** @type {Map<string, any>} entrada do barramento de cada pista */
+    const barramentos = new Map();
+    /** @type {Map<string, any>} nó de ganho de cada grupo */
+    const nosGrupo = new Map();
+
+    /** @param {any} no */
+    function fixo(no) {
+        nosFixos.add(no);
+        return no;
+    }
+
+    /**
+     * Nó do grupo `cadeia[i]`, ligado ao pai (`cadeia[i + 1]`) ou ao mestre privado.
+     * @param {{ id: string, gain: number }[]} cadeia
+     * @param {number} i
+     * @returns {any}
+     */
+    function noDoGrupo(cadeia, i) {
+        const g = cadeia[i];
+        const existente = nosGrupo.get(g.id);
+        if (existente) return existente;
+        const no = fixo(ctx.createGain());
+        no.gain.value = g.gain;
+        no.channelCount = 2;
+        no.channelCountMode = 'explicit';
+        no.channelInterpretation = 'speakers';
+        nosGrupo.set(g.id, no);
+        no.connect(i + 1 < cadeia.length ? noDoGrupo(cadeia, i + 1) : destino);
+        return no;
+    }
+
+    /**
+     * Entrada do barramento da pista: soma (ganho da pista) -> pan -> grupos -> mestre.
+     * @param {import('./plano-audio.mjs').PistaDoPlano} pista
+     * @returns {any}
+     */
+    function barramentoDaPista(pista) {
+        const existente = barramentos.get(pista.id);
+        if (existente) return existente;
+        const soma = fixo(ctx.createGain());
+        soma.gain.value = pista.gain;
+        soma.channelCount = pista.canais;
+        soma.channelCountMode = 'explicit';
+        soma.channelInterpretation = 'speakers';
+        let saida = soma;
+        if (pistaPrecisaPanner(pista)) {
+            const panner = fixo(ctx.createStereoPanner());
+            panner.pan.value = pista.pan;
+            soma.connect(panner);
+            saida = panner;
+        }
+        saida.connect(pista.grupos.length > 0 ? noDoGrupo(pista.grupos, 0) : destino);
+        barramentos.set(pista.id, soma);
+        return soma;
+    }
 
     /** @param {{ fonte: any, ganho: any }} par */
     function liberar(par) {
@@ -62,19 +135,19 @@ export function criarExecucaoAudio(ctx, destino) {
             const corte = ini - ev.inicioFrame;
             const duracao = fim - ini;
             const curva = recortarCurva(ev.curva, corte);
-            const escala = ev.pista.gain * ev.pista.grupos.reduce((m, g) => m * g.gain, 1);
+            const pista = /** @type {import('./plano-audio.mjs').PistaDoPlano} */ (plano.pistas.find((p) => p.id === ev.trackId));
             const when = instanteDoQuadro(ini);
 
             const fonte = ctx.createBufferSource();
             fonte.buffer = bufferDaFonte(ev.sourceId);
             const ganho = ctx.createGain();
-            const pontos = pontosDaCurva(curva, duracao, escala);
+            const pontos = pontosDaCurva(curva, duracao);
             ganho.gain.setValueAtTime(pontos[0].valor, when);
             for (let i = 1; i < pontos.length; i += 1) {
                 ganho.gain.linearRampToValueAtTime(pontos[i].valor, instanteDoQuadro(ini + pontos[i].frame));
             }
             fonte.connect(ganho);
-            ganho.connect(destino);
+            ganho.connect(barramentoDaPista(pista));
             const par = { fonte, ganho };
             nos.add(par);
             fonte.onended = () => {
@@ -99,12 +172,18 @@ export function criarExecucaoAudio(ctx, destino) {
             try { fonte.disconnect(); } catch { /* já desconectado */ }
             try { par.ganho.disconnect(); } catch { /* já desconectado */ }
         }
+        for (const no of nosFixos) {
+            try { no.disconnect(); } catch { /* já desconectado */ }
+        }
+        nosFixos.clear();
+        barramentos.clear();
+        nosGrupo.clear();
     }
 
     return {
         agendarEventos,
         cancelar,
-        nosAtivos: () => nos.size,
+        nosAtivos: () => nos.size * 2 + nosFixos.size,
         estaViva: () => viva,
     };
 }

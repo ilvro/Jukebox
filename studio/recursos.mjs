@@ -176,6 +176,41 @@ export function estimarBytesPcm(quadros, canais) {
 }
 
 /**
+ * Orçamento de reprodução: PCM pinado no cache MAIS as cópias de `AudioBuffer` que o contexto de áudio
+ * mantém (uma por fonte do plano, Float32 por canal). Avaliar antes de criar os buffers/tocar.
+ * @param {{
+ *   bytesPcmPinados: number,
+ *   fontes: ReadonlyArray<{ quadros: number, canais: number }>,
+ *   limiteBytesTrabalho?: number,
+ * }} entrada
+ * @returns {{ ok: true, bytesBuffersAudio: number, bytesTotal: number, limite: number }
+ *   | { ok: false, codigo: 'ORCAMENTO_EXCEDIDO', bytesBuffersAudio: number | null, bytesTotal: number | null, limite: number, mensagem: string }}
+ */
+export function estimarOrcamentoReproducao(entrada) {
+    const limite = entrada.limiteBytesTrabalho ?? LIMITE_BYTES_TRABALHO_PCM;
+    let bytesBuffers = 0;
+    for (const f of entrada.fontes) {
+        const b = estimarBytesPcm(f.quadros, f.canais);
+        if (b === null) {
+            return { ok: false, codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO, bytesBuffersAudio: null, bytesTotal: null, limite, mensagem: 'Não foi possível estimar a memória dos buffers de áudio (metadados inválidos).' };
+        }
+        bytesBuffers += b;
+    }
+    const bytesTotal = entrada.bytesPcmPinados + bytesBuffers;
+    if (!Number.isSafeInteger(bytesTotal) || bytesTotal > limite) {
+        return {
+            ok: false,
+            codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
+            bytesBuffersAudio: bytesBuffers,
+            bytesTotal,
+            limite,
+            mensagem: `PCM pinado (${entrada.bytesPcmPinados} bytes) mais cópias em buffers de áudio (${bytesBuffers} bytes) excedem o teto de ${limite} bytes.`,
+        };
+    }
+    return { ok: true, bytesBuffersAudio: bytesBuffers, bytesTotal, limite };
+}
+
+/**
  * Estima o orçamento completo de uma operação de decode/conversão ANTES de alocar PCM.
  * Bloqueia explicitamente quando:
  * - formato não é admitido na V1;

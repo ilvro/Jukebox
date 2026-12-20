@@ -96,7 +96,7 @@ test('tocar: pin antes, instantes e offsets exatos, curva do clipe por automaç�
     const ev = ganho.gain.eventos;
     assert.deepEqual(ev[0], ['set', 0, when]);
     assert.ok(Math.abs(ev[1][2] - (when + 100 / TAXA)) < 1e-12);
-    assert.equal(ev[1][1], 0.5); // ganho do clipe 1 x ganho da pista 0.5
+    assert.equal(ev[1][1], 1); // só o ganho do clipe: o da pista fica no barramento
     assert.equal(ev.at(-1)[1], 0);
     assert.ok(Math.abs(ev.at(-1)[2] - (when + 1000 / TAXA)) < 1e-12);
     assert.equal(transporte.obterEstado().estado, 'tocando');
@@ -138,8 +138,8 @@ test('busca invalida a execução e recria fontes com offset; callbacks antigos 
     assert.equal(nova.args.off, (500 + 400) / TAXA);
     assert.equal(nova.args.dur, 600 / TAXA);
     antiga.onended?.();
-    assert.equal(ctx.ativos(), 2);
-    assert.equal(transporte.nosAtivos(), 1);
+    assert.equal(ctx.ativos(), 3); // fonte, ganho do clipe e barramento da pista
+    assert.equal(transporte.nosAtivos(), 3);
 });
 
 test('pausa guarda o quadro; retomar recria fontes dali; zero nós ao pausar', async () => {
@@ -240,7 +240,7 @@ test('repetição: 100 ciclos agendados pelo relógio do contexto, sem deriva e 
     });
     const deriva = m.ctx.fontes[99].args.when - (t0 + 99 * 0.1);
     assert.ok(Math.abs(deriva) < 1e-9, `deriva ${deriva}`);
-    assert.ok(maxAtivos <= 25, `nós simultâneos ${maxAtivos}`); // janela de 1,5 s / 0,1 s por ciclo
+    assert.ok(maxAtivos <= 40, `nós simultâneos ${maxAtivos}`); // janela de 1,5 s / 0,1 s por ciclo
     await m.transporte.parar();
     assert.equal(m.ctx.ativos(), 0);
 });
