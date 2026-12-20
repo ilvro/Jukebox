@@ -906,3 +906,54 @@
     gap: 6px;
     margin-top: 8px;
 }
+
+/* Diálogo de render (ST11, UI) */
+.studio .studio__render {
+    max-width: min(34rem, 94vw);
+    padding: 1rem 1.25rem;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: var(--studio-fundo, Canvas);
+    color: var(--studio-texto, CanvasText);
+}
+.studio .studio__render::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+}
+.studio .studio__render-titulo {
+    margin: 0 0 0.75rem;
+    font-size: 1.1rem;
+}
+.studio .studio__render-form,
+.studio .studio__render-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.75rem;
+}
+.studio .studio__render-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+.studio .studio__render-campo[hidden],
+.studio .studio__render-clipping[hidden] {
+    display: none;
+}
+.studio .studio__render-aviso:not(:empty) {
+    color: var(--studio-erro, #c0392b);
+}
+.studio .studio__render-resultado {
+    margin: 0.5rem 0;
+    padding: 0.5rem;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+}
+.studio .studio__render-resultado dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.15rem 0.75rem;
+    margin: 0 0 0.5rem;
+}
+.studio .studio__render-resultado dd {
+    margin: 0;
+}

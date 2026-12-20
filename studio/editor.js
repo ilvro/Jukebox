@@ -32,6 +32,7 @@ import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
 import { alvoEditavel } from '../superficie.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
 import { criarFontesPcmDeMidias, criarTransporte } from './transporte.js';
+import { montarDialogoRender } from './render-ui.js';
 import { criarControleReproducao } from './reproducao.js';
 import {
     abrirProjetoComDiagnostico,
@@ -80,6 +81,7 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {ReturnType<typeof criarSessaoEdicao>} sessao
  * @property {ReturnType<typeof criarTransporte>} transporte
  * @property {ReturnType<typeof criarControleReproducao>} reproducao
+ * @property {ReturnType<typeof montarDialogoRender>} dialogoRender
  * @property {{ ids: Set<string>, aoMudar: () => void }} solo
  * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
@@ -365,6 +367,7 @@ function atualizarTimeline(slot, corpo, signal) {
             aoMudarPosicao: (fn) => montagemAtual?.transporte.aoMudarPosicao(fn) ?? (() => {}),
         },
         podeEditar: () => Boolean(montagemAtual?.documentoAtual && !montagemAtual.documentoAtual.somenteLeitura),
+        aoRenderizar: () => montagemAtual?.dialogoRender.abrir(),
     });
 }
 
@@ -1318,6 +1321,17 @@ export function abrirStudio(opcoes = {}) {
         if (snap.mensagem) montagemAtual?.timeline?.mostrarMensagem(snap.mensagem, true);
     });
 
+    // Render (ST11): diálogo dentro do host; usa o projeto vivo e a seleção da régua.
+    const dialogoRender = montarDialogoRender({
+        host,
+        signal,
+        registroMidias,
+        decodificador,
+        obterProjeto: () => salvamento.obterProjetoAtual(),
+        obterSelecaoRegua: () => montagemAtual?.timeline?.obterSelecaoRegua() ?? null,
+        aoMensagem: (texto, erro) => montagemAtual?.timeline?.mostrarMensagem(texto, erro),
+    });
+
     // Edição: cada comando confirmado vira uma alteração do documento (autosave da ST04b).
     // Editar durante a prévia a pausa; ela recompila o plano ao tocar de novo.
     const sessao = criarSessaoEdicao({
@@ -1413,6 +1427,7 @@ export function abrirStudio(opcoes = {}) {
         sessao,
         transporte,
         reproducao,
+        dialogoRender,
         solo: { ids: solo, aoMudar: () => reproducao.aoEdicao('O solo mudou: a prévia foi pausada. Toque para ouvir com o novo solo.') },
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
@@ -1441,6 +1456,7 @@ export function abrirStudio(opcoes = {}) {
         desmontarTimeline();
         picos.destruir();
         transporte.fechar();
+        dialogoRender.fechar();
     });
     registrarDescartavelStudio(() => {
         salvamento.fechar();

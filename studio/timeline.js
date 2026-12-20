@@ -67,6 +67,7 @@ const ATRASO_PERSISTENCIA_MS = 250;
  * } | null} [reproducao] Controle da prévia (ST07b); sem ele não há botões de reprodução.
  * @property {{ ids: Set<string>, aoMudar: () => void } | null} [solo] Solo de monitoração (fora do documento).
  * @property {{ lerPicos: () => ({ mestre: number, pistas: Record<string, number> } | null) } | null} [medicao] Leitura de pico de amostra do transporte.
+ * @property {(() => void) | null} [aoRenderizar] Abre o diálogo de render (ST11, UI); sem ele não há botão "Renderizar…".
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos (ST05b); sem ele, só placeholder.
  */
@@ -284,8 +285,11 @@ export function montarTimeline(opcoes) {
     rotuloSelFim.appendChild(inputSelFim);
     const btnSelAplicar = botao('Marcar', 'Marcar o intervalo digitado na régua', 'selecao-aplicar');
     const btnSelLimpar = botao('Limpar', 'Limpar a seleção da régua', 'selecao-limpar');
+    const btnRenderizar = botao('Renderizar…', 'Renderizar o projeto, uma pista, um grupo ou stems em WAV', 'renderizar');
     barraTransporte.append(btnTocar, btnParar, rotuloRepetir, rotuloSelIni, rotuloSelFim, btnSelAplicar, btnSelLimpar);
-    barraTransporte.hidden = !reproducao;
+    barraTransporte.hidden = !reproducao && !opcoes.aoRenderizar;
+    if (opcoes.aoRenderizar) barraTransporte.append(btnRenderizar);
+    if (!reproducao) for (const n of [btnTocar, btnParar, rotuloRepetir, rotuloSelIni, rotuloSelFim, btnSelAplicar, btnSelLimpar]) n.hidden = true;
     centro.append(barra, barraTransporte, barraEdicao, quadro);
     const linhaPlayhead = el('div', 'studio__tl-playhead');
     linhaPlayhead.setAttribute('aria-hidden', 'true');
@@ -1049,6 +1053,7 @@ export function montarTimeline(opcoes) {
         mostrarMensagem('Seleção da régua limpa.');
     }, { signal });
     btnTocar.addEventListener('click', () => { void reproducao?.alternar(); }, { signal });
+    btnRenderizar.addEventListener('click', () => opcoes.aoRenderizar?.(), { signal });
     btnParar.addEventListener('click', () => { void reproducao?.parar(); }, { signal });
     chkRepetir.addEventListener('change', () => { void reproducao?.definirRepetir(chkRepetir.checked); }, { signal });
     const cancelarPosicao = reproducao ? reproducao.aoMudarPosicao(seguirPosicao) : null;
@@ -1353,6 +1358,8 @@ export function montarTimeline(opcoes) {
         desfazer,
         refazer,
         obterIntervaloTocar,
+        /** Seleção atual da régua (cópia) ou null. */
+        obterSelecaoRegua: () => (selecaoRegua ? { ...selecaoRegua } : null),
         mostrarMensagem,
         definirPlayhead,
         obterPlayhead: () => playhead,
