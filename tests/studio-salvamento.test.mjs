@@ -23,9 +23,7 @@ import {
     criarControladorSalvamento,
 } from '../studio/salvamento.js';
 
-/**
- * Relógio controlado com timers determinísticos (para testar debounce e autosave de 1 s).
- */
+/** Timers determinísticos para testar debounce e autosave. */
 function criarRelogioTimers() {
     let tempoMs = 0;
     let proximoId = 1;
@@ -60,7 +58,6 @@ function criarRelogioTimers() {
             ativos.delete(menorId);
             tempoMs = tarefa.disparoEm;
             tarefa.fn();
-            // Permite drenar microtasks geradas pelo callback do timer
             await Promise.resolve();
             await Promise.resolve();
         }
@@ -75,16 +72,13 @@ function criarRelogioTimers() {
     };
 }
 
-/**
- * Canal BroadcastChannel falso em memória para simular comunicação informativa entre duas abas.
- */
+/** BroadcastChannel falso em memória entre abas. */
 function criarBarramentoBroadcast() {
-    /** @type {Set<{ id: number, ouvintes: Set<(ev: { data: unknown }) => void> }>} */
+    /** @type {Set<{ ouvintes: Set<(ev: { data: unknown }) => void> }>} */
     const participantes = new Set();
-    let seq = 0;
 
     function criarPorta() {
-        const porta = { id: ++seq, ouvintes: new Set() };
+        const porta = { ouvintes: new Set() };
         participantes.add(porta);
         return {
             postMessage(data) {
@@ -121,43 +115,27 @@ function criarRelogioIso(inicioMs = Date.parse('2026-12-13T12:00:00.000Z')) {
 }
 
 function criarProjetoTeste(id = 'prj-1', name = 'Trilha Base') {
-    const gerarId = criarGeradorIdSequencial('sv');
-    const agora = () => '2026-12-13T11:00:00.000Z';
-    const fonte = criarFonte(
-        {
-            id: 'src-1',
-            hash: 'b'.repeat(64),
-            name: 'ambiente.wav',
-            mimeType: 'audio/wav',
-            originalSampleRate: 48000,
-            channels: 2,
-            originalFrames: 96000,
-            projectFrames: 96000,
-        },
-        { gerarId, agora }
-    );
-    const pista = criarPista({ id: 'trk-1', name: 'Pista 1' }, { gerarId, agora });
-    const clipe = criarClipe(
-        {
-            id: 'clp-1',
-            trackId: pista.id,
-            sourceId: fonte.id,
-            startFrame: 0,
-            sourceOffsetFrame: 0,
-            durationFrames: 48000,
-        },
-        { gerarId, agora }
-    );
-    return criarProjeto(
-        {
-            id,
-            name,
-            sources: [fonte],
-            tracks: [pista],
-            clips: [clipe],
-        },
-        { gerarId, agora }
-    );
+    const ctx = { gerarId: criarGeradorIdSequencial('sv'), agora: () => '2026-12-13T11:00:00.000Z' };
+    const fonte = criarFonte({
+        id: 'src-1',
+        hash: 'b'.repeat(64),
+        name: 'ambiente.wav',
+        mimeType: 'audio/wav',
+        originalSampleRate: 48000,
+        channels: 2,
+        originalFrames: 96000,
+        projectFrames: 96000,
+    }, ctx);
+    const pista = criarPista({ id: 'trk-1', name: 'Pista 1' }, ctx);
+    const clipe = criarClipe({
+        id: 'clp-1',
+        trackId: pista.id,
+        sourceId: fonte.id,
+        startFrame: 0,
+        sourceOffsetFrame: 0,
+        durationFrames: 48000,
+    }, ctx);
+    return criarProjeto({ id, name, sources: [fonte], tracks: [pista], clips: [clipe] }, ctx);
 }
 
 test('ST04b: relógio controlado testa autosave após 1 s sem comando e debounce ao editar repetidamente', async () => {
@@ -178,12 +156,10 @@ test('ST04b: relógio controlado testa autosave após 1 s sem comando e debounce
     ctrl.definirProjeto(salvo0.projeto, { revisaoBase: 1, salvoInicialmente: true });
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.SALVO);
 
-    // Edita em t=0
     ctrl.registrarAlteracao({ ...salvo0.projeto, name: 'Edição 1' });
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.ALTERADO);
     assert.equal(ctrl.obterEstado().autosaveAgendado, true);
 
-    // Avança 700 ms (ainda não deve ter salvo)
     await timers.avancar(700);
     assert.equal((await repo.abrir('prj-auto'))?.revisao, 1);
 
@@ -192,9 +168,8 @@ test('ST04b: relógio controlado testa autosave após 1 s sem comando e debounce
     await timers.avancar(700);
     assert.equal((await repo.abrir('prj-auto'))?.revisao, 1);
 
-    // Completando 1.000 ms após a última edição dispara autosave único para "Edição 2"
+    // 1.000 ms após a última edição dispara um único autosave
     await timers.avancar(300);
-    // Aguarda microtasks da promessa de escrita
     await new Promise((r) => setTimeout(r, 0));
 
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.SALVO);
@@ -248,16 +223,14 @@ test('ST04b: edição ocorrida durante escrita em andamento permanece suja e só
     const p0 = criarProjetoTeste('prj-durante', 'V0');
     ctrl.definirProjeto(p0, { revisaoBase: 0, salvoInicialmente: false });
 
-    // Inicia gravação da revisão 1
     const promessaSave1 = ctrl.salvarAgora();
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.SALVANDO);
     assert.equal(ctrl.obterEstado().escrevendo, true);
 
-    // Usuário edita ENQUANTO a revisão 1 está sendo gravada!
+    // Edição durante a gravação da revisão 1
     ctrl.registrarAlteracao({ ...p0, name: 'Editado durante save 1' });
     assert.equal(ctrl.obterEstado().temAlteracoesNaoSalvas, true);
 
-    // Libera a primeira escrita
     assert.ok(liberarPrimeiraEscrita);
     liberarPrimeiraEscrita();
     const res1 = await promessaSave1;
@@ -265,12 +238,11 @@ test('ST04b: edição ocorrida durante escrita em andamento permanece suja e só
     assert.equal(res1.ok, true);
     assert.equal(res1.aindaAlterado, true);
     assert.equal(ctrl.obterEstado().revisaoConfirmada, 1);
-    // CRÍTICO: NÃO pode marcar 'salvo' porque houve edição durante a escrita!
+    // Não pode marcar 'salvo': houve edição durante a escrita
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.ALTERADO);
     assert.equal(ctrl.obterEstado().temAlteracoesNaoSalvas, true);
     assert.equal(ctrl.obterEstado().autosaveAgendado, true);
 
-    // Avança 1 s para autosalvar a revisão 2 com a edição ocorrida durante a escrita 1
     await timers.avancar(ATRASO_AUTOSAVE_PADRAO_MS);
     await new Promise((r) => setTimeout(r, 0));
 
@@ -300,7 +272,7 @@ test('ST04b: duas abas no mesmo armazenamento detectam conflito sem perda silenc
     const base = criarProjetoTeste('prj-abas', 'Comum R1');
     const r1 = await repoA.salvar(base, 0);
 
-    // Cenário 1: conflito transacional direto (sem depender de broadcast) -> Recarregar
+    // Conflito transacional direto, sem broadcast
     const ctrlA = criarControladorSalvamento({ repositorio: repoA });
     const ctrlB = criarControladorSalvamento({ repositorio: repoB });
 
@@ -312,7 +284,6 @@ test('ST04b: duas abas no mesmo armazenamento detectam conflito sem perda silenc
     assert.equal(salvoA.ok, true);
     assert.equal(ctrlA.obterEstado().revisaoConfirmada, 2);
 
-    // Aba B tenta salvar sua alteração baseada na revisão 1
     ctrlB.registrarAlteracao({ ...r1.projeto, name: 'Alteração Aba B' }, { autosave: false });
     const salvoB = await ctrlB.salvarAgora();
     assert.equal(salvoB.ok, false);
@@ -321,10 +292,9 @@ test('ST04b: duas abas no mesmo armazenamento detectam conflito sem perda silenc
     assert.equal(ctrlB.obterEstado().conflito?.revisaoLocal, 1);
     assert.equal(ctrlB.obterEstado().conflito?.revisaoAtual, 2);
 
-    // Alteração local da Aba B NÃO foi perdida silenciosamente
+    // A alteração local não é perdida em silêncio
     assert.equal(ctrlB.obterProjetoAtual()?.name, 'Alteração Aba B');
 
-    // Opção 1: Aba B salva como nova cópia preservando sua alteração e a revisão 2 da Aba A
     const copia = await ctrlB.salvarComoCopia({
         gerarId: () => 'prj-abas-copia',
         novoNome: 'Alteração Aba B (cópia)',
@@ -334,17 +304,15 @@ test('ST04b: duas abas no mesmo armazenamento detectam conflito sem perda silenc
     assert.equal(ctrlB.obterEstado().projectId, 'prj-abas-copia');
     assert.equal(ctrlB.obterEstado().revisaoConfirmada, 1);
 
-    // Original continua intacto com a alteração da Aba A
     assert.equal((await repoA.abrir('prj-abas'))?.projeto.name, 'Alteração Aba A');
     assert.equal((await repoB.abrir('prj-abas-copia'))?.projeto.name, 'Alteração Aba B (cópia)');
 
-    // Cenário 2: detecção informativa via BroadcastChannel + escolha de Recarregar revisão mais recente
+    // Detecção via BroadcastChannel + recarregar
     const ctrlC = criarControladorSalvamento({ repositorio: repoB, broadcastChannel: portaB });
     ctrlC.definirProjeto(r1.projeto, { revisaoBase: 1, salvoInicialmente: true });
     ctrlA.registrarAlteracao({ ...ctrlA.obterProjetoAtual(), name: 'Aba A Rev 3' }, { autosave: false });
     await ctrlA.salvarAgora();
 
-    // Broadcast informou ctrlC sobre a revisão 3
     assert.equal(ctrlC.obterEstado().estado, ESTADO_SALVAMENTO.CONFLITO);
     assert.equal(ctrlC.obterEstado().conflito?.origem, 'broadcast');
     assert.equal(ctrlC.obterEstado().conflito?.revisaoAtual, 3);
@@ -390,11 +358,10 @@ test('ST04b: quota esgotada preserva revisão anterior, não descarta dados e ge
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.ERRO);
     assert.equal(ctrl.obterEstado().erro?.quotaEsgotada, true);
 
-    // Não descartou automaticamente a edição em memória nem corrompeu a revisão 1 no banco
+    // Nem a edição em memória nem a revisão 1 do banco são descartadas
     assert.equal(ctrl.obterProjetoAtual()?.name, 'Edição Sem Espaço');
     assert.equal((await repo.abrir('prj-q'))?.projeto.name, 'Salvo R1');
 
-    // Exportação de emergência contém o documento atual e o inventário de fontes
     const emergencia = ctrl.gerarExportacaoEmergencia();
     assert.ok(emergencia);
     assert.equal(emergencia.dados.formato, 'jukebox-studio-emergencia-v1');
@@ -418,10 +385,8 @@ test('ST04b: fluxo de saída com mudanças não salvas suporta ficar, descartar 
     const r1 = await repo.salvar(p0, 0);
     ctrl.definirProjeto(r1.projeto, { revisaoBase: 1, salvoInicialmente: true });
 
-    // Sem alterações -> pode sair imediatamente
     assert.equal(ctrl.solicitarSaida().podeSairImediatamente, true);
 
-    // Com alteração não salva -> pede decisão com as 3 opções
     ctrl.registrarAlteracao({ ...r1.projeto, name: 'Rascunho não salvo' }, { autosave: false });
     const pedido = ctrl.solicitarSaida();
     assert.equal(pedido.podeSairImediatamente, false);
@@ -438,7 +403,7 @@ test('ST04b: fluxo de saída com mudanças não salvas suporta ficar, descartar 
     assert.equal(ctrl.obterEstado().avisoSaidaPendente, false);
     assert.equal(ctrl.obterProjetoAtual()?.name, 'Rascunho não salvo');
 
-    // 2. Descartar apenas as mudanças não salvas -> restaura revisão 1 sem apagar projeto salvo
+    // 2. Descartar só as mudanças não salvas
     ctrl.solicitarSaida();
     const descartar = await ctrl.decidirSaida(ACAO_SAIDA.DESCARTAR_E_SAIR);
     assert.equal(descartar.sair, true);
@@ -447,7 +412,7 @@ test('ST04b: fluxo de saída com mudanças não salvas suporta ficar, descartar 
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.SALVO);
     assert.equal((await repo.abrir('prj-saida'))?.projeto.name, 'Confirmado R1');
 
-    // 3. Salvar e sair -> grava revisão 2 e libera saída
+    // 3. Salvar e sair grava a revisão 2
     ctrl.registrarAlteracao({ ...r1.projeto, name: 'Salvo ao sair R2' }, { autosave: false });
     ctrl.solicitarSaida();
     const salvarSair = await ctrl.decidirSaida(ACAO_SAIDA.SALVAR_E_SAIR);
@@ -455,7 +420,7 @@ test('ST04b: fluxo de saída com mudanças não salvas suporta ficar, descartar 
     assert.equal(ctrl.obterEstado().revisaoConfirmada, 2);
     assert.equal((await repo.abrir('prj-saida'))?.projeto.name, 'Salvo ao sair R2');
 
-    // 4. Modo somente-leitura bloqueia alterações e salvamento
+    // 4. Somente-leitura bloqueia alterações e salvamento
     ctrl.definirProjeto(r1.projeto, { revisaoBase: 2, somenteLeitura: true });
     assert.equal(ctrl.obterEstado().estado, ESTADO_SALVAMENTO.SOMENTE_LEITURA);
     assert.equal(ctrl.obterEstado().podeSalvar, false);

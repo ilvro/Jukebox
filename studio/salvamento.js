@@ -1,6 +1,6 @@
 // @ts-check
-// Controlador de salvamento, autosave (1 s), serialização por projeto, conflitos entre abas,
-// aviso de quota com exportação de emergência e guarda de saída do Studio (ST04b).
+// Controlador de salvamento: autosave, serialização por projeto, conflitos entre abas,
+// exportação de emergência em caso de quota e guarda de saída.
 
 import { clonarProjeto } from './projeto.mjs';
 import {
@@ -9,10 +9,8 @@ import {
     ehErroQuota,
 } from './repositorio.js';
 
-/** Atraso padrão de autosave sem novos comandos (1.000 ms). */
 export const ATRASO_AUTOSAVE_PADRAO_MS = 1000;
 
-/** Estados explícitos de salvamento expostos para a interface do Studio. */
 export const ESTADO_SALVAMENTO = Object.freeze({
     SALVO: /** @type {const} */ ('salvo'),
     ALTERADO: /** @type {const} */ ('alterado'),
@@ -22,7 +20,6 @@ export const ESTADO_SALVAMENTO = Object.freeze({
     SOMENTE_LEITURA: /** @type {const} */ ('somente-leitura'),
 });
 
-/** Opções explícitas ao tentar sair do Studio com mudanças não salvas. */
 export const ACAO_SAIDA = Object.freeze({
     SALVAR_E_SAIR: /** @type {const} */ ('salvar-e-sair'),
     FICAR: /** @type {const} */ ('ficar'),
@@ -150,14 +147,9 @@ function gerarIdCopiaPadrao(prefixo = 'prj') {
 
 /**
  * Cria o controlador de salvamento e conflitos do Studio.
- *
- * - Estados explícitos: `salvo`, `alterado`, `salvando`, `erro`, `conflito` e `somente-leitura`.
- * - Autosave com debounce de 1.000 ms (injetável para testes com relógio controlado).
- * - Serializa escritas por projeto; edição ocorrida durante uma escrita mantém o estado sujo (`alterado`)
- *   até que a revisão contendo a nova edição seja confirmada.
- * - Conflito de revisão nunca sobrescreve silenciosamente: oferece `recarregarDoRepositorio()` ou `salvarComoCopia()`.
- * - Quota esgotada nunca descarta dados automaticamente: mantém aviso e oferece `gerarExportacaoEmergencia()`.
- * - Saída com alterações pendentes oferece `salvar-e-sair`, `ficar` ou `descartar-e-sair`.
+ * Escritas são serializadas; edição durante uma escrita mantém o estado `alterado`. Conflito nunca sobrescreve
+ * (`recarregarDoRepositorio()` ou `salvarComoCopia()`) e quota esgotada nunca descarta dados
+ * (`gerarExportacaoEmergencia()`).
  *
  * @param {OpcoesControladorSalvamento} opcoes
  */
@@ -218,10 +210,7 @@ export function criarControladorSalvamento(opcoes) {
         }
     }
 
-    /**
-     * Indica se há mudanças não salvas, escrita em curso ou conflito/erro pendente.
-     * @returns {boolean}
-     */
+    /** @returns {boolean} */
     function temAlteracoesNaoSalvas() {
         if (!projetoAtual || somenteLeitura) return false;
         return (
@@ -233,10 +222,7 @@ export function criarControladorSalvamento(opcoes) {
         );
     }
 
-    /**
-     * Retorna o snapshot atual de salvamento para renderização da UI.
-     * @returns {SnapshotSalvamento}
-     */
+    /** @returns {SnapshotSalvamento} */
     function obterEstado() {
         const alterado = temAlteracoesNaoSalvas();
         return {
@@ -280,8 +266,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Ouvinte opcional de `BroadcastChannel` para sinalizar atualizações feitas por outra aba.
-     * A comparação transacional da revisão no repositório continua sendo a autoridade.
+     * Sinaliza atualização feita por outra aba (a autoridade segue sendo a transação do repositório).
      * @param {{ data: unknown }} evento
      */
     function aoReceberMensagemCanal(evento) {
@@ -293,7 +278,7 @@ export function criarControladorSalvamento(opcoes) {
         if (msg.projectId !== projetoAtual.id) return;
         if (typeof msg.revision !== 'number' || msg.revision <= revisaoConfirmada) return;
 
-        // Se uma escrita nossa está em curso, deixamos a transação decidir autoritativamente.
+        // Com escrita nossa em curso, a transação decide.
         if (escrevendo) return;
 
         limparTimerAutosave();
@@ -313,7 +298,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Define o projeto ativo gerenciado pelo controlador (ou `null` para limpar).
+     * Define o projeto ativo (ou `null` para limpar).
      * @param {import('./projeto.mjs').ProjetoStudioV1 | null} projeto
      * @param {{
      *   revisaoBase?: number,
@@ -350,33 +335,21 @@ export function criarControladorSalvamento(opcoes) {
         revisaoConfirmada = revBase;
         somenteLeitura = Boolean(opcoesProjeto.somenteLeitura);
 
-        if (somenteLeitura) {
-            ultimoProjetoSalvo = clonarProjeto(copia);
-            versaoLocal = 0;
-            versaoSalva = 0;
-            estado = ESTADO_SALVAMENTO.SOMENTE_LEITURA;
-        } else {
-            const salvoInicial = opcoesProjeto.salvoInicialmente ?? (revBase > 0);
-            if (salvoInicial) {
-                ultimoProjetoSalvo = clonarProjeto(copia);
-                versaoLocal = 0;
-                versaoSalva = 0;
-                estado = ESTADO_SALVAMENTO.SALVO;
-            } else {
-                ultimoProjetoSalvo = null;
-                versaoLocal = 1;
-                versaoSalva = 0;
-                estado = ESTADO_SALVAMENTO.ALTERADO;
-            }
-        }
+        const salvoInicial = somenteLeitura || (opcoesProjeto.salvoInicialmente ?? (revBase > 0));
+        ultimoProjetoSalvo = salvoInicial ? clonarProjeto(copia) : null;
+        versaoLocal = salvoInicial ? 0 : 1;
+        versaoSalva = 0;
+        estado = somenteLeitura
+            ? ESTADO_SALVAMENTO.SOMENTE_LEITURA
+            : (salvoInicial ? ESTADO_SALVAMENTO.SALVO : ESTADO_SALVAMENTO.ALTERADO);
 
         notificar();
         return obterEstado();
     }
 
     /**
-     * Registra uma edição local no documento ativo, marcando-o como alterado e agendando autosave (1 s).
-     * Se uma gravação estiver em andamento, a nova versão local permanece suja após o término da gravação atual.
+     * Registra uma edição local, marcando-o como alterado e agendando autosave. Durante uma gravação,
+     * a nova versão permanece suja após o término dela.
      * @param {import('./projeto.mjs').ProjetoStudioV1} novoProjeto
      * @param {{ autosave?: boolean }} [opcoesAlt={}]
      * @returns {boolean}
@@ -400,8 +373,23 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Executa o salvamento explícito e serializado do projeto atual.
-     * Nunca abre duas escritas simultâneas para o mesmo projeto na mesma aba.
+     * Registra uma falha de gravação (estado `erro`); nunca descarta dados.
+     * @param {unknown} erro
+     * @returns {{ codigo: string, quotaEsgotada: boolean }}
+     */
+    function registrarFalha(erro) {
+        const quotaEsgotada = ehErroQuota(erro);
+        const codigo = erro instanceof ErroRepositorioStudio
+            ? erro.codigo
+            : (quotaEsgotada ? CODIGOS_ERRO_REPOSITORIO.QUOTA_EXCEDIDA : 'ERRO_SALVAMENTO');
+        erroAtual = { codigo, mensagem: erro instanceof Error ? erro.message : String(erro), quotaEsgotada };
+        estado = ESTADO_SALVAMENTO.ERRO;
+        notificar();
+        return { codigo, quotaEsgotada };
+    }
+
+    /**
+     * Salva o projeto atual; nunca há duas escritas simultâneas na mesma aba.
      * @param {{
      *   blobsPorHash?: Map<string, import('./repositorio.js').EntradaBlobPorHash> | Record<string, import('./repositorio.js').EntradaBlobPorHash> | null,
      *   signal?: AbortSignal,
@@ -427,7 +415,6 @@ export function criarControladorSalvamento(opcoes) {
             return { ok: false, motivo: CODIGOS_ERRO_REPOSITORIO.CONFLITO_REVISAO, conflito: { ...conflitoAtual } };
         }
 
-        // Serialização de escritas por projeto: aguarda escrita em andamento antes de iniciar outra.
         if (escrevendo && promessaEscritaAtual) {
             await promessaEscritaAtual;
             if (fechado || !projetoAtual || somenteLeitura) {
@@ -435,11 +422,7 @@ export function criarControladorSalvamento(opcoes) {
             }
             const conflitoAposEspera = /** @type {DetalheConflitoSalvamento | null} */ (conflitoAtual);
             if (conflitoAposEspera) {
-                return {
-                    ok: false,
-                    motivo: CODIGOS_ERRO_REPOSITORIO.CONFLITO_REVISAO,
-                    conflito: { ...conflitoAposEspera },
-                };
+                return { ok: false, motivo: CODIGOS_ERRO_REPOSITORIO.CONFLITO_REVISAO, conflito: { ...conflitoAposEspera } };
             }
             if (versaoLocal <= versaoSalva) {
                 return { ok: true, aindaAlterado: false };
@@ -479,7 +462,7 @@ export function criarControladorSalvamento(opcoes) {
                 ultimoSalvoEm = res.ponteiro.savedAt;
                 erroAtual = null;
 
-                // Edição ocorrida durante a escrita: permanece sujo ('alterado') e agenda novo autosave!
+                // Edição durante a escrita: permanece 'alterado' e agenda novo autosave.
                 const houveEdicaoDuranteEscrita = versaoLocal > versaoEmEscrita;
                 projetoAtual = {
                     ...projetoAtual,
@@ -523,26 +506,8 @@ export function criarControladorSalvamento(opcoes) {
                     };
                 }
 
-                const quotaEsgotada = ehErroQuota(erro);
-                const codigo = erro instanceof ErroRepositorioStudio
-                    ? erro.codigo
-                    : (quotaEsgotada ? CODIGOS_ERRO_REPOSITORIO.QUOTA_EXCEDIDA : 'ERRO_SALVAMENTO');
-                const mensagem = erro instanceof Error ? erro.message : String(erro);
-
-                erroAtual = {
-                    codigo,
-                    mensagem,
-                    quotaEsgotada,
-                };
-                // Quota esgotada ou erro de escrita NUNCA descarta dados automaticamente.
-                estado = ESTADO_SALVAMENTO.ERRO;
-                notificar();
-                return {
-                    ok: false,
-                    motivo: codigo,
-                    quotaEsgotada,
-                    erro,
-                };
+                const { codigo, quotaEsgotada } = registrarFalha(erro);
+                return { ok: false, motivo: codigo, quotaEsgotada, erro };
             }
         })();
 
@@ -557,7 +522,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Resolve conflito recarregando a revisão mais recente persistida no repositório.
+     * Resolve conflito recarregando a revisão mais recente do repositório.
      * @returns {Promise<{ ok: boolean, projeto?: import('./projeto.mjs').ProjetoStudioV1, revisao?: number, motivo?: string }>}
      */
     async function recarregarDoRepositorio() {
@@ -585,7 +550,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Resolve conflito (ou duplica trabalho atual) salvando o documento atual como nova cópia com novo ID (revisão 0 -> 1).
+     * Salva o documento atual como nova cópia com novo ID (revisão 0 -> 1).
      * @param {{
      *   novoNome?: string,
      *   gerarId?: (prefixo?: string) => string,
@@ -652,24 +617,13 @@ export function criarControladorSalvamento(opcoes) {
             return { ok: true, resultado: res };
         } catch (erro) {
             escrevendo = false;
-            const quotaEsgotada = ehErroQuota(erro);
-            const codigo = erro instanceof ErroRepositorioStudio
-                ? erro.codigo
-                : (quotaEsgotada ? CODIGOS_ERRO_REPOSITORIO.QUOTA_EXCEDIDA : 'ERRO_SALVAMENTO');
-            erroAtual = {
-                codigo,
-                mensagem: erro instanceof Error ? erro.message : String(erro),
-                quotaEsgotada,
-            };
-            estado = ESTADO_SALVAMENTO.ERRO;
-            notificar();
+            const { codigo, quotaEsgotada } = registrarFalha(erro);
             return { ok: false, motivo: codigo, quotaEsgotada, erro };
         }
     }
 
     /**
-     * Gera um pacote JSON de exportação de emergência com o documento atual e inventário de fontes,
-     * sem descartar ou alterar o estado em memória nem o repositório.
+     * Pacote JSON de emergência (documento + inventário de fontes); não altera estado nem repositório.
      * @returns {ExportacaoEmergenciaStudio | null}
      */
     function gerarExportacaoEmergencia() {
@@ -711,8 +665,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Descarta apenas as alterações não salvas, restaurando a última revisão confirmada
-     * sem apagar o projeto salvo no repositório.
+     * Descarta só as alterações não salvas, restaurando a última revisão confirmada.
      * @returns {{ restaurado: boolean, projeto: import('./projeto.mjs').ProjetoStudioV1 | null, revisao: number }}
      */
     function descartarAlteracoesNaoSalvas() {
@@ -738,7 +691,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Verifica se o usuário pode sair imediatamente ou se precisa decidir sobre mudanças não salvas.
+     * Informa se pode sair ou se há mudanças não salvas a decidir.
      * @returns {{ podeSairImediatamente: boolean, opcoes: AcaoSaida[] }}
      */
     function solicitarSaida() {
@@ -759,7 +712,7 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Executa a decisão explícita escolhida pelo usuário no diálogo de saída.
+     * Executa a escolha do usuário no diálogo de saída.
      * @param {AcaoSaida} acao
      * @returns {Promise<{
      *   sair: boolean,
@@ -788,7 +741,7 @@ export function criarControladorSalvamento(opcoes) {
                 notificar();
                 return { sair: true, acao, resultado: salvo.resultado };
             }
-            // Se falhou (conflito/quota) ou houve nova edição durante a escrita, mantém no Studio
+            // Falha ou nova edição durante a escrita: permanece no Studio.
             avisoSaidaPendente = false;
             notificar();
             return { sair: false, acao, motivo: salvo.motivo ?? 'PENDENTE' };
@@ -798,7 +751,6 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Retorna cópia do documento de trabalho atual.
      * @returns {import('./projeto.mjs').ProjetoStudioV1 | null}
      */
     function obterProjetoAtual() {
@@ -806,7 +758,6 @@ export function criarControladorSalvamento(opcoes) {
     }
 
     /**
-     * Inscreve ouvinte para mudanças de estado de salvamento.
      * @param {(snap: SnapshotSalvamento) => void} fn
      * @returns {() => void}
      */
@@ -818,9 +769,6 @@ export function criarControladorSalvamento(opcoes) {
         };
     }
 
-    /**
-     * Descarta timers e ouvintes ao fechar o Studio.
-     */
     function fechar() {
         if (fechado) return;
         fechado = true;

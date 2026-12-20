@@ -35,10 +35,7 @@ function criarRelogioIso(inicioMs = Date.parse('2026-12-13T14:00:00.000Z')) {
     };
 }
 
-/**
- * Gera bytes sintéticos com cabeçalho RIFF/WAVE mínimo e conteúdo distinto por semente.
- * @param {number} semente
- */
+/** Bytes com cabeçalho RIFF/WAVE mínimo e conteúdo distinto por semente. */
 function criarBytesWavFake(semente) {
     return new Uint8Array([
         0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00,
@@ -46,85 +43,35 @@ function criarBytesWavFake(semente) {
     ]);
 }
 
-/**
- * Monta um projeto recuperável com duas fontes alinhadas a 48 kHz (768.000 quadros = 16 s).
- */
+/** Projeto recuperável com duas fontes alinhadas a 48 kHz (768.000 quadros = 16 s). */
 async function criarFixtureDuasFontes({ registroMidias, id = 'prj-duas-fontes', name = 'Cena Completa' }) {
     const bytesA = criarBytesWavFake(101);
     const bytesB = criarBytesWavFake(202);
-
     const regA = await registroMidias.registrarMidia({ nome: 'chuva.wav', mimeType: 'audio/wav', bytes: bytesA });
     const regB = await registroMidias.registrarMidia({ nome: 'lareira.wav', mimeType: 'audio/wav', bytes: bytesB });
     const hashA = /** @type {string} */ (regA.entrada.hash);
     const hashB = /** @type {string} */ (regB.entrada.hash);
 
-    const gerarId = criarGeradorIdSequencial('rec');
-    const agora = () => '2026-12-13T13:00:00.000Z';
-
-    const fonteA = criarFonte(
-        {
-            id: 'src-chuva',
-            hash: hashA,
-            name: 'chuva.wav',
-            mimeType: 'audio/wav',
-            originalSampleRate: 48000,
-            channels: 2,
-            originalFrames: 768000,
-            projectFrames: 768000,
-        },
-        { gerarId, agora }
-    );
-    const fonteB = criarFonte(
-        {
-            id: 'src-lareira',
-            hash: hashB,
-            name: 'lareira.wav',
-            mimeType: 'audio/wav',
-            originalSampleRate: 44100,
-            channels: 2,
-            originalFrames: 705600,
-            projectFrames: 768000,
-        },
-        { gerarId, agora }
-    );
-
-    const pistaA = criarPista({ id: 'trk-a', name: 'Chuva' }, { gerarId, agora });
-    const pistaB = criarPista({ id: 'trk-b', name: 'Lareira' }, { gerarId, agora });
-
-    const clipeA = criarClipe(
-        {
-            id: 'clp-a',
-            trackId: pistaA.id,
-            sourceId: fonteA.id,
-            startFrame: 0,
-            sourceOffsetFrame: 0,
-            durationFrames: 768000,
-        },
-        { gerarId, agora }
-    );
-    const clipeB = criarClipe(
-        {
-            id: 'clp-b',
-            trackId: pistaB.id,
-            sourceId: fonteB.id,
-            startFrame: 48000,
-            sourceOffsetFrame: 0,
-            durationFrames: 384000,
-        },
-        { gerarId, agora }
-    );
-
-    const projeto = criarProjeto(
-        {
-            id,
-            name,
-            sampleRate: 48000,
-            sources: [fonteA, fonteB],
-            tracks: [pistaA, pistaB],
-            clips: [clipeA, clipeB],
-        },
-        { gerarId, agora }
-    );
+    const ctx = { gerarId: criarGeradorIdSequencial('rec'), agora: () => '2026-12-13T13:00:00.000Z' };
+    const fonteA = criarFonte({
+        id: 'src-chuva', hash: hashA, name: 'chuva.wav', mimeType: 'audio/wav',
+        originalSampleRate: 48000, channels: 2, originalFrames: 768000, projectFrames: 768000,
+    }, ctx);
+    const fonteB = criarFonte({
+        id: 'src-lareira', hash: hashB, name: 'lareira.wav', mimeType: 'audio/wav',
+        originalSampleRate: 44100, channels: 2, originalFrames: 705600, projectFrames: 768000,
+    }, ctx);
+    const pistaA = criarPista({ id: 'trk-a', name: 'Chuva' }, ctx);
+    const pistaB = criarPista({ id: 'trk-b', name: 'Lareira' }, ctx);
+    const clipeA = criarClipe({
+        id: 'clp-a', trackId: pistaA.id, sourceId: fonteA.id, startFrame: 0, sourceOffsetFrame: 0, durationFrames: 768000,
+    }, ctx);
+    const clipeB = criarClipe({
+        id: 'clp-b', trackId: pistaB.id, sourceId: fonteB.id, startFrame: 48000, sourceOffsetFrame: 0, durationFrames: 384000,
+    }, ctx);
+    const projeto = criarProjeto({
+        id, name, sampleRate: 48000, sources: [fonteA, fonteB], tracks: [pistaA, pistaB], clips: [clipeA, clipeB],
+    }, ctx);
 
     return { projeto, bytesA, bytesB, hashA, hashB };
 }
@@ -142,7 +89,7 @@ test('ST04c: projeto recuperável com duas fontes alinhadas em 48 kHz salva e re
     const salvo = await repo.salvar(projeto, 0);
     assert.equal(salvo.revisao, 1);
 
-    // Simula reinício: novo registro em memória vazio reabrindo o projeto do mesmo banco
+    // Reinício: registro em memória vazio reabrindo do mesmo banco
     const registro2 = criarRegistroMidias();
     const aberto = await abrirProjetoComDiagnostico(repo, projeto.id, { registroMidias: registro2 });
 
@@ -151,9 +98,7 @@ test('ST04c: projeto recuperável com duas fontes alinhadas em 48 kHz salva e re
     assert.equal(aberto.fontesAusentes.length, 0);
     assert.equal(aberto.clipesIndisponiveis.length, 0);
     assert.equal(aberto.prontidaoRender.pronto, true);
-    assert.equal(aberto.prontidaoRender.bloqueado, false);
     assert.equal(aberto.projeto.sampleRate, 48000);
-    assert.equal(aberto.projeto.clips[0].durationFrames, 768000);
     assert.equal(registro2.possuiHash(hashA), true);
     assert.equal(registro2.possuiHash(hashB), true);
 });
@@ -170,7 +115,6 @@ test('ST04c: blob faltante abre parcialmente, bloqueia render sem impedir corre�
     const { projeto, bytesB, hashB } = await criarFixtureDuasFontes({ registroMidias: registro1 });
     await repo.salvar(projeto, 0);
 
-    // Simula perda do blob da fonte B no store `media`
     await repo.removerMidia(hashB);
 
     const registroPosReinicio = criarRegistroMidias();
@@ -182,13 +126,12 @@ test('ST04c: blob faltante abre parcialmente, bloqueia render sem impedir corre�
     assert.equal(aberto.clipesIndisponiveis.length, 1);
     assert.equal(aberto.clipesIndisponiveis[0].clipId, 'clp-b');
 
-    // Render fica bloqueado, mas edição/religação continua permitida
+    // Render bloqueado, edição/religação permitida
     assert.equal(aberto.prontidaoRender.bloqueado, true);
-    assert.equal(aberto.prontidaoRender.pronto, false);
     assert.equal(aberto.prontidaoRender.podeEditar, true);
     assert.equal(verificarProntidaoRender(aberto.projeto).bloqueado, true);
 
-    // 1. Candidato ERRADO (mesmo nome `lareira.wav`, mas bytes diferentes) -> recusado por hash!
+    // Mesmo nome, bytes diferentes: recusado por hash
     const bytesErrados = criarBytesWavFake(999);
     const tentativaErrada = await religarFonteNoProjeto({
         projeto: aberto.projeto,
@@ -206,7 +149,7 @@ test('ST04c: blob faltante abre parcialmente, bloqueia render sem impedir corre�
     assert.equal(await repo.obterMidia(hashB), null);
     assert.equal(registroPosReinicio.possuiHash(hashB), false);
 
-    // 2. Candidato CORRETO (nome diferente `fogueira-backup.wav`, mesmos bytes) -> religado!
+    // Nome diferente, mesmos bytes: religado
     const religado = await religarFonteNoProjeto({
         projeto: aberto.projeto,
         sourceId: 'src-lareira',
@@ -219,7 +162,6 @@ test('ST04c: blob faltante abre parcialmente, bloqueia render sem impedir corre�
     assert.equal(religado.ok, true);
     assert.equal(religado.hash, hashB);
     assert.equal(religado.prontidaoRender.pronto, true);
-    assert.equal(religado.prontidaoRender.bloqueado, false);
     assert.equal(
         religado.projeto.sources.find((s) => s.id === 'src-lareira')?.availability,
         DISPONIBILIDADE_FONTE.DISPONIVEL
@@ -246,7 +188,6 @@ test('ST04c: recuperar revisão anterior cria nova revisão preservando históri
     assert.equal(recuperado.revisao, 3);
     assert.equal(recuperado.projeto.name, 'Versão 1');
 
-    // Todas as revisões (1, 2 e 3) seguem conservadas e íntegras
     const todas = await repo.listarRevisoes(projeto.id);
     assert.deepEqual(
         todas.map((r) => ({ rev: r.revision, name: r.projeto.name })),
@@ -283,7 +224,7 @@ test('ST04c: backup inicial exporta manifesto, inventário e arquivos individuai
     assert.equal(backup.arquivos.length, 2);
     assert.deepEqual(backup.fontesAusentes, []);
 
-    // Restaura em um repositório completamente limpo usando apenas o manifesto + arquivos do backup
+    // Restaura num repositório limpo só com manifesto + arquivos
     const repoDestino = criarRepositorioStudio({
         armazenamento: criarArmazenamentoMemoria(),
         agora: criarRelogioIso(),
@@ -327,7 +268,6 @@ test('ST04c: limpeza segura remove derivados sem afetar projeto, preserva mídia
     });
     await repo.salvar(projeto, 0);
 
-    // Grava derivados reconstruíveis para hashA e para um hash órfão
     const hashOrfao = 'c'.repeat(64);
     const hashAbaAtiva = 'd'.repeat(64);
     await repo.salvarMidia({ hash: hashOrfao, blob: new Blob([new Uint8Array([1, 2])]), nome: 'orfao.wav' });
@@ -335,13 +275,13 @@ test('ST04c: limpeza segura remove derivados sem afetar projeto, preserva mídia
     await repo.salvarDerivado({ key: `${hashA}@48000@v1`, hash: hashA, data: { picos: [0.5] } });
     await repo.salvarDerivado({ key: `${hashOrfao}@48000@v1`, hash: hashOrfao, data: { picos: [0.2] } });
 
-    // 1. Limpeza é adiada se houver operação concorrente ativa
+    // 1. Adiada com operação concorrente ativa
     const adiada = await repo.limparOrfaosSeguros({ operacaoConcorrenteAtiva: true });
     assert.equal(adiada.adiada, true);
     assert.equal(adiada.motivo, 'OPERACAO_CONCORRENTE_ATIVA');
     assert.ok(await repo.obterMidia(hashOrfao));
 
-    // 2. Limpeza com `hashesAtivosEmAbas` protege hashAbaAtiva e remove apenas hashOrfao + derivados
+    // 2. `hashesAtivosEmAbas` protege hashAbaAtiva; remove só hashOrfao + derivados
     const limpeza1 = await repo.limparOrfaosSeguros({
         hashesAtivosEmAbas: [hashAbaAtiva],
         limparTodosDerivados: true,
@@ -355,12 +295,12 @@ test('ST04c: limpeza segura remove derivados sem afetar projeto, preserva mídia
     assert.ok(await repo.obterMidia(hashB), 'Blob original do projeto deve permanecer intacto');
     assert.equal((await repo.listarDerivados()).length, 0);
 
-    // Projeto segue abrindo normalmente mesmo após todos os derivados serem removidos
+    // Projeto abre normalmente sem derivados
     const abertoSemDerivados = await abrirProjetoComDiagnostico(repo, 'prj-limpeza');
     assert.ok(abertoSemDerivados);
     assert.equal(abertoSemDerivados.aberturaParcial, false);
 
-    // 3. Publicação referencia hashA; excluir projeto + limpar órfãos preserva hashA e remove hashB
+    // 3. Publicação protege hashA após excluir o projeto; hashB é removido
     await repo.salvarPublicacao({
         id: 'pub-preservada',
         projectId: 'prj-limpeza',

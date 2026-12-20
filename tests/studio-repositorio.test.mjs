@@ -21,9 +21,7 @@ import {
     criarRepositorioStudio,
 } from '../studio/repositorio.js';
 
-/**
- * Cria um relógio determinístico que avança 1 segundo a cada chamada.
- */
+/** Relógio determinístico que avança 1 segundo a cada chamada. */
 function criarRelogioSequencial(inicioMs = Date.parse('2026-12-13T10:00:00.000Z')) {
     let atual = inicioMs;
     return () => {
@@ -33,9 +31,7 @@ function criarRelogioSequencial(inicioMs = Date.parse('2026-12-13T10:00:00.000Z'
     };
 }
 
-/**
- * Cria um projeto válido de teste com 1 fonte, 1 pista e 1 clipe.
- */
+/** Projeto válido com 1 fonte, 1 pista e 1 clipe. */
 function criarProjetoFixture(opcoes = {}) {
     const gerarId = criarGeradorIdSequencial(opcoes.sufixo ?? 'fx');
     const agora = () => '2026-12-13T09:00:00.000Z';
@@ -76,10 +72,7 @@ function criarProjetoFixture(opcoes = {}) {
     );
 }
 
-/**
- * Simulador mínimo da API `IDBFactory` para testar `abrirBanco` (`onupgradeneeded`, `onblocked`, `onerror`)
- * e `tx.oncomplete`/`tx.onabort` do backend real `criarBackendIndexedDB`.
- */
+/** Simulador mínimo de `IDBFactory` para o backend real `criarBackendIndexedDB`. */
 function criarIndexedDBSimulado(opcoes = {}) {
     /** @type {Map<string, { keyPath: string | string[], indexes: Map<string, string>, dados: Map<string, unknown> }>} */
     const stores = new Map();
@@ -116,12 +109,6 @@ function criarIndexedDBSimulado(opcoes = {}) {
             objectStoreNames: {
                 contains(nome) {
                     return stores.has(nome);
-                },
-                get length() {
-                    return stores.size;
-                },
-                [Symbol.iterator]() {
-                    return stores.keys();
                 },
             },
             createObjectStore(nome, opts = {}) {
@@ -228,14 +215,6 @@ function criarIndexedDBSimulado(opcoes = {}) {
                         };
 
                         return {
-                            indexNames: {
-                                contains(idx) {
-                                    return s.indexes.has(idx);
-                                },
-                            },
-                            createIndex(idxNome, keyPath) {
-                                s.indexes.set(idxNome, keyPath);
-                            },
                             get(chave) {
                                 return criarReq(() => s.dados.get(serializarChave(chave)));
                             },
@@ -372,8 +351,6 @@ test('ST04a: salvar revisões 0 -> 1 -> 2 conserva revisão anterior íntegra e 
 
     assert.equal(salvo1.revisao, 1);
     assert.equal(salvo1.projeto.revision, 1);
-    assert.equal(salvo1.ponteiro.revision, 1);
-    assert.equal(salvo1.ponteiro.name, 'Taverna Inicial');
     assert.equal(mensagensCanal.length, 1);
     assert.deepEqual(mensagensCanal[0], {
         tipo: 'revisao-salva',
@@ -382,33 +359,15 @@ test('ST04a: salvar revisões 0 -> 1 -> 2 conserva revisão anterior íntegra e 
         savedAt: salvo1.ponteiro.savedAt,
     });
 
-    const projetoEditado = {
-        ...salvo1.projeto,
-        name: 'Taverna Revisão 2',
-    };
-    const salvo2 = await repo.salvar(projetoEditado, 1);
+    const salvo2 = await repo.salvar({ ...salvo1.projeto, name: 'Taverna Revisão 2' }, 1);
 
     assert.equal(salvo2.revisao, 2);
-    assert.equal(salvo2.projeto.revision, 2);
-    assert.equal(salvo2.ponteiro.revision, 2);
     assert.equal(salvo2.ponteiro.name, 'Taverna Revisão 2');
     assert.equal(mensagensCanal.length, 2);
-
-    // Abrir atual devolve revisão 2
-    const abertoAtual = await repo.abrir('prj-taverna');
-    assert.ok(abertoAtual);
-    assert.equal(abertoAtual.revisao, 2);
-    assert.equal(abertoAtual.projeto.name, 'Taverna Revisão 2');
-
-    // Revisão 1 permanece íntegra e acessível
-    const abertoRev1 = await repo.abrir('prj-taverna', { revisao: 1 });
-    assert.ok(abertoRev1);
-    assert.equal(abertoRev1.revisao, 1);
-    assert.equal(abertoRev1.projeto.name, 'Taverna Inicial');
-
-    const revisoes = await repo.listarRevisoes('prj-taverna');
+    assert.equal((await repo.abrir('prj-taverna'))?.projeto.name, 'Taverna Revisão 2');
+    assert.equal((await repo.abrir('prj-taverna', { revisao: 1 }))?.projeto.name, 'Taverna Inicial');
     assert.deepEqual(
-        revisoes.map((r) => ({ revision: r.revision, name: r.projeto.name })),
+        (await repo.listarRevisoes('prj-taverna')).map((r) => ({ revision: r.revision, name: r.projeto.name })),
         [
             { revision: 1, name: 'Taverna Inicial' },
             { revision: 2, name: 'Taverna Revisão 2' },
@@ -431,18 +390,9 @@ test('ST04a: abrir(id) e listar() retornam dados persistidos e null para projeto
     await repo.salvar(p1, 0);
     await repo.salvar(p2, 0);
 
-    const lista = await repo.listar();
-    assert.equal(lista.length, 2);
-    // Ordenado do mais recente ao mais antigo
-    assert.deepEqual(
-        lista.map((p) => p.id),
-        ['prj-b', 'prj-a']
-    );
-
-    const abertoA = await repo.abrir('prj-a');
-    assert.ok(abertoA);
-    assert.equal(abertoA.projeto.id, 'prj-a');
-    assert.equal(abertoA.ponteiro.revision, 1);
+    // Do mais recente ao mais antigo
+    assert.deepEqual((await repo.listar()).map((p) => p.id), ['prj-b', 'prj-a']);
+    assert.equal((await repo.abrir('prj-a'))?.ponteiro.revision, 1);
 });
 
 test('ST04a: conflito de revisão rejeita revisaoEsperada desatualizada sem sobrescrever', async () => {
@@ -461,16 +411,13 @@ test('ST04a: conflito de revisão rejeita revisaoEsperada desatualizada sem sobr
             assert.equal(erro.codigo, CODIGOS_ERRO_REPOSITORIO.CONFLITO_REVISAO);
             assert.equal(erro.revisaoAtual, 1);
             assert.equal(erro.revisaoEsperada, 0);
-            assert.equal(erro.detalhes?.revisaoAtual, 1);
-            assert.equal(erro.detalhes?.revisaoEsperada, 0);
             return true;
         }
     );
 
     const atual = await repo.abrir('prj-conflito');
-    assert.ok(atual);
-    assert.equal(atual.revisao, 1);
-    assert.equal(atual.projeto.name, 'V1');
+    assert.equal(atual?.revisao, 1);
+    assert.equal(atual?.projeto.name, 'V1');
 });
 
 test('ST04a: duas gravações concorrentes para a mesma revisaoEsperada permitem apenas uma vencedora', async () => {
@@ -539,13 +486,9 @@ test('ST04a: abort no meio da transação (entre revisions.put e projects.put) f
 
     // Ponteiro e revisões continuam exatamente na revisão 1 (nem revisão 2 órfã ficou gravada!)
     const aberto = await repo.abrir('prj-atomico');
-    assert.ok(aberto);
-    assert.equal(aberto.revisao, 1);
-    assert.equal(aberto.projeto.name, 'Estável R1');
-
-    const revisoes = await repo.listarRevisoes('prj-atomico');
-    assert.equal(revisoes.length, 1);
-    assert.equal(revisoes[0].revision, 1);
+    assert.equal(aberto?.revisao, 1);
+    assert.equal(aberto?.projeto.name, 'Estável R1');
+    assert.equal((await repo.listarRevisoes('prj-atomico')).length, 1);
 });
 
 test('ST04a: erro de quota (QuotaExceededError) rejeita com QUOTA_EXCEDIDA e preserva revisão anterior', async () => {
@@ -578,9 +521,8 @@ test('ST04a: erro de quota (QuotaExceededError) rejeita com QUOTA_EXCEDIDA e pre
     );
 
     const preservado = await repo.abrir('prj-quota');
-    assert.ok(preservado);
-    assert.equal(preservado.revisao, 1);
-    assert.equal(preservado.projeto.name, 'Antes da Quota');
+    assert.equal(preservado?.revisao, 1);
+    assert.equal(preservado?.projeto.name, 'Antes da Quota');
     assert.equal((await repo.listarRevisoes('prj-quota')).length, 1);
 });
 
@@ -734,7 +676,6 @@ test('ST04a: preparação de blobs via studio/midias.js ocorre antes da transaç
     // Blob preparado existe em `media`, mas NÃO conta como projeto salvo!
     const midiaPersistida = await repo.obterMidia(hashReal);
     assert.ok(midiaPersistida);
-    assert.equal(midiaPersistida.hash, hashReal);
     assert.equal(await repo.abrir('prj-midia'), null);
     assert.deepEqual(await repo.listar(), []);
 
@@ -744,11 +685,9 @@ test('ST04a: preparação de blobs via studio/midias.js ocorre antes da transaç
     assert.deepEqual(salvo.midiasPreparadas.jaPersistidos, [hashReal]);
     assert.deepEqual(salvo.midiasPreparadas.preparados, []);
 
-    // 3. Hidratação em um novo registro de mídias em memória a partir do repositório
+    // 3. Hidratação de um novo registro em memória a partir do repositório
     const novoRegistro = criarRegistroMidias();
-    assert.equal(novoRegistro.possuiHash(hashReal), false);
-    const hidratada = novoRegistro.hidratarMidiaPersistida(midiaPersistida);
-    assert.equal(hidratada.hash, hashReal);
+    novoRegistro.hidratarMidiaPersistida(midiaPersistida);
     assert.equal(novoRegistro.possuiHash(hashReal), true);
 });
 

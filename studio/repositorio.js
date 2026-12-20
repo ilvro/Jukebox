@@ -1,23 +1,19 @@
 // @ts-check
-// Repositório transacional do Studio (ST04a):
-// IndexedDB `jukebox-studio-v1` com 5 object stores (`projects`, `revisions`, `media`, `derived`, `publications`),
-// salvamento atômico com comparação de revisão na mesma transação e backend transacional injetável para testes.
+// Repositório transacional do Studio: IndexedDB `jukebox-studio-v1` com 5 object stores,
+// salvamento atômico com comparação de revisão na mesma transação e backend injetável para testes.
 
 import { clonarProjeto } from './projeto.mjs';
 import { validarProjeto } from './validacao.mjs';
 import { ehInteiroSeguro } from './tempo.mjs';
 import { criarEntradaMidiaPersistida } from './midias.js';
 
-/** Nome canônico do banco IndexedDB do Studio. */
 export const NOME_BANCO_STUDIO = 'jukebox-studio-v1';
 
-/** Versão atual do esquema do banco IndexedDB do Studio. */
 export const VERSAO_BANCO_STUDIO = 1;
 
-/** Nome padrão do canal informativo entre abas (comparação transacional continua sendo a autoridade). */
+/** Canal informativo entre abas (a autoridade continua sendo a comparação transacional). */
 export const CANAL_SINCRONIZACAO_STUDIO = 'jukebox-studio-repo-v1';
 
-/** Os 5 object stores canônicos do repositório do Studio. */
 export const STORES_STUDIO = Object.freeze({
     PROJECTS: /** @type {const} */ ('projects'),
     REVISIONS: /** @type {const} */ ('revisions'),
@@ -26,14 +22,12 @@ export const STORES_STUDIO = Object.freeze({
     PUBLICATIONS: /** @type {const} */ ('publications'),
 });
 
-/** Índices secundários criados no banco IndexedDB do Studio. */
 export const INDICES_STUDIO = Object.freeze({
     REVISOES_POR_PROJETO: /** @type {const} */ ('por_projeto'),
     DERIVADOS_POR_HASH: /** @type {const} */ ('por_hash'),
     PUBLICACOES_POR_PROJETO: /** @type {const} */ ('por_projeto'),
 });
 
-/** Códigos de erro explícitos do repositório do Studio. */
 export const CODIGOS_ERRO_REPOSITORIO = Object.freeze({
     ABORTADO: /** @type {const} */ ('ABORTADO'),
     INDEXEDDB_INDISPONIVEL: /** @type {const} */ ('INDEXEDDB_INDISPONIVEL'),
@@ -291,50 +285,25 @@ function clonarRegistro(valor) {
 }
 
 /**
- * Garante a criação dos 5 object stores e seus índices sem nunca apagar dados existentes.
+ * Cria os object stores e índices que faltam, sem nunca apagar dados existentes.
  * @param {IDBDatabase} db
  * @param {IDBTransaction | null} tx
  */
-export function garantirObjectStoresStudio(db, tx) {
-    if (!db.objectStoreNames.contains(STORES_STUDIO.PROJECTS)) {
-        db.createObjectStore(STORES_STUDIO.PROJECTS, { keyPath: 'id' });
-    }
-
-    /** @type {IDBObjectStore | null} */
-    let revisionsStore = null;
-    if (!db.objectStoreNames.contains(STORES_STUDIO.REVISIONS)) {
-        revisionsStore = db.createObjectStore(STORES_STUDIO.REVISIONS, { keyPath: ['projectId', 'revision'] });
-    } else if (tx) {
-        revisionsStore = tx.objectStore(STORES_STUDIO.REVISIONS);
-    }
-    if (revisionsStore && !revisionsStore.indexNames.contains(INDICES_STUDIO.REVISOES_POR_PROJETO)) {
-        revisionsStore.createIndex(INDICES_STUDIO.REVISOES_POR_PROJETO, 'projectId', { unique: false });
-    }
-
-    if (!db.objectStoreNames.contains(STORES_STUDIO.MEDIA)) {
-        db.createObjectStore(STORES_STUDIO.MEDIA, { keyPath: 'hash' });
-    }
-
-    /** @type {IDBObjectStore | null} */
-    let derivedStore = null;
-    if (!db.objectStoreNames.contains(STORES_STUDIO.DERIVED)) {
-        derivedStore = db.createObjectStore(STORES_STUDIO.DERIVED, { keyPath: 'key' });
-    } else if (tx) {
-        derivedStore = tx.objectStore(STORES_STUDIO.DERIVED);
-    }
-    if (derivedStore && !derivedStore.indexNames.contains(INDICES_STUDIO.DERIVADOS_POR_HASH)) {
-        derivedStore.createIndex(INDICES_STUDIO.DERIVADOS_POR_HASH, 'hash', { unique: false });
-    }
-
-    /** @type {IDBObjectStore | null} */
-    let publicationsStore = null;
-    if (!db.objectStoreNames.contains(STORES_STUDIO.PUBLICATIONS)) {
-        publicationsStore = db.createObjectStore(STORES_STUDIO.PUBLICATIONS, { keyPath: 'id' });
-    } else if (tx) {
-        publicationsStore = tx.objectStore(STORES_STUDIO.PUBLICATIONS);
-    }
-    if (publicationsStore && !publicationsStore.indexNames.contains(INDICES_STUDIO.PUBLICACOES_POR_PROJETO)) {
-        publicationsStore.createIndex(INDICES_STUDIO.PUBLICACOES_POR_PROJETO, 'projectId', { unique: false });
+function garantirObjectStoresStudio(db, tx) {
+    /** @type {Array<[string, string | string[], string?, string?]>} */
+    const esquema = [
+        [STORES_STUDIO.PROJECTS, 'id'],
+        [STORES_STUDIO.REVISIONS, ['projectId', 'revision'], INDICES_STUDIO.REVISOES_POR_PROJETO, 'projectId'],
+        [STORES_STUDIO.MEDIA, 'hash'],
+        [STORES_STUDIO.DERIVED, 'key', INDICES_STUDIO.DERIVADOS_POR_HASH, 'hash'],
+        [STORES_STUDIO.PUBLICATIONS, 'id', INDICES_STUDIO.PUBLICACOES_POR_PROJETO, 'projectId'],
+    ];
+    for (const [nome, keyPath, indice, campo] of esquema) {
+        const existe = db.objectStoreNames.contains(nome);
+        const store = existe ? tx?.objectStore(nome) : db.createObjectStore(nome, { keyPath });
+        if (indice && campo && store && !store.indexNames.contains(indice)) {
+            store.createIndex(indice, campo, { unique: false });
+        }
     }
 }
 
@@ -371,9 +340,7 @@ function normalizarErroTransacao(erro, modo, abortada) {
 }
 
 /**
- * Cria o backend real sobre IndexedDB (`jukebox-studio-v1`, versão 1).
- * Trata `onupgradeneeded`, `onblocked` e `onerror` sem apagar dados existentes,
- * e só confirma operações de escrita após `tx.oncomplete`.
+ * Backend real sobre IndexedDB. Nunca apaga dados em upgrade/bloqueio e só confirma escritas após `tx.oncomplete`.
  *
  * @param {{ indexedDB?: IDBFactory | null, nomeBanco?: string, versaoBanco?: number }} [opcoes={}]
  * @returns {ArmazenamentoRepositorio}
@@ -394,10 +361,7 @@ export function criarBackendIndexedDB(opcoes = {}) {
     /** @type {Promise<IDBDatabase> | null} */
     let promessaAbertura = null;
 
-    /**
-     * Abre (ou reaproveita) a conexão com o banco IndexedDB.
-     * @returns {Promise<IDBDatabase>}
-     */
+    /** @returns {Promise<IDBDatabase>} */
     function abrirBanco() {
         if (dbAberto) return Promise.resolve(dbAberto);
         if (promessaAbertura) return promessaAbertura;
@@ -439,14 +403,10 @@ export function criarBackendIndexedDB(opcoes = {}) {
                 const tx = request.transaction;
                 if (tx) {
                     tx.onabort = () => {
-                        if (!erroUpgrade) {
-                            erroUpgrade = tx.error ?? new Error('Upgrade abortado.');
-                        }
+                        erroUpgrade ||= tx.error ?? new Error('Upgrade abortado.');
                     };
                     tx.onerror = () => {
-                        if (!erroUpgrade) {
-                            erroUpgrade = tx.error ?? new Error('Erro durante upgrade.');
-                        }
+                        erroUpgrade ||= tx.error ?? new Error('Erro durante upgrade.');
                     };
                 }
                 try {
@@ -518,7 +478,6 @@ export function criarBackendIndexedDB(opcoes = {}) {
     }
 
     /**
-     * Envolve um `IDBRequest` em Promise resolvida diretamente no callback `onsuccess`/`onerror`.
      * @template T
      * @param {IDBRequest<T>} req
      * @returns {Promise<T>}
@@ -531,7 +490,7 @@ export function criarBackendIndexedDB(opcoes = {}) {
     }
 
     /**
-     * Executa uma transação IndexedDB e só resolve após `tx.oncomplete`.
+     * Só resolve após `tx.oncomplete`.
      * @template T
      * @param {NomeStoreStudio[]} stores
      * @param {ModoTransacaoStudio} modo
@@ -583,29 +542,18 @@ export function criarBackendIndexedDB(opcoes = {}) {
                 concluirErro(tx.error, abortSolicitado);
             };
 
+            const obj = (/** @type {NomeStoreStudio} */ store) => tx.objectStore(store);
+
             /** @type {ContextoTransacaoRepositorio} */
             const contexto = {
-                get(store, chave) {
-                    const objStore = tx.objectStore(store);
-                    return aguardarRequisicao(objStore.get(/** @type {IDBValidKey} */ (chave)));
-                },
-                put(store, valor) {
-                    const objStore = tx.objectStore(store);
-                    return aguardarRequisicao(objStore.put(valor));
-                },
+                get: (store, chave) => aguardarRequisicao(obj(store).get(/** @type {IDBValidKey} */ (chave))),
+                put: (store, valor) => aguardarRequisicao(obj(store).put(valor)),
                 async delete(store, chave) {
-                    const objStore = tx.objectStore(store);
-                    await aguardarRequisicao(objStore.delete(/** @type {IDBValidKey} */ (chave)));
+                    await aguardarRequisicao(obj(store).delete(/** @type {IDBValidKey} */ (chave)));
                 },
-                getAll(store) {
-                    const objStore = tx.objectStore(store);
-                    return aguardarRequisicao(objStore.getAll());
-                },
-                getAllByIndex(store, indice, valor) {
-                    const objStore = tx.objectStore(store);
-                    const idx = objStore.index(indice);
-                    return aguardarRequisicao(idx.getAll(/** @type {IDBValidKey} */ (valor)));
-                },
+                getAll: (store) => aguardarRequisicao(obj(store).getAll()),
+                getAllByIndex: (store, indice, valor) =>
+                    aguardarRequisicao(obj(store).index(indice).getAll(/** @type {IDBValidKey} */ (valor))),
                 abort() {
                     abortSolicitado = true;
                     try {
@@ -656,7 +604,6 @@ export function criarBackendIndexedDB(opcoes = {}) {
 }
 
 /**
- * Serializa uma chave de store para o armazenamento em memória.
  * @param {NomeStoreStudio} store
  * @param {unknown} chave
  * @returns {string}
@@ -669,7 +616,7 @@ function serializarChaveStore(store, chave) {
 }
 
 /**
- * Extrai a chave primária de um registro de acordo com o `keyPath` do store.
+ * Chave primária de um registro conforme o `keyPath` do store.
  * @param {NomeStoreStudio} store
  * @param {Record<string, unknown>} valor
  * @returns {string}
@@ -690,11 +637,16 @@ function extrairChaveRegistro(store, valor) {
     }
 }
 
+/** Índice de cada store: `[nome do índice, campo indexado]`. */
+const INDICES_POR_STORE = Object.freeze({
+    [STORES_STUDIO.REVISIONS]: /** @type {const} */ ([INDICES_STUDIO.REVISOES_POR_PROJETO, 'projectId']),
+    [STORES_STUDIO.DERIVED]: /** @type {const} */ ([INDICES_STUDIO.DERIVADOS_POR_HASH, 'hash']),
+    [STORES_STUDIO.PUBLICATIONS]: /** @type {const} */ ([INDICES_STUDIO.PUBLICACOES_POR_PROJETO, 'projectId']),
+});
+
 /**
- * Cria um backend transacional em memória compatível com `criarRepositorioStudio`.
- * - Serializa transações `readwrite` (mesma isolação básica do IndexedDB).
- * - Faz snapshot dos stores afetados e rollback atômico em caso de `abort()` ou exceção.
- * - Aceita ganchos de injeção de falha para testar abort no meio da transação, quota e abertura bloqueada.
+ * Backend transacional em memória: serializa `readwrite`, faz snapshot/rollback atômico em `abort()` ou exceção
+ * e aceita ganchos de injeção de falha (abort no meio da transação, quota, abertura bloqueada).
  *
  * @param {{
  *   aoAbrir?: () => void | Promise<void>,
@@ -748,13 +700,7 @@ export function criarArmazenamentoMemoria(opcoes = {}) {
             const snapshots = new Map();
             if (modo === 'readwrite') {
                 for (const store of stores) {
-                    const mapa = bancos[store];
-                    /** @type {Map<string, unknown>} */
-                    const copia = new Map();
-                    for (const [k, v] of mapa.entries()) {
-                        copia.set(k, clonarRegistro(v));
-                    }
-                    snapshots.set(store, copia);
+                    snapshots.set(store, new Map([...bancos[store]].map(([k, v]) => [k, clonarRegistro(v)])));
                 }
             }
 
@@ -785,83 +731,58 @@ export function criarArmazenamentoMemoria(opcoes = {}) {
                 }
             };
 
-            /** @type {ContextoTransacaoRepositorio} */
-            const contexto = {
-                async get(store, chave) {
-                    garantirAtiva();
-                    garantirStore(store);
-                    if (typeof opcoes.aoExecutarOperacao === 'function') {
-                        await opcoes.aoExecutarOperacao({ store, operacao: 'get', chave, tx: contexto });
-                        garantirAtiva();
-                    }
-                    const k = serializarChaveStore(store, chave);
-                    const encontrado = bancos[store].get(k);
-                    return /** @type {any} */ (encontrado !== undefined ? clonarRegistro(encontrado) : undefined);
-                },
-                async put(store, valor) {
-                    garantirAtiva();
-                    garantirStore(store);
+            /**
+             * Valida escopo/estado e dispara o gancho de injeção de falha antes da operação.
+             * @param {NomeStoreStudio} store
+             * @param {Record<string, unknown> & { operacao: 'get' | 'put' | 'delete' | 'getAll' | 'getAllByIndex' }} info
+             */
+            const preparar = async (store, info) => {
+                garantirAtiva();
+                garantirStore(store);
+                if (info.operacao === 'put' || info.operacao === 'delete') {
                     if (modo !== 'readwrite') {
                         throw new ErroRepositorioStudio(
                             CODIGOS_ERRO_REPOSITORIO.FALHA_ESCRITA,
-                            'Não é possível gravar em transação readonly.'
+                            info.operacao === 'put'
+                                ? 'Não é possível gravar em transação readonly.'
+                                : 'Não é possível remover em transação readonly.'
                         );
                     }
-                    if (typeof opcoes.aoExecutarOperacao === 'function') {
-                        await opcoes.aoExecutarOperacao({ store, operacao: 'put', valor, tx: contexto });
-                        garantirAtiva();
-                    }
+                }
+                if (typeof opcoes.aoExecutarOperacao === 'function') {
+                    await opcoes.aoExecutarOperacao(/** @type {any} */ ({ store, ...info, tx: contexto }));
+                    garantirAtiva();
+                }
+            };
+
+            /** @type {ContextoTransacaoRepositorio} */
+            const contexto = {
+                async get(store, chave) {
+                    await preparar(store, { operacao: 'get', chave });
+                    const encontrado = bancos[store].get(serializarChaveStore(store, chave));
+                    return /** @type {any} */ (encontrado !== undefined ? clonarRegistro(encontrado) : undefined);
+                },
+                async put(store, valor) {
+                    await preparar(store, { operacao: 'put', valor });
                     const chave = extrairChaveRegistro(store, /** @type {Record<string, unknown>} */ (valor));
                     bancos[store].set(chave, clonarRegistro(valor));
                     return chave;
                 },
                 async delete(store, chave) {
-                    garantirAtiva();
-                    garantirStore(store);
-                    if (modo !== 'readwrite') {
-                        throw new ErroRepositorioStudio(
-                            CODIGOS_ERRO_REPOSITORIO.FALHA_ESCRITA,
-                            'Não é possível remover em transação readonly.'
-                        );
-                    }
-                    if (typeof opcoes.aoExecutarOperacao === 'function') {
-                        await opcoes.aoExecutarOperacao({ store, operacao: 'delete', chave, tx: contexto });
-                        garantirAtiva();
-                    }
-                    const k = serializarChaveStore(store, chave);
-                    bancos[store].delete(k);
+                    await preparar(store, { operacao: 'delete', chave });
+                    bancos[store].delete(serializarChaveStore(store, chave));
                 },
                 async getAll(store) {
-                    garantirAtiva();
-                    garantirStore(store);
-                    if (typeof opcoes.aoExecutarOperacao === 'function') {
-                        await opcoes.aoExecutarOperacao({ store, operacao: 'getAll', tx: contexto });
-                        garantirAtiva();
-                    }
+                    await preparar(store, { operacao: 'getAll' });
                     return /** @type {any} */ ([...bancos[store].values()].map((item) => clonarRegistro(item)));
                 },
                 async getAllByIndex(store, indice, valor) {
-                    garantirAtiva();
-                    garantirStore(store);
-                    if (typeof opcoes.aoExecutarOperacao === 'function') {
-                        await opcoes.aoExecutarOperacao({ store, operacao: 'getAllByIndex', indice, valor, tx: contexto });
-                        garantirAtiva();
-                    }
-                    const todos = [...bancos[store].values()];
-                    const filtrados = todos.filter((item) => {
-                        if (!item || typeof item !== 'object') return false;
-                        const rec = /** @type {Record<string, unknown>} */ (item);
-                        if (store === STORES_STUDIO.REVISIONS && indice === INDICES_STUDIO.REVISOES_POR_PROJETO) {
-                            return rec.projectId === valor;
-                        }
-                        if (store === STORES_STUDIO.DERIVED && indice === INDICES_STUDIO.DERIVADOS_POR_HASH) {
-                            return rec.hash === valor;
-                        }
-                        if (store === STORES_STUDIO.PUBLICATIONS && indice === INDICES_STUDIO.PUBLICACOES_POR_PROJETO) {
-                            return rec.projectId === valor;
-                        }
-                        return false;
-                    });
+                    await preparar(store, { operacao: 'getAllByIndex', indice, valor });
+                    const def = /** @type {Record<string, readonly [string, string]>} */ (INDICES_POR_STORE)[store];
+                    const campo = def && def[0] === indice ? def[1] : null;
+                    const filtrados = [...bancos[store].values()].filter((item) =>
+                        campo !== null && item && typeof item === 'object'
+                            && /** @type {Record<string, unknown>} */ (item)[campo] === valor);
                     return /** @type {any} */ (filtrados.map((item) => clonarRegistro(item)));
                 },
                 abort() {
@@ -915,12 +836,13 @@ export function criarArmazenamentoMemoria(opcoes = {}) {
      * Inspeciona os stores em memória (uso exclusivo em testes unitários).
      */
     function inspecionar() {
+        const lista = (/** @type {NomeStoreStudio} */ store) => [...bancos[store].values()].map((v) => clonarRegistro(v));
         return {
-            projects: [...bancos[STORES_STUDIO.PROJECTS].values()].map((v) => clonarRegistro(v)),
-            revisions: [...bancos[STORES_STUDIO.REVISIONS].values()].map((v) => clonarRegistro(v)),
-            media: [...bancos[STORES_STUDIO.MEDIA].values()].map((v) => clonarRegistro(v)),
-            derived: [...bancos[STORES_STUDIO.DERIVED].values()].map((v) => clonarRegistro(v)),
-            publications: [...bancos[STORES_STUDIO.PUBLICATIONS].values()].map((v) => clonarRegistro(v)),
+            projects: lista(STORES_STUDIO.PROJECTS),
+            revisions: lista(STORES_STUDIO.REVISIONS),
+            media: lista(STORES_STUDIO.MEDIA),
+            derived: lista(STORES_STUDIO.DERIVED),
+            publications: lista(STORES_STUDIO.PUBLICATIONS),
         };
     }
 
@@ -1005,13 +927,9 @@ function buscarBlobPorHash(blobsPorHash, hash) {
 }
 
 /**
- * Cria o repositório transacional do Studio (`jukebox-studio-v1`).
- *
- * - Blobs de mídia são preparados e gravados ANTES da transação de revisão (nunca há hashing/leitura dentro da transação).
- * - O salvamento compara `ponteiroAtual?.revision ?? 0` com `revisaoEsperada` e grava revisão + ponteiro na MESMA transação `readwrite`.
- * - Só confirma sucesso após `tx.oncomplete`; aborto ou quota preservam o ponteiro e a revisão anterior intactos.
- * - Conserva revisões anteriores para recuperação (ST04c).
- * - Nunca guarda blobs em `localStorage`.
+ * Cria o repositório transacional do Studio.
+ * Blobs de mídia são gravados ANTES da transação de revisão; o salvamento compara a revisão esperada e grava
+ * revisão + ponteiro na MESMA transação, preservando o estado anterior em caso de aborto ou quota.
  *
  * @param {OpcoesRepositorioStudio} [opcoes={}]
  */
@@ -1031,7 +949,7 @@ export function criarRepositorioStudio(opcoes = {}) {
     let limpezaEmAndamento = false;
 
     /**
-     * Executa uma operação mutável contabilizando concorrência ativa para adiar limpezas seguras.
+     * Contabiliza operações mutáveis ativas para adiar limpezas seguras.
      * @template T
      * @param {() => Promise<T>} fn
      * @returns {Promise<T>}
@@ -1045,11 +963,67 @@ export function criarRepositorioStudio(opcoes = {}) {
         }
     }
 
+    const abrirBanco = () => backend.abrirBanco();
+
+    /** @param {unknown} valor */
+    const textoNaoVazio = (valor) => typeof valor === 'string' && valor.trim() !== '';
+
     /**
-     * Abre o banco garantindo os 5 object stores sem apagar dados existentes.
+     * @template T
+     * @param {NomeStoreStudio} store
+     * @param {unknown} chave
+     * @returns {Promise<T | null>}
      */
-    async function abrirBanco() {
-        return backend.abrirBanco();
+    async function lerRegistro(store, chave) {
+        if (!textoNaoVazio(chave)) return null;
+        const encontrado = await backend.executarTransacao([store], 'readonly', (tx) => tx.get(store, chave));
+        return encontrado ? clonarRegistro(/** @type {T} */ (encontrado)) : null;
+    }
+
+    /**
+     * @template T
+     * @param {NomeStoreStudio} store
+     * @param {(tx: ContextoTransacaoRepositorio) => Promise<unknown[]>} [leitor]
+     * @returns {Promise<T[]>}
+     */
+    async function lerLista(store, leitor = (tx) => tx.getAll(store)) {
+        const lista = await backend.executarTransacao([store], 'readonly', leitor);
+        return /** @type {T[]} */ (lista).map((item) => clonarRegistro(item));
+    }
+
+    /**
+     * @param {NomeStoreStudio} store
+     * @param {unknown} registro
+     */
+    async function gravarRegistro(store, registro) {
+        await backend.executarTransacao([store], 'readwrite', async (tx) => {
+            await tx.put(store, registro);
+        });
+    }
+
+    /**
+     * @param {NomeStoreStudio} store
+     * @param {unknown} chave
+     */
+    async function apagarRegistro(store, chave) {
+        if (!textoNaoVazio(chave)) return;
+        await backend.executarTransacao([store], 'readwrite', async (tx) => {
+            await tx.delete(store, chave);
+        });
+    }
+
+    /**
+     * Normaliza uma publicação de entrada (id aparado, `criadaEm` preenchido).
+     * @param {RegistroPublicacaoRepositorio} entrada
+     * @param {AbortSignal | undefined} signal
+     * @returns {RegistroPublicacaoRepositorio}
+     */
+    function prepararPublicacao(entrada, signal) {
+        verificarAborto(signal);
+        if (!entrada || !textoNaoVazio(entrada.id)) {
+            throw new ErroRepositorioStudio(CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA, 'Publicação requer id não vazio.');
+        }
+        return { ...clonarRegistro(entrada), id: entrada.id.trim(), criadaEm: entrada.criadaEm ?? agora() };
     }
 
     /**
@@ -1072,7 +1046,7 @@ export function criarRepositorioStudio(opcoes = {}) {
      */
     async function salvarMidia(entrada, opcoesMidia = {}) {
         verificarAborto(opcoesMidia.signal);
-        if (!entrada || typeof entrada.hash !== 'string' || !entrada.hash.trim() || !entrada.blob) {
+        if (!entrada || !textoNaoVazio(entrada.hash) || !entrada.blob) {
             throw new ErroRepositorioStudio(
                 CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA,
                 'Entrada de mídia requer hash não vazio e Blob válido.'
@@ -1085,48 +1059,25 @@ export function criarRepositorioStudio(opcoes = {}) {
             agora,
         });
 
-        await backend.executarTransacao([STORES_STUDIO.MEDIA], 'readwrite', async (tx) => {
-            await tx.put(STORES_STUDIO.MEDIA, registro);
-        });
-
+        await gravarRegistro(STORES_STUDIO.MEDIA, registro);
         return clonarRegistro(registro);
     }
 
     /**
-     * Obtém uma entrada de mídia persistida pelo hash.
      * @param {string} hash
      * @returns {Promise<RegistroMidiaRepositorio | null>}
      */
-    async function obterMidia(hash) {
-        if (typeof hash !== 'string' || !hash.trim()) return null;
-        const encontrado = await backend.executarTransacao([STORES_STUDIO.MEDIA], 'readonly', (tx) =>
-            tx.get(STORES_STUDIO.MEDIA, hash)
-        );
-        return encontrado ? clonarRegistro(/** @type {RegistroMidiaRepositorio} */ (encontrado)) : null;
-    }
+    const obterMidia = (hash) => lerRegistro(STORES_STUDIO.MEDIA, hash);
+
+    /** @returns {Promise<RegistroMidiaRepositorio[]>} */
+    const listarMidias = () => lerLista(STORES_STUDIO.MEDIA);
 
     /**
-     * Lista todas as mídias persistidas no store `media`.
-     * @returns {Promise<RegistroMidiaRepositorio[]>}
-     */
-    async function listarMidias() {
-        const lista = await backend.executarTransacao([STORES_STUDIO.MEDIA], 'readonly', (tx) =>
-            tx.getAll(STORES_STUDIO.MEDIA)
-        );
-        return /** @type {RegistroMidiaRepositorio[]} */ (lista).map((item) => clonarRegistro(item));
-    }
-
-    /**
-     * Remove uma mídia do store `media` pelo hash (usado pela limpeza segura em ST04c).
+     * Remove uma mídia pelo hash (usado pela limpeza segura).
      * @param {string} hash
      * @returns {Promise<void>}
      */
-    async function removerMidia(hash) {
-        if (typeof hash !== 'string' || !hash.trim()) return;
-        await backend.executarTransacao([STORES_STUDIO.MEDIA], 'readwrite', async (tx) => {
-            await tx.delete(STORES_STUDIO.MEDIA, hash);
-        });
-    }
+    const removerMidia = (hash) => apagarRegistro(STORES_STUDIO.MEDIA, hash);
 
     /**
      * Persiste um derivado reconstruível no store `derived`.
@@ -1136,13 +1087,7 @@ export function criarRepositorioStudio(opcoes = {}) {
      */
     async function salvarDerivado(entrada, opcoesDerivado = {}) {
         verificarAborto(opcoesDerivado.signal);
-        if (
-            !entrada ||
-            typeof entrada.key !== 'string' ||
-            !entrada.key.trim() ||
-            typeof entrada.hash !== 'string' ||
-            !entrada.hash.trim()
-        ) {
+        if (!entrada || !textoNaoVazio(entrada.key) || !textoNaoVazio(entrada.hash)) {
             throw new ErroRepositorioStudio(
                 CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA,
                 'Derivado requer key e hash não vazios.'
@@ -1157,52 +1102,31 @@ export function criarRepositorioStudio(opcoes = {}) {
             updatedAt: entrada.updatedAt ?? agora(),
         };
 
-        await backend.executarTransacao([STORES_STUDIO.DERIVED], 'readwrite', async (tx) => {
-            await tx.put(STORES_STUDIO.DERIVED, registro);
-        });
-
+        await gravarRegistro(STORES_STUDIO.DERIVED, registro);
         return clonarRegistro(registro);
     }
 
     /**
-     * Obtém um derivado reconstruível pela chave.
      * @param {string} chave
      * @returns {Promise<RegistroDerivadoRepositorio | null>}
      */
-    async function obterDerivado(chave) {
-        if (typeof chave !== 'string' || !chave.trim()) return null;
-        const encontrado = await backend.executarTransacao([STORES_STUDIO.DERIVED], 'readonly', (tx) =>
-            tx.get(STORES_STUDIO.DERIVED, chave)
-        );
-        return encontrado ? clonarRegistro(/** @type {RegistroDerivadoRepositorio} */ (encontrado)) : null;
-    }
+    const obterDerivado = (chave) => lerRegistro(STORES_STUDIO.DERIVED, chave);
 
     /**
-     * Lista derivados reconstruíveis (todos ou filtrados por hash via índice `por_hash`).
+     * Lista derivados (todos ou filtrados por hash via índice `por_hash`).
      * @param {string | null} [hash=null]
      * @returns {Promise<RegistroDerivadoRepositorio[]>}
      */
-    async function listarDerivados(hash = null) {
-        const lista = await backend.executarTransacao([STORES_STUDIO.DERIVED], 'readonly', (tx) => {
-            if (typeof hash === 'string' && hash.trim()) {
-                return tx.getAllByIndex(STORES_STUDIO.DERIVED, INDICES_STUDIO.DERIVADOS_POR_HASH, hash);
-            }
-            return tx.getAll(STORES_STUDIO.DERIVED);
-        });
-        return /** @type {RegistroDerivadoRepositorio[]} */ (lista).map((item) => clonarRegistro(item));
-    }
+    const listarDerivados = (hash = null) => lerLista(STORES_STUDIO.DERIVED, (tx) =>
+        textoNaoVazio(hash)
+            ? tx.getAllByIndex(STORES_STUDIO.DERIVED, INDICES_STUDIO.DERIVADOS_POR_HASH, hash)
+            : tx.getAll(STORES_STUDIO.DERIVED));
 
     /**
-     * Remove um derivado reconstruível pela chave.
      * @param {string} chave
      * @returns {Promise<void>}
      */
-    async function removerDerivado(chave) {
-        if (typeof chave !== 'string' || !chave.trim()) return;
-        await backend.executarTransacao([STORES_STUDIO.DERIVED], 'readwrite', async (tx) => {
-            await tx.delete(STORES_STUDIO.DERIVED, chave);
-        });
-    }
+    const removerDerivado = (chave) => apagarRegistro(STORES_STUDIO.DERIVED, chave);
 
     /**
      * Persiste uma publicação independente no store `publications`.
@@ -1211,52 +1135,22 @@ export function criarRepositorioStudio(opcoes = {}) {
      * @returns {Promise<RegistroPublicacaoRepositorio>}
      */
     async function salvarPublicacao(entrada, opcoesPub = {}) {
-        verificarAborto(opcoesPub.signal);
-        if (!entrada || typeof entrada.id !== 'string' || !entrada.id.trim()) {
-            throw new ErroRepositorioStudio(
-                CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA,
-                'Publicação requer id não vazio.'
-            );
-        }
-
-        /** @type {RegistroPublicacaoRepositorio} */
-        const registro = {
-            ...clonarRegistro(entrada),
-            id: entrada.id.trim(),
-            criadaEm: entrada.criadaEm ?? agora(),
-        };
-
-        await backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readwrite', async (tx) => {
-            await tx.put(STORES_STUDIO.PUBLICATIONS, registro);
-        });
-
+        const registro = prepararPublicacao(entrada, opcoesPub.signal);
+        await gravarRegistro(STORES_STUDIO.PUBLICATIONS, registro);
         return clonarRegistro(registro);
     }
 
     /**
-     * Cria um registro em `publications` somente se o ID ainda não existir (versões imutáveis).
-     * Verificação e escrita ocorrem na mesma transação; um registro existente nunca é sobrescrito.
+     * Cria uma publicação somente se o ID ainda não existir (versões imutáveis); verificação e escrita
+     * ocorrem na mesma transação.
      * @param {RegistroPublicacaoRepositorio} entrada
      * @param {{ signal?: AbortSignal }} [opcoesPub={}]
      * @returns {Promise<RegistroPublicacaoRepositorio>}
      */
     async function criarPublicacaoImutavel(entrada, opcoesPub = {}) {
-        verificarAborto(opcoesPub.signal);
-        if (!entrada || typeof entrada.id !== 'string' || !entrada.id.trim()) {
-            throw new ErroRepositorioStudio(
-                CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA,
-                'Publicação requer id não vazio.'
-            );
-        }
-        /** @type {RegistroPublicacaoRepositorio} */
-        const registro = {
-            ...clonarRegistro(entrada),
-            id: entrada.id.trim(),
-            criadaEm: entrada.criadaEm ?? agora(),
-        };
+        const registro = prepararPublicacao(entrada, opcoesPub.signal);
         await backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readwrite', async (tx) => {
-            const existente = await tx.get(STORES_STUDIO.PUBLICATIONS, registro.id);
-            if (existente) {
+            if (await tx.get(STORES_STUDIO.PUBLICATIONS, registro.id)) {
                 throw new ErroRepositorioStudio(
                     CODIGOS_ERRO_REPOSITORIO.REGISTRO_EXISTENTE,
                     `Já existe um registro de publicação com id "${registro.id}".`
@@ -1268,9 +1162,8 @@ export function criarRepositorioStudio(opcoes = {}) {
     }
 
     /**
-     * Lê-modifica-escreve atômico de um registro de `publications` (ex.: transição de estado de integração).
-     * O atualizador recebe uma cópia do registro atual (ou `null`) e devolve o novo registro, ou `null` para
-     * não escrever nada.
+     * Lê-modifica-escreve atômico de uma publicação. O atualizador recebe uma cópia do registro atual
+     * (ou `null`) e devolve o novo registro, ou `null` para não escrever nada.
      * @param {string} id
      * @param {(atual: RegistroPublicacaoRepositorio | null) => RegistroPublicacaoRepositorio | null} atualizador
      * @param {{ signal?: AbortSignal }} [opcoesPub={}]
@@ -1278,7 +1171,7 @@ export function criarRepositorioStudio(opcoes = {}) {
      */
     async function atualizarPublicacao(id, atualizador, opcoesPub = {}) {
         verificarAborto(opcoesPub.signal);
-        if (typeof id !== 'string' || !id.trim()) {
+        if (!textoNaoVazio(id)) {
             throw new ErroRepositorioStudio(CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA, 'Publicação requer id não vazio.');
         }
         return backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readwrite', async (tx) => {
@@ -1294,32 +1187,16 @@ export function criarRepositorioStudio(opcoes = {}) {
     }
 
     /**
-     * Obtém uma publicação pelo ID.
      * @param {string} id
      * @returns {Promise<RegistroPublicacaoRepositorio | null>}
      */
-    async function obterPublicacao(id) {
-        if (typeof id !== 'string' || !id.trim()) return null;
-        const encontrado = await backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readonly', (tx) =>
-            tx.get(STORES_STUDIO.PUBLICATIONS, id)
-        );
-        return encontrado ? clonarRegistro(/** @type {RegistroPublicacaoRepositorio} */ (encontrado)) : null;
-    }
+    const obterPublicacao = (id) => lerRegistro(STORES_STUDIO.PUBLICATIONS, id);
+
+    /** @returns {Promise<RegistroPublicacaoRepositorio[]>} */
+    const listarPublicacoes = () => lerLista(STORES_STUDIO.PUBLICATIONS);
 
     /**
-     * Lista todas as publicações persistidas no store `publications`.
-     * @returns {Promise<RegistroPublicacaoRepositorio[]>}
-     */
-    async function listarPublicacoes() {
-        const lista = await backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readonly', (tx) =>
-            tx.getAll(STORES_STUDIO.PUBLICATIONS)
-        );
-        return /** @type {RegistroPublicacaoRepositorio[]} */ (lista).map((item) => clonarRegistro(item));
-    }
-
-    /**
-     * Prepara e persiste blobs de mídia necessários ANTES da transação de revisão.
-     * Nunca abre nem mantém a transação de projeto/revisão durante leitura ou preparação de mídia.
+     * Persiste os blobs de mídia necessários ANTES da transação de revisão (nunca dentro dela).
      * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
      * @param {{
      *   blobsPorHash?: Map<string, EntradaBlobPorHash> | Record<string, EntradaBlobPorHash> | null,
@@ -1382,12 +1259,8 @@ export function criarRepositorioStudio(opcoes = {}) {
     }
 
     /**
-     * Salva uma nova revisão do projeto atomicamente:
-     * 1. Valida o documento e prepara/grava blobs necessários ANTES da transação de revisão.
-     * 2. Abre UMA transação `readwrite` em `['projects', 'revisions']`.
-     * 3. Compara `ponteiroAtual?.revision ?? 0` com `revisaoEsperada`; divergência aborta com `CONFLITO_REVISAO`.
-     * 4. Incrementa revisão, grava em `revisions` e atualiza o ponteiro em `projects` na mesma transação.
-     * 5. Só resolve após `tx.oncomplete`, conservando revisões anteriores íntegras.
+     * Salva uma nova revisão atomicamente: valida, grava blobs, e numa única transação `readwrite` compara a
+     * revisão atual com `revisaoEsperada` (divergência: `CONFLITO_REVISAO`) e grava revisão + ponteiro.
      *
      * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
      * @param {number} revisaoEsperada
@@ -1419,8 +1292,7 @@ export function criarRepositorioStudio(opcoes = {}) {
             );
         }
 
-        // Passo 1: preparar e gravar blobs de mídia ANTES da transação de revisão.
-        // Se a transação de revisão falhar depois, um blob sem referência nunca conta como projeto salvo.
+        // Blobs antes da revisão: se a transação falhar depois, o blob órfão nunca conta como projeto salvo.
         const midiasPreparadas = await prepararMidiasAntesDaTransacao(projeto, {
             blobsPorHash: opcoesSalvar.blobsPorHash,
             registroMidias: opcoesSalvar.registroMidias,
@@ -1429,7 +1301,6 @@ export function criarRepositorioStudio(opcoes = {}) {
 
         verificarAborto(signal);
 
-        // Passo 2: transação atômica única sobre `projects` e `revisions`.
         const resultado = await backend.executarTransacao(
             [STORES_STUDIO.PROJECTS, STORES_STUDIO.REVISIONS],
             'readwrite',
@@ -1496,7 +1367,7 @@ export function criarRepositorioStudio(opcoes = {}) {
             }
         );
 
-        // Passo 3: notificação meramente informativa após commit confirmado.
+        // Notificação informativa após o commit.
         if (broadcastChannel && typeof broadcastChannel.postMessage === 'function') {
             try {
                 broadcastChannel.postMessage({
@@ -1526,7 +1397,7 @@ export function criarRepositorioStudio(opcoes = {}) {
      * @returns {Promise<ResultadoAberturaProjeto | null>}
      */
     async function abrir(id, opcoesAbrir = {}) {
-        if (typeof id !== 'string' || !id.trim()) return null;
+        if (!textoNaoVazio(id)) return null;
 
         return backend.executarTransacao(
             [STORES_STUDIO.PROJECTS, STORES_STUDIO.REVISIONS],
@@ -1560,15 +1431,9 @@ export function criarRepositorioStudio(opcoes = {}) {
      * @returns {Promise<PonteiroProjeto[]>}
      */
     async function listar() {
-        const ponteiros = /** @type {PonteiroProjeto[]} */ (
-            await backend.executarTransacao([STORES_STUDIO.PROJECTS], 'readonly', (tx) =>
-                tx.getAll(STORES_STUDIO.PROJECTS)
-            )
-        );
-
-        return ponteiros
-            .map((item) => clonarRegistro(item))
-            .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+        /** @type {PonteiroProjeto[]} */
+        const ponteiros = await lerLista(STORES_STUDIO.PROJECTS);
+        return ponteiros.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
     }
 
     /**
@@ -1577,26 +1442,20 @@ export function criarRepositorioStudio(opcoes = {}) {
      * @returns {Promise<RegistroRevisaoProjeto[]>}
      */
     async function listarRevisoes(projectId) {
-        if (typeof projectId !== 'string' || !projectId.trim()) return [];
-
-        const revisoes = /** @type {RegistroRevisaoProjeto[]} */ (
-            await backend.executarTransacao([STORES_STUDIO.REVISIONS], 'readonly', (tx) =>
-                tx.getAllByIndex(STORES_STUDIO.REVISIONS, INDICES_STUDIO.REVISOES_POR_PROJETO, projectId)
-            )
-        );
-
-        return revisoes
-            .map((item) => clonarRegistro(item))
-            .sort((a, b) => a.revision - b.revision);
+        if (!textoNaoVazio(projectId)) return [];
+        /** @type {RegistroRevisaoProjeto[]} */
+        const revisoes = await lerLista(STORES_STUDIO.REVISIONS, (tx) =>
+            tx.getAllByIndex(STORES_STUDIO.REVISIONS, INDICES_STUDIO.REVISOES_POR_PROJETO, projectId));
+        return revisoes.sort((a, b) => a.revision - b.revision);
     }
 
     /**
-     * Exclui um projeto e suas revisões sem apagar publicações (não existe exclusão em cascata de publicações).
+     * Exclui um projeto e suas revisões; publicações nunca são apagadas em cascata.
      * @param {string} projectId
      * @returns {Promise<boolean>}
      */
     async function excluirProjeto(projectId) {
-        if (typeof projectId !== 'string' || !projectId.trim()) return false;
+        if (!textoNaoVazio(projectId)) return false;
 
         return comOperacaoAtiva(() => backend.executarTransacao(
             [STORES_STUDIO.PROJECTS, STORES_STUDIO.REVISIONS],
@@ -1621,8 +1480,7 @@ export function criarRepositorioStudio(opcoes = {}) {
     }
 
     /**
-     * Recupera uma revisão anterior conservada gravando-a como uma NOVA revisão (`revisaoEsperada + 1`),
-     * preservando integralmente o histórico e todas as revisões intermediárias.
+     * Recupera uma revisão anterior gravando-a como NOVA revisão, preservando todo o histórico.
      * @param {string} projectId
      * @param {number} revisaoAlvo
      * @param {{
@@ -1654,24 +1512,14 @@ export function criarRepositorioStudio(opcoes = {}) {
             ? opcoesRec.revisaoEsperada
             : encontrada.ponteiro.revision;
 
-        const resultado = await salvar(encontrada.projeto, revisaoEsperada, {
-            blobsPorHash: opcoesRec.blobsPorHash,
-            registroMidias: opcoesRec.registroMidias,
-            signal: opcoesRec.signal,
-        });
-
-        return {
-            ...resultado,
-            revisaoOrigem: revisaoAlvo,
-        };
+        const { revisaoEsperada: _ignorada, ...opcoesSalvar } = opcoesRec;
+        const resultado = await salvar(encontrada.projeto, revisaoEsperada, opcoesSalvar);
+        return { ...resultado, revisaoOrigem: revisaoAlvo };
     }
 
     /**
-     * Limpeza segura de derivados reconstruíveis e mídias sem referência.
-     * - Percorre TODAS as revisões conservadas, TODOS os ponteiros de projetos, TODAS as publicações
-     *   (incluindo mídias referenciadas por publicações após exclusão do projeto) e `hashesAtivosEmAbas`.
-     * - Se houver operação concorrente ativa (`operacoesAtivas > 0`, `limpezaEmAndamento` ou `operacaoConcorrenteAtiva`),
-     *   adia a limpeza sem apagar nenhum dado.
+     * Remove derivados e mídias sem referência em ponteiros, revisões, publicações ou `hashesAtivosEmAbas`.
+     * Com operação concorrente ativa, adia sem apagar nada.
      *
      * @param {{
      *   hashesAtivosEmAbas?: Iterable<string> | null,
@@ -1722,51 +1570,31 @@ export function criarRepositorioStudio(opcoes = {}) {
                             hashesProtegidos.add(valor.trim());
                         }
                     };
+                    const adicionarHashes = (/** @type {unknown} */ lista) => {
+                        if (Array.isArray(lista)) lista.forEach(adicionarHash);
+                    };
 
-                    // 1. Ponteiros de projetos ativos
-                    const ponteiros = /** @type {PonteiroProjeto[]} */ (await tx.getAll(STORES_STUDIO.PROJECTS));
-                    for (const ptr of ponteiros) {
-                        if (Array.isArray(ptr.sourceHashes)) {
-                            for (const h of ptr.sourceHashes) adicionarHash(h);
+                    for (const ptr of /** @type {PonteiroProjeto[]} */ (await tx.getAll(STORES_STUDIO.PROJECTS))) {
+                        adicionarHashes(ptr.sourceHashes);
+                    }
+                    for (const rev of /** @type {RegistroRevisaoProjeto[]} */ (await tx.getAll(STORES_STUDIO.REVISIONS))) {
+                        for (const fonte of Array.isArray(rev.projeto?.sources) ? rev.projeto.sources : []) {
+                            adicionarHash(fonte?.hash);
                         }
                     }
-
-                    // 2. Todas as revisões conservadas de todos os projetos
-                    const revisoes = /** @type {RegistroRevisaoProjeto[]} */ (await tx.getAll(STORES_STUDIO.REVISIONS));
-                    for (const rev of revisoes) {
-                        if (Array.isArray(rev.projeto?.sources)) {
-                            for (const fonte of rev.projeto.sources) {
-                                adicionarHash(fonte?.hash);
-                            }
-                        }
-                    }
-
-                    // 3. Todas as publicações independentes (mesmo após exclusão do projeto)
-                    const publicacoes = /** @type {RegistroPublicacaoRepositorio[]} */ (
-                        await tx.getAll(STORES_STUDIO.PUBLICATIONS)
-                    );
-                    for (const pub of publicacoes) {
+                    // Publicações sobrevivem à exclusão do projeto e continuam protegendo suas mídias.
+                    for (const pub of /** @type {Record<string, any>[]} */ (await tx.getAll(STORES_STUDIO.PUBLICATIONS))) {
                         adicionarHash(pub.hash);
-                        const pubRec = /** @type {Record<string, unknown>} */ (pub);
-                        if (Array.isArray(pubRec.sourceHashes)) {
-                            for (const h of pubRec.sourceHashes) adicionarHash(h);
-                        }
+                        adicionarHashes(pub.sourceHashes);
                         if (pub.manifesto && typeof pub.manifesto === 'object') {
                             adicionarHash(pub.manifesto.hash);
-                            if (Array.isArray(pub.manifesto.sourceHashes)) {
-                                for (const h of pub.manifesto.sourceHashes) adicionarHash(h);
-                            }
+                            adicionarHashes(pub.manifesto.sourceHashes);
                         }
                     }
-
-                    // 4. Hashes ativos em outras abas / sessões abertas
-                    if (opcoesLimpeza.hashesAtivosEmAbas) {
-                        for (const h of opcoesLimpeza.hashesAtivosEmAbas) {
-                            adicionarHash(h);
-                        }
+                    for (const h of opcoesLimpeza.hashesAtivosEmAbas ?? []) {
+                        adicionarHash(h);
                     }
 
-                    // 5. Derivados reconstruíveis
                     /** @type {string[]} */
                     const derivadosRemovidos = [];
                     const derivados = /** @type {RegistroDerivadoRepositorio[]} */ (
@@ -1779,7 +1607,6 @@ export function criarRepositorioStudio(opcoes = {}) {
                         }
                     }
 
-                    // 6. Mídias sem nenhuma referência em projetos recuperáveis, publicações ou abas ativas
                     /** @type {string[]} */
                     const midiasRemovidas = [];
                     const midias = /** @type {RegistroMidiaRepositorio[]} */ (
@@ -1806,19 +1633,9 @@ export function criarRepositorioStudio(opcoes = {}) {
         }
     }
 
-    /**
-     * Indica se há alguma operação de escrita/exclusão ou limpeza em andamento.
-     * @returns {boolean}
-     */
+    /** @returns {boolean} */
     function possuiOperacaoAtiva() {
         return operacoesAtivas > 0 || limpezaEmAndamento;
-    }
-
-    /**
-     * Fecha a conexão com o banco (idempotente).
-     */
-    function fechar() {
-        backend.fechar();
     }
 
     return Object.freeze({
@@ -1844,6 +1661,6 @@ export function criarRepositorioStudio(opcoes = {}) {
         atualizarPublicacao,
         obterPublicacao,
         listarPublicacoes,
-        fechar,
+        fechar: () => backend.fechar(),
     });
 }

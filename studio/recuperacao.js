@@ -1,11 +1,9 @@
 // @ts-check
-// Recuperação, abertura parcial com diagnóstico de mídia ausente, religação por hash
-// e exportação de backup inicial do Studio (ST04c).
+// Recuperação: abertura parcial com diagnóstico de mídia ausente, religação por hash e backup inicial.
 
 import { DISPONIBILIDADE_FONTE, clonarProjeto } from './projeto.mjs';
 import { CODIGOS_RELIGACAO, religarMidiaPorHash } from './midias.js';
 
-/** Identificador de formato do manifesto de backup inicial (antes do pacote ZIP ST14). */
 export const FORMATO_BACKUP_STUDIO = 'jukebox-studio-backup-v1';
 
 /**
@@ -95,7 +93,6 @@ export const FORMATO_BACKUP_STUDIO = 'jukebox-studio-backup-v1';
  */
 
 /**
- * Normaliza um conjunto opcional de hashes disponíveis em `Set<string>`.
  * @param {Iterable<string> | null | undefined} fontesDisponiveis
  * @returns {Set<string> | null}
  */
@@ -112,7 +109,6 @@ function normalizarConjuntoHashes(fontesDisponiveis) {
 }
 
 /**
- * Sanitiza um nome de arquivo para uso determinístico no inventário de backup.
  * @param {string} nome
  * @returns {string}
  */
@@ -126,8 +122,38 @@ function sanitizarNomeArquivo(nome) {
 }
 
 /**
- * Verifica se todas as mídias necessárias aos clipes do projeto estão disponíveis para renderização.
- * Bloqueia render/exportação quando alguma mídia necessária está ausente, sem impedir edição ou religação (`podeEditar: true`).
+ * @param {import('./projeto.mjs').FonteProjeto} fonte
+ * @returns {FonteAusenteDiagnostico}
+ */
+function diagnosticoFonte(fonte) {
+    return {
+        sourceId: fonte.id,
+        hash: fonte.hash,
+        name: fonte.name,
+        mimeType: fonte.mimeType,
+        availability: fonte.availability,
+    };
+}
+
+/**
+ * @param {import('./projeto.mjs').ClipeProjeto} clipe
+ * @param {string} hash
+ * @returns {ClipeIndisponivelDiagnostico}
+ */
+function diagnosticoClipe(clipe, hash) {
+    return {
+        clipId: clipe.id,
+        trackId: clipe.trackId,
+        sourceId: clipe.sourceId,
+        hash,
+        startFrame: clipe.startFrame,
+        durationFrames: clipe.durationFrames,
+    };
+}
+
+/**
+ * Verifica se as mídias dos clipes estão disponíveis para renderização. Mídia ausente bloqueia o render
+ * sem impedir edição ou religação (`podeEditar: true`).
  *
  * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
  * @param {{ fontesDisponiveis?: Iterable<string> | null }} [opcoes={}]
@@ -157,23 +183,8 @@ export function verificarProntidaoRender(projeto, opcoes = {}) {
             : fonte.availability === DISPONIBILIDADE_FONTE.DISPONIVEL;
 
         if (!disponivel) {
-            if (!faltantesPorId.has(fonte.id)) {
-                faltantesPorId.set(fonte.id, {
-                    sourceId: fonte.id,
-                    hash: fonte.hash,
-                    name: fonte.name,
-                    mimeType: fonte.mimeType,
-                    availability: fonte.availability,
-                });
-            }
-            clipesBloqueados.push({
-                clipId: clipe.id,
-                trackId: clipe.trackId,
-                sourceId: fonte.id,
-                hash: fonte.hash,
-                startFrame: clipe.startFrame,
-                durationFrames: clipe.durationFrames,
-            });
+            if (!faltantesPorId.has(fonte.id)) faltantesPorId.set(fonte.id, diagnosticoFonte(fonte));
+            clipesBloqueados.push(diagnosticoClipe(clipe, fonte.hash));
         }
     }
 
@@ -193,10 +204,8 @@ export function verificarProntidaoRender(projeto, opcoes = {}) {
 }
 
 /**
- * Abre um projeto do repositório com diagnóstico completo de disponibilidade de mídia:
- * - Se algum blob estiver ausente no store `media`, o projeto ainda abre parcialmente sem corromper o documento.
- * - Identifica explicitamente `fontesAusentes`, `clipesIndisponiveis` e `prontidaoRender`.
- * - Quando `registroMidias` é fornecido, hidrata em memória os blobs encontrados no repositório.
+ * Abre um projeto com diagnóstico de mídia: blob ausente abre parcialmente sem corromper o documento,
+ * e `registroMidias` (se dado) é hidratado com os blobs do repositório.
  *
  * @param {ReturnType<typeof import('./repositorio.js').criarRepositorioStudio>} repositorio
  * @param {string} projectId
@@ -217,8 +226,6 @@ export async function abrirProjetoComDiagnostico(repositorio, projectId, opcoes 
     const fontesDisponiveis = new Set();
     /** @type {FonteAusenteDiagnostico[]} */
     const fontesAusentes = [];
-    /** @type {Set<string>} */
-    const idsFontesAusentes = new Set();
 
     for (const fonte of projetoComEstado.sources) {
         const hash = fonte.hash;
@@ -240,33 +247,14 @@ export async function abrirProjetoComDiagnostico(repositorio, projectId, opcoes 
             fonte.availability = DISPONIBILIDADE_FONTE.DISPONIVEL;
         } else {
             fonte.availability = DISPONIBILIDADE_FONTE.BLOB_AUSENTE;
-            idsFontesAusentes.add(fonte.id);
-            fontesAusentes.push({
-                sourceId: fonte.id,
-                hash: fonte.hash,
-                name: fonte.name,
-                mimeType: fonte.mimeType,
-                availability: fonte.availability,
-            });
+            fontesAusentes.push(diagnosticoFonte(fonte));
         }
     }
 
-    /** @type {ClipeIndisponivelDiagnostico[]} */
-    const clipesIndisponiveis = [];
-    for (const clipe of projetoComEstado.clips) {
-        if (!idsFontesAusentes.has(clipe.sourceId)) continue;
-        const fonte = projetoComEstado.sources.find((f) => f.id === clipe.sourceId);
-        clipesIndisponiveis.push({
-            clipId: clipe.id,
-            trackId: clipe.trackId,
-            sourceId: clipe.sourceId,
-            hash: fonte?.hash ?? '',
-            startFrame: clipe.startFrame,
-            durationFrames: clipe.durationFrames,
-        });
-    }
-
-    const prontidaoRender = verificarProntidaoRender(projetoComEstado, { fontesDisponiveis });
+    const hashPorFonteAusente = new Map(fontesAusentes.map((f) => [f.sourceId, f.hash]));
+    const clipesIndisponiveis = projetoComEstado.clips
+        .filter((clipe) => hashPorFonteAusente.has(clipe.sourceId))
+        .map((clipe) => diagnosticoClipe(clipe, hashPorFonteAusente.get(clipe.sourceId) ?? ''));
 
     return {
         ...aberto,
@@ -275,13 +263,13 @@ export async function abrirProjetoComDiagnostico(repositorio, projectId, opcoes 
         fontesDisponiveis: [...fontesDisponiveis],
         fontesAusentes,
         clipesIndisponiveis,
-        prontidaoRender,
+        prontidaoRender: verificarProntidaoRender(projetoComEstado, { fontesDisponiveis }),
     };
 }
 
 /**
- * Religa uma fonte ausente no projeto verificando estritamente o SHA-256 dos bytes candidatos.
- * Recusa candidatos com hash diferente (mesmo com nome igual) sem mutar o projeto nem persistir o blob.
+ * Religa uma fonte ausente verificando o SHA-256 dos bytes candidatos; hash diferente (mesmo com nome igual)
+ * é recusado sem mutar o projeto nem persistir o blob.
  *
  * @param {{
  *   projeto: import('./projeto.mjs').ProjetoStudioV1,
@@ -334,17 +322,8 @@ export async function religarFonteNoProjeto(opcoes) {
         };
     }
 
-    const res = await religarMidiaPorHash({
-        hashEsperado,
-        arquivoOuBytes: opcoes.arquivoOuBytes,
-        nome: opcoes.nome,
-        mimeType: opcoes.mimeType,
-        registroMidias: opcoes.registroMidias,
-        repositorio: opcoes.repositorio,
-        limiteBytesLeituraHash: opcoes.limiteBytesLeituraHash,
-        calcularHash: opcoes.calcularHash,
-        signal: opcoes.signal,
-    });
+    const { projeto: _projeto, sourceId: _sourceId, ...restante } = opcoes;
+    const res = await religarMidiaPorHash({ ...restante, hashEsperado });
 
     if (!res.ok) {
         return {
@@ -364,20 +343,17 @@ export async function religarFonteNoProjeto(opcoes) {
         }
     }
 
-    const prontidaoRender = verificarProntidaoRender(projetoAtualizado);
-
     return {
         ok: true,
         hash: res.hash,
         entrada: res.entrada,
         projeto: projetoAtualizado,
-        prontidaoRender,
+        prontidaoRender: verificarProntidaoRender(projetoAtualizado),
     };
 }
 
 /**
- * Gera o backup inicial do projeto (manifesto JSON + inventário de fontes + arquivos individuais disponíveis),
- * suficiente para recuperação e religação fora do banco antes do pacote ZIP de ST14.
+ * Backup inicial: manifesto JSON + inventário de fontes + arquivos individuais disponíveis.
  *
  * @param {{
  *   projeto: import('./projeto.mjs').ProjetoStudioV1,
@@ -411,41 +387,30 @@ export async function gerarBackupProjeto(opcoes) {
             }
         }
 
-        const nomeSeguro = sanitizarNomeArquivo(fonte.name);
-        const nomeArquivoBackup = `${hash.slice(0, 12)}-${nomeSeguro}`;
+        const base = { sourceId: fonte.id, hash, name: fonte.name, mimeType: fonte.mimeType };
 
-        if (blob) {
-            const byteLength = typeof blob.size === 'number' ? blob.size : 0;
-            if (!arquivosPorHash.has(hash)) {
-                arquivosPorHash.set(hash, {
-                    hash,
-                    nomeArquivo: nomeArquivoBackup,
-                    mimeType: fonte.mimeType || blob.type || 'application/octet-stream',
-                    byteLength,
-                    blob,
-                });
-            }
-            inventario.push({
-                sourceId: fonte.id,
-                hash,
-                name: fonte.name,
-                mimeType: fonte.mimeType,
-                byteLength,
-                disponivel: true,
-                nomeArquivoBackup: arquivosPorHash.get(hash)?.nomeArquivo ?? nomeArquivoBackup,
-            });
-        } else {
+        if (!blob) {
             fontesAusentes.add(hash);
-            inventario.push({
-                sourceId: fonte.id,
+            inventario.push({ ...base, byteLength: null, disponivel: false, nomeArquivoBackup: null });
+            continue;
+        }
+
+        const byteLength = typeof blob.size === 'number' ? blob.size : 0;
+        if (!arquivosPorHash.has(hash)) {
+            arquivosPorHash.set(hash, {
                 hash,
-                name: fonte.name,
-                mimeType: fonte.mimeType,
-                byteLength: null,
-                disponivel: false,
-                nomeArquivoBackup: null,
+                nomeArquivo: `${hash.slice(0, 12)}-${sanitizarNomeArquivo(fonte.name)}`,
+                mimeType: fonte.mimeType || blob.type || 'application/octet-stream',
+                byteLength,
+                blob,
             });
         }
+        inventario.push({
+            ...base,
+            byteLength,
+            disponivel: true,
+            nomeArquivoBackup: /** @type {ArquivoIndividualBackup} */ (arquivosPorHash.get(hash)).nomeArquivo,
+        });
     }
 
     const manifesto = {
