@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Instrumentos](instrumentos.md) · [Música adaptativa](musica-adaptativa.md)
 
-Plano técnico revisto em 12/12/2026, conferido contra o código desta revisão. **Nenhuma tarefa implementada.** ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
+Plano técnico revisto em 12/12/2026, conferido contra o código desta revisão. **Fase 1 (ST01–04) implementada em código e testes automatizados** (ver notas por ficha para validações manuais/navegador pendentes em ST01a, ST01b e ST04a). ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
 
 **Objetivo** — abrir um espaço dedicado no Jukebox, montar uma trilha com várias pistas e publicar áudio independente do projeto. Voltar à biblioteca preserva a cena configurada. Salvar o projeto não publica áudio.
 
@@ -92,40 +92,46 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
   - **Não fazer:** timeline, contexto de áudio ou novo evento no contrato da Mesa.
   - **Testes:** `tests/studio-superficie.test.mjs` cobre roteamento puro; roteiro manual abre/fecha dez vezes, usa 1–9, Escape e Ctrl K em ambos os modos e em `?casca=1`.
   - **Pronto quando:** navegação mantém a música e cena sem disparos de SFX nem listeners duplicados. **Commit:** `(feature) add isolated studio surface and keyboard routing`.
+  - **Nota (12/12/2026):** Implementado em `superficie.mjs`, `studio/editor.js`, `studio/studio.css`, `index.html`, `casca.js`, `casca-estado.mjs`, `jsconfig.json`, `upload-song.js`, `scenes.js`, `quick-search.js` e `tests/studio-superficie.test.mjs`. `npm run typecheck` (0 erros) e `npm test` (8/8 em `studio-superficie.test.mjs`, 186/186 total). Caixa mantida aberta apenas até executar o roteiro manual no navegador/WebKitGTK (abrir/fechar 10x, 1–9, Escape e Ctrl+K em modo normal e `?casca=1`).
 - [ ] **ST01b — Ciclo de escuta privada.**
   - **Depende de:** ST01a. **Ler:** `mixing/audio-context.js`, `player.js:getMixSources`, `mesa.js:pedidoDeOuvir`.
   - **Arquivos:** criar `studio/escuta.js`; ligar em `studio/editor.js`.
   - **Como:** implementar dono do contexto e disposers; detectar sessão ativa por adaptador somente leitura. Criar contexto apenas ao ouvir após escolha explícita quando houver sessão. Expor iniciar/parar/fechar para o futuro transporte. Rejeitar retomada tardia depois de fechar.
   - **Testes:** contexto falso verifica descarte idempotente; captura real da sessão confirma que o som de teste da prévia não entra no tap nem no mix remoto.
   - **Pronto quando:** fechar libera a prévia e preserva áudio/volume da sessão. Sem suporte de contexto, editor continua abrindo e explica indisponibilidade. **Commit:** `(feature) isolate studio preview audio lifecycle`.
+  - **Nota (12/12/2026):** Implementado em `studio/escuta.js`, integrado em `studio/editor.js` e `studio/studio.css`, com 7 testes em `tests/studio-escuta.test.mjs` (`npm run typecheck`: 0 erros; `npm test`: 186/186). Caixa mantida aberta apenas até confirmar em captura real no navegador/WebKitGTK que a prévia não entra no tap de gravação nem no mix remoto.
 
 ### ST02 — Documento versionado
 
-- [ ] **ST02a — Modelo e validação.**
+- [x] **ST02a — Modelo e validação.**
   - **Depende de:** ST01a. **Ler:** contratos deste plano e de `docs/README.md`, `song-state.mjs`, `mixing/marcadores.mjs`.
   - **Arquivos:** criar `studio/projeto.mjs`, `studio/validacao.mjs`, `studio/tempo.mjs`, `tests/studio-projeto.test.mjs`.
   - **Como:** implementar o documento V1 acima, construtor com ID/relógio injetados e erros por caminho. Validar inteiros seguros, ganho não negativo finito, pan em −1…1, fades limitados à duração, IDs únicos, associação de grupo acíclica e referências. Ganhos acima de 1 são válidos e entram na análise de pico. Definir extensão como envelope versionado opaco sem interpretá-la no núcleo.
   - **Testes:** round-trip; duas taxas de origem; extremidades exclusivas; overflow, NaN, fonte ausente no manifesto, grupo cíclico e referência inválida. Fonte declarada com blob temporariamente ausente é problema de disponibilidade, não corrupção do documento.
   - **Pronto quando:** fixture comum conserva os 768.000 quadros e posições sem DOM. **Commit:** `(feature) define versioned studio project and frame validation`.
-- [ ] **ST02b — Leitura protegida e migrações.**
+  - **Nota (12/12/2026):** Implementado em `studio/tempo.mjs`, `studio/projeto.mjs`, `studio/validacao.mjs` e `tests/studio-projeto.test.mjs`. `npm run typecheck`: 0 erros; `npm test`: 11/11 testes de ST02a (incluindo fixture de 768.000 quadros sem DOM) passando.
+- [x] **ST02b — Leitura protegida e migrações.**
   - **Depende de:** ST02a. **Arquivos:** `studio/projeto.mjs`, `studio/editor.js`, testes do projeto.
   - **Como:** carregar cópia, classificar versão suportada/futura/inválida e mostrar erros localizáveis. Versão futura permite inspecionar/exportar bytes originais, sem salvar por cima nem publicar. Criar registro de migrações, inicialmente sem inventar versões legadas inexistentes; preservar campos de extensões desconhecidas.
   - **Testes/pronto quando:** abrir/cancelar não altera bytes; versão futura e extensão desconhecida sobrevivem à exportação protegida. **Commit:** `(feature) preserve unsupported studio documents in read-only mode`.
+  - **Nota (12/12/2026):** Implementado em `studio/projeto.mjs`, `studio/editor.js`, `studio/studio.css` e `tests/studio-projeto.test.mjs` (16/16 testes passando; `npm run typecheck`: 0 erros).
 
 ### ST03 — Importação e recursos
 
-- [ ] **ST03a — Adaptador de biblioteca e identidade de mídia.**
+- [x] **ST03a — Adaptador de biblioteca e identidade de mídia.**
   - **Depende de:** ST02b. **Ler:** `player.js:addSongToPlayer`, `getSongSceneSnapshot`, estados `audioFile/audioSource/audioStaticUrl/audioFileHandle` e `upload-song.js:loadPresetSongFiles`.
   - **Arquivos:** criar `studio/biblioteca.js`, `studio/midias.js`, `tests/studio-importacao.test.mjs`; expor adaptador mínimo no código existente se necessário.
   - **Como:** resolver `File/Blob`, handle com permissão ou URL estática acessível sem chamar `ensureSongAudio`; capturar cópia dos metadados. SHA-256 dos bytes identifica origem; fila de um arquivo e guarda de tamanho antes de ler tudo para hash. Arquivo acima do limite de leitura fica pendente de preparação externa; não usar hash de metadados como identidade. Conservar nome/MIME real, hash e regiões compatíveis; efeitos entram como pendências visíveis, nunca já aplicados.
   - **Testes:** mesmo nome/conteúdo diferente, conteúdo igual/nomes diferentes, handle negado, fetch cancelado e faixa removida após copiar. Não duplicar blobs por clipe.
   - **Pronto quando:** importar não toca nem modifica a biblioteca; mídia copiada independe do preset original. Persistência após reinício é concluída em ST04. **Commit:** `(feature) import immutable studio media through library adapters`.
-- [ ] **ST03b — Metadados, conversão e orçamento.**
+  - **Nota (12/12/2026):** Implementado em `studio/midias.js`, `studio/biblioteca.js` e `tests/studio-importacao.test.mjs` sem alterar `player.js` nem `song-state.mjs`. `npm run typecheck`: 0 erros; `npm test`: 12/12 testes em `studio-importacao.test.mjs` e `memoria-lazy.test.mjs` preservado.
+- [x] **ST03b — Metadados, conversão e orçamento.**
   - **Depende de:** ST03a. **Arquivos:** criar `studio/recursos.mjs`, `studio/decodificacao.js`, `tests/studio-recursos.test.mjs`; complementar `studio/midias.js`.
   - **Como:** começar com WAV PCM e MP3 quando o decoder nativo suportar; outros contêineres/codecs só entram após teste de capacidade nos dois ambientes. Inspeção sem decode completo quando possível; distinguir metadados declarados e verificados. Estimar PCM = quadros × canais × 4, somando cópias temporárias, saída e cache. Centralizar as guardas da seção de recursos e limitar também a leitura para hash. Converter fontes admitidas para a taxa do projeto por caminho offline explícito, registrar versão do conversor e cache derivado. Comprimento convertido vem do resultado verificado. Registrar se o navegador já converteu durante decode; não supor taxa original igual à do contexto.
   - **Não fazer:** decoder por fatias de MP3, novo serviço nativo ou aumentar guardas do player.
   - **Testes:** mono/estéreo, 44,1→48 kHz com impulso e silêncio inicial, orçamento com duas fontes residentes, metadados desconhecidos, rejeição antes de alocar e cancelamento sem resultado utilizável.
   - **Pronto quando:** fonte admitida informa taxa/quadros exatos; fonte grande permanece listada com limitação explícita. **Commit:** `(feature) bound studio decoding and normalize source timing`.
+  - **Nota (12/12/2026):** Implementado em `studio/recursos.mjs`, `studio/decodificacao.js`, `studio/midias.js` e `tests/studio-recursos.test.mjs`. Guardas centralizadas (15 MiB arquivo, 128 MiB trabalho PCM, `studio-pcm-v1`). `npm run typecheck`: 0 erros; `npm test`: 9/9 testes em `studio-recursos.test.mjs` passando.
 
 ### ST04 — Persistência e recuperação
 
@@ -134,15 +140,18 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
   - **Como:** criar stores definidos acima; API `salvar(projeto, revisaoEsperada)`, `abrir(id)`, `listar()`. Preparar blobs antes e confirmar revisão/ponteiro juntos; comparar versão na mesma transação de escrita. Manter revisão anterior e tratar falha de upgrade/banco bloqueado sem apagar dados.
   - **Testes:** lógica de revisão com armazenamento injetado; IndexedDB real no navegador para abort no meio da transação e duas gravações concorrentes. Dublê não comprova atomicidade real.
   - **Pronto quando:** interrupção conserva o ponteiro íntegro e UI só mostra salvo após commit da transação. **Commit:** `(feature) persist studio revisions atomically`.
-- [ ] **ST04b — Salvamento e conflitos na interface.**
+  - **Nota (12/12/2026):** Implementado em `studio/repositorio.js` (`jukebox-studio-v1` com os 5 stores), ligado a `studio/midias.js` e coberto por 9 testes em `tests/studio-repositorio.test.mjs` (`npm run typecheck`: 0 erros; `npm test`: 186/186). Caixa mantida aberta apenas até executar o teste de abort no meio da transação e concorrência em IndexedDB real no navegador/WebKitGTK.
+- [x] **ST04b — Salvamento e conflitos na interface.**
   - **Depende de:** ST04a. **Arquivos:** `studio/editor.js`, `studio/repositorio.js`; criar `studio/salvamento.js`.
   - **Como:** estados alterado/salvando/salvo/erro/conflito. Salvar explicitamente e autosalvar após 1 s sem comando, serializando escritas por projeto. Edição ocorrida durante escrita continua suja até salvar sua própria revisão. Ao sair, permitir salvar, ficar ou descartar só as mudanças não salvas. Conflito oferece recarregar ou nova cópia; quota não aciona descarte automático.
   - **Testes/pronto quando:** relógio controlado cobre edição durante save; duas abas não perdem alteração silenciosamente; quota esgotada mantém aviso e exportação de emergência dos dados disponíveis. **Commit:** `(feature) expose studio save state and revision conflicts`.
-- [ ] **ST04c — Religação, backup e limpeza segura.**
+  - **Nota (12/12/2026):** Implementado em `studio/salvamento.js`, `studio/editor.js`, `studio/studio.css` e `tests/studio-salvamento.test.mjs` (5/5 testes passando; `npm run typecheck`: 0 erros).
+- [x] **ST04c — Religação, backup e limpeza segura.**
   - **Depende de:** ST04b. **Arquivos:** `studio/midias.js`, `studio/repositorio.js`, `studio/editor.js`; criar `tests/studio-recuperacao.test.mjs`.
   - **Como:** abrir parcialmente com clipes indisponíveis identificados; religar bytes pelo hash, nunca só pelo nome. Recuperar revisão anterior como nova revisão. Backup inicial exporta manifesto e arquivos individuais com inventário, suficiente para recuperar antes do pacote ST14. Limpeza percorre referências das revisões conservadas e publicações, incluindo abas ativas; remoção concorrente é adiada.
   - **Testes:** blob faltante, candidato errado, derivados removidos e projeto excluído com publicação ainda referenciada.
   - **Pronto quando:** completar demonstração de projeto recuperável; render bloqueia mídia necessária ausente sem impedir correção do projeto. **Commit:** `(feature) recover missing studio sources and preserve backups`.
+  - **Nota (12/12/2026):** Implementado em `studio/recuperacao.js` (módulo auxiliar para coesão), `studio/midias.js`, `studio/repositorio.js`, `studio/editor.js` e `tests/studio-recuperacao.test.mjs` (5/5 testes passando; `npm run typecheck`: 0 erros; `npm test`: 186/186).
 
 ## Fase 2 — Edição e primeira trilha
 
