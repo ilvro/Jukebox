@@ -170,10 +170,11 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
 
 ### ST06 — Edição não destrutiva
 
-- [ ] **ST06a — Comandos e histórico.**
+- [x] **ST06a — Comandos e histórico.**
   - **Depende de:** ST05a. **Arquivos:** criar `studio/comandos.mjs`, `studio/historico.mjs`, `tests/studio-comandos.test.mjs`.
   - **Como:** mover, dividir, aparar, copiar, duplicar, excluir e alinhar. Comandos validam antes de aplicar; falha não produz mudança parcial. Guardar inversas e um checkpoint; limite inicial 100 comandos, sem blobs/PCM nas entradas. Nova edição limpa redo. O desfazer não atravessa reabertura na V1; avisar essa regra.
   - **Testes/pronto quando:** dividir/reunir conserva intervalos de fonte e ganho; aplicar+desfazer restaura documento musical; IDs novos não colidem. **Commit:** `(feature) add reversible studio clip commands`.
+  - **Nota (13/12/2026):** Implementado em `studio/comandos.mjs` (`aplicarComando(doc, comando, {gerarId})` -> `{ok,documento,inversa,direta,criados}` ou `{ok:false,erro:{codigo,caminho,mensagem}}`; tipos mover, dividir, reunir, aparar, copiar, duplicar, excluir, alinhar, lote e patch; inversa é um `patch` por ID/índice, sem PCM; validação final com `validarProjeto`, sem mutar a entrada), `studio/historico.mjs` (`criarHistorico`: limite 100, checkpoint, redo limpo por nova edição, recusa binários, `AVISO_HISTORICO_REABERTURA`) e `tests/studio-comandos.test.mjs` (8 testes: dividir/reunir conserva fonte, ganho e fades; aplicar+desfazer+refazer de cada comando com deepEqual; IDs sem colisão com gerador colidente; limite de 100; falha sem mudança parcial). `npm run typecheck`: 0 erros; `npm test`: 207/207. Sem integração na UI (fica para ST06b); divisão zera fadeOut do trecho esquerdo e fadeIn do direito.
 - [ ] **ST06b — Gestos, grupos e deslocamento.**
   - **Depende de:** ST06a e ST05b. **Arquivos:** editor/timeline e comandos; testes correspondentes.
   - **Como:** arrasto cria prévia e confirma um único comando; Escape cancela. Modo padrão sobrepõe. Deslocar seguintes é opção explícita, limitada às pistas selecionadas e ao intervalo da edição; mover grupo afeta todos os seus membros. Definir recusa quando o deslocamento produz quadro negativo. Snap a marcador é opcional e nunca altera offsets relativos do grupo.

@@ -1,0 +1,365 @@
+// @ts-check
+// Comandos reversíveis de edição de clipes do Studio (domínio puro: sem DOM, I/O ou relógio).
+//
+// `aplicarComando(documento, comando, opcoes)` não muta a entrada, valida o resultado com
+// `validarProjeto` e devolve `{ ok: true, documento, inversa, direta, criados }` ou
+// `{ ok: false, erro }`. `inversa` é um comando `patch` (diferença de clipes por ID/índice,
+// sem PCM nem blobs): aplicá-lo restaura o documento musical e produz a `direta` como inversa.
+//
+// Formatos dos comandos (`tipo`):
+//   mover    { clipeId, startFrame, trackId? }
+//   dividir  { clipeId, quadro }                      quadro absoluto do projeto, dentro de (início, fim)
+//   reunir   { clipeIds: [esquerdo, direito] }        inverso lógico de dividir (contíguos, mesma fonte/pista/ganho)
+//   aparar   { clipeId, inicioFrame?, fimFrame? }     novo intervalo [início, fim) no projeto
+//   copiar   { clipeIds, destinoFrame, trackId? }     cópias com IDs novos; o clipe mais cedo vai a destinoFrame
+//   duplicar { clipeIds }                             cópias logo após o fim da seleção, mesmas pistas
+//   excluir  { clipeIds }
+//   alinhar  { clipeIds, quadro? }                    início de todos em `quadro` (padrão: início do primeiro)
+//   lote     { comandos: [...] }                      composto atômico (um arrasto de grupo = um comando)
+//   patch    { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
+
+import { clonarProjeto, criarClipe } from './projeto.mjs';
+import { validarProjeto } from './validacao.mjs';
+import { ehDuracaoQuadrosValida, ehQuadroValido } from './tempo.mjs';
+
+/** @typedef {import('./projeto.mjs').ProjetoStudioV1} ProjetoStudioV1 */
+/** @typedef {import('./projeto.mjs').ClipeProjeto} ClipeProjeto */
+/** @typedef {{ codigo: string, caminho: string, mensagem: string, problemas?: Array<{ codigo: string, caminho: string, mensagem: string }> }} ErroComando */
+/**
+ * @typedef {{ ok: true, documento: ProjetoStudioV1, inversa: Record<string, any>, direta: Record<string, any>, criados: string[] }
+ *   | { ok: false, erro: ErroComando }} ResultadoComando
+ */
+
+export const TIPOS_COMANDO = Object.freeze({
+    MOVER: 'mover',
+    DIVIDIR: 'dividir',
+    REUNIR: 'reunir',
+    APARAR: 'aparar',
+    COPIAR: 'copiar',
+    DUPLICAR: 'duplicar',
+    EXCLUIR: 'excluir',
+    ALINHAR: 'alinhar',
+    LOTE: 'lote',
+    PATCH: 'patch',
+});
+
+export const CODIGOS_COMANDO = Object.freeze({
+    COMANDO_INVALIDO: 'COMANDO_INVALIDO',
+    PARAMETRO_INVALIDO: 'PARAMETRO_INVALIDO',
+    CLIPE_INEXISTENTE: 'CLIPE_INEXISTENTE',
+    QUADRO_FORA_DO_CLIPE: 'QUADRO_FORA_DO_CLIPE',
+    CLIPES_NAO_REUNIVEIS: 'CLIPES_NAO_REUNIVEIS',
+    PROJETO_INVALIDO: 'PROJETO_INVALIDO',
+});
+
+class ErroDeComando extends Error {
+    /**
+     * @param {string} codigo
+     * @param {string} caminho
+     * @param {string} mensagem
+     */
+    constructor(codigo, caminho, mensagem) {
+        super(mensagem);
+        this.codigo = codigo;
+        this.caminho = caminho;
+    }
+}
+
+/**
+ * @param {unknown} v
+ * @returns {v is Record<string, any>}
+ */
+function ehObjeto(v) {
+    return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+function iguais(a, b) {
+    if (a === b) return true;
+    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+    const ka = Object.keys(a);
+    const kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => iguais(/** @type {any} */ (a)[k], /** @type {any} */ (b)[k]));
+}
+
+/**
+ * Diferença de `de` para `para` (clipes comparados por ID): remove o que sumiu ou mudou e
+ * reinsere o que surgiu ou mudou na posição final (`indice` em `para`).
+ * @param {ClipeProjeto[]} de
+ * @param {ClipeProjeto[]} para
+ */
+function diferencaClipes(de, para) {
+    const antes = new Map(de.map((c) => [c.id, c]));
+    const depois = new Map(para.map((c) => [c.id, c]));
+    /** @type {string[]} */
+    const remover = [];
+    for (const c of de) {
+        const novo = depois.get(c.id);
+        if (!novo || !iguais(c, novo)) remover.push(c.id);
+    }
+    /** @type {{ indice: number, clipe: ClipeProjeto }[]} */
+    const inserir = [];
+    para.forEach((c, indice) => {
+        const antigo = antes.get(c.id);
+        if (!antigo || !iguais(antigo, c)) inserir.push({ indice, clipe: structuredClone(c) });
+    });
+    return { tipo: TIPOS_COMANDO.PATCH, remover, inserir };
+}
+
+/**
+ * @param {ClipeProjeto[]} clipes
+ * @param {Record<string, any>} comando
+ * @param {string} caminho
+ */
+function aplicarPatch(clipes, comando, caminho) {
+    if (!Array.isArray(comando.remover) || !Array.isArray(comando.inserir)) {
+        throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'patch exige remover[] e inserir[].');
+    }
+    const fora = new Set(comando.remover);
+    const resto = clipes.filter((c) => !fora.has(c.id));
+    const entradas = [...comando.inserir].sort((a, b) => a.indice - b.indice);
+    for (const entrada of entradas) {
+        if (!ehObjeto(entrada) || !ehQuadroValido(entrada.indice) || entrada.indice > resto.length || !ehObjeto(entrada.clipe)) {
+            throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.inserir`, 'Entrada de patch inválida.');
+        }
+        resto.splice(entrada.indice, 0, /** @type {ClipeProjeto} */ (structuredClone(entrada.clipe)));
+    }
+    clipes.length = 0;
+    clipes.push(...resto);
+}
+
+/**
+ * @typedef {{ clipes: ClipeProjeto[], gerarId: (prefixo?: string) => string, criados: string[] }} Estado
+ */
+
+/**
+ * @param {Estado} estado
+ * @param {string} id
+ * @param {string} caminho
+ */
+function obterClipe(estado, id, caminho) {
+    if (typeof id !== 'string' || id === '') {
+        throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'ID de clipe inválido.');
+    }
+    const clipe = estado.clipes.find((c) => c.id === id);
+    if (!clipe) {
+        throw new ErroDeComando(CODIGOS_COMANDO.CLIPE_INEXISTENTE, caminho, `Clipe inexistente: "${id}".`);
+    }
+    return clipe;
+}
+
+/**
+ * @param {Estado} estado
+ * @param {unknown} ids
+ * @param {string} caminho
+ * @returns {ClipeProjeto[]}
+ */
+function obterClipes(estado, ids, caminho) {
+    if (!Array.isArray(ids) || ids.length === 0 || new Set(ids).size !== ids.length) {
+        throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'clipeIds deve ser uma lista não vazia sem repetições.');
+    }
+    return ids.map((id, i) => obterClipe(estado, id, `${caminho}[${i}]`));
+}
+
+/**
+ * @param {unknown} valor
+ * @param {string} caminho
+ * @returns {number}
+ */
+function exigirQuadro(valor, caminho) {
+    if (!ehQuadroValido(valor)) {
+        throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'Esperado quadro inteiro seguro >= 0.');
+    }
+    return /** @type {number} */ (valor);
+}
+
+/**
+ * Ajusta fades para caber na duração (fadeIn tem prioridade).
+ * @param {ClipeProjeto} clipe
+ */
+function ajustarFades(clipe) {
+    clipe.fadeIn = Math.min(clipe.fadeIn, clipe.durationFrames);
+    clipe.fadeOut = Math.min(clipe.fadeOut, clipe.durationFrames - clipe.fadeIn);
+}
+
+/**
+ * @param {Estado} estado
+ * @returns {string}
+ */
+function novoIdClipe(estado) {
+    const usados = new Set(estado.clipes.map((c) => c.id));
+    for (let i = 0; i < 1000; i += 1) {
+        const id = estado.gerarId('clp');
+        if (typeof id === 'string' && id !== '' && !usados.has(id)) return id;
+    }
+    throw new ErroDeComando(CODIGOS_COMANDO.COMANDO_INVALIDO, '$', 'O gerador de IDs não produziu um ID livre.');
+}
+
+/**
+ * @param {Estado} estado
+ * @param {ClipeProjeto[]} originais
+ * @param {number} deslocamento
+ * @param {string | undefined} trackId
+ */
+function inserirCopias(estado, originais, deslocamento, trackId) {
+    for (const original of originais) {
+        const copia = criarClipe({ ...original, id: novoIdClipe(estado), startFrame: original.startFrame + deslocamento, trackId: trackId ?? original.trackId });
+        estado.clipes.push(copia);
+        estado.criados.push(copia.id);
+    }
+}
+
+/**
+ * @param {Estado} estado
+ * @param {Record<string, any>} comando
+ * @param {string} caminho
+ */
+function executar(estado, comando, caminho) {
+    if (!ehObjeto(comando) || typeof comando.tipo !== 'string') {
+        throw new ErroDeComando(CODIGOS_COMANDO.COMANDO_INVALIDO, caminho, 'Comando deve ser um objeto com `tipo`.');
+    }
+    switch (comando.tipo) {
+        case TIPOS_COMANDO.MOVER: {
+            const clipe = obterClipe(estado, comando.clipeId, `${caminho}.clipeId`);
+            clipe.startFrame = exigirQuadro(comando.startFrame, `${caminho}.startFrame`);
+            if (comando.trackId !== undefined) clipe.trackId = comando.trackId;
+            return;
+        }
+        case TIPOS_COMANDO.DIVIDIR: {
+            const clipe = obterClipe(estado, comando.clipeId, `${caminho}.clipeId`);
+            const quadro = exigirQuadro(comando.quadro, `${caminho}.quadro`);
+            const fim = clipe.startFrame + clipe.durationFrames;
+            if (quadro <= clipe.startFrame || quadro >= fim) {
+                throw new ErroDeComando(CODIGOS_COMANDO.QUADRO_FORA_DO_CLIPE, `${caminho}.quadro`, 'O quadro de divisão deve estar estritamente dentro do clipe.');
+            }
+            const duracaoEsq = quadro - clipe.startFrame;
+            const direito = { ...clipe, id: novoIdClipe(estado), startFrame: quadro, sourceOffsetFrame: clipe.sourceOffsetFrame + duracaoEsq, durationFrames: fim - quadro, fadeIn: 0 };
+            clipe.durationFrames = duracaoEsq;
+            clipe.fadeOut = 0;
+            ajustarFades(clipe);
+            ajustarFades(direito);
+            estado.clipes.splice(estado.clipes.indexOf(clipe) + 1, 0, direito);
+            estado.criados.push(direito.id);
+            return;
+        }
+        case TIPOS_COMANDO.REUNIR: {
+            const [esq, dir] = obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`);
+            if (!dir || comando.clipeIds.length !== 2) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.clipeIds`, 'reunir exige exatamente dois clipes.');
+            }
+            const contiguos = esq.trackId === dir.trackId && esq.sourceId === dir.sourceId && esq.gain === dir.gain &&
+                esq.startFrame + esq.durationFrames === dir.startFrame &&
+                esq.sourceOffsetFrame + esq.durationFrames === dir.sourceOffsetFrame;
+            if (!contiguos) {
+                throw new ErroDeComando(CODIGOS_COMANDO.CLIPES_NAO_REUNIVEIS, `${caminho}.clipeIds`, 'Clipes devem ser contíguos no projeto e na fonte, com mesma pista, fonte e ganho.');
+            }
+            esq.durationFrames += dir.durationFrames;
+            esq.fadeOut = dir.fadeOut;
+            ajustarFades(esq);
+            estado.clipes.splice(estado.clipes.indexOf(dir), 1);
+            return;
+        }
+        case TIPOS_COMANDO.APARAR: {
+            const clipe = obterClipe(estado, comando.clipeId, `${caminho}.clipeId`);
+            if (comando.inicioFrame === undefined && comando.fimFrame === undefined) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'aparar exige inicioFrame e/ou fimFrame.');
+            }
+            const fimAtual = clipe.startFrame + clipe.durationFrames;
+            const inicio = comando.inicioFrame === undefined ? clipe.startFrame : exigirQuadro(comando.inicioFrame, `${caminho}.inicioFrame`);
+            const fim = comando.fimFrame === undefined ? fimAtual : exigirQuadro(comando.fimFrame, `${caminho}.fimFrame`);
+            if (fim <= inicio) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'Intervalo aparado vazio ou invertido.');
+            }
+            clipe.sourceOffsetFrame += inicio - clipe.startFrame;
+            clipe.startFrame = inicio;
+            clipe.durationFrames = fim - inicio;
+            if (!ehDuracaoQuadrosValida(clipe.durationFrames) || clipe.sourceOffsetFrame < 0) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, caminho, 'Aparo resulta em intervalo de fonte inválido.');
+            }
+            ajustarFades(clipe);
+            return;
+        }
+        case TIPOS_COMANDO.COPIAR: {
+            const originais = obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`);
+            const destino = exigirQuadro(comando.destinoFrame, `${caminho}.destinoFrame`);
+            const menor = Math.min(...originais.map((c) => c.startFrame));
+            inserirCopias(estado, originais.map((c) => ({ ...c })), destino - menor, comando.trackId);
+            return;
+        }
+        case TIPOS_COMANDO.DUPLICAR: {
+            const originais = obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`);
+            const menor = Math.min(...originais.map((c) => c.startFrame));
+            const maior = Math.max(...originais.map((c) => c.startFrame + c.durationFrames));
+            inserirCopias(estado, originais.map((c) => ({ ...c })), maior - menor, undefined);
+            return;
+        }
+        case TIPOS_COMANDO.EXCLUIR: {
+            const alvos = new Set(obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`));
+            estado.clipes.splice(0, estado.clipes.length, ...estado.clipes.filter((c) => !alvos.has(c)));
+            return;
+        }
+        case TIPOS_COMANDO.ALINHAR: {
+            const alvos = obterClipes(estado, comando.clipeIds, `${caminho}.clipeIds`);
+            const quadro = comando.quadro === undefined ? alvos[0].startFrame : exigirQuadro(comando.quadro, `${caminho}.quadro`);
+            for (const c of alvos) c.startFrame = quadro;
+            return;
+        }
+        case TIPOS_COMANDO.LOTE: {
+            if (!Array.isArray(comando.comandos) || comando.comandos.length === 0) {
+                throw new ErroDeComando(CODIGOS_COMANDO.PARAMETRO_INVALIDO, `${caminho}.comandos`, 'lote exige lista não vazia de comandos.');
+            }
+            comando.comandos.forEach((sub, i) => executar(estado, sub, `${caminho}.comandos[${i}]`));
+            return;
+        }
+        case TIPOS_COMANDO.PATCH:
+            aplicarPatch(estado.clipes, comando, caminho);
+            return;
+        default:
+            throw new ErroDeComando(CODIGOS_COMANDO.COMANDO_INVALIDO, `${caminho}.tipo`, `Tipo de comando desconhecido: "${comando.tipo}".`);
+    }
+}
+
+/**
+ * Aplica um comando sem mutar `documento`. Falha não produz mudança parcial.
+ * @param {ProjetoStudioV1} documento
+ * @param {Record<string, any>} comando
+ * @param {{ gerarId?: (prefixo?: string) => string }} [opcoes]
+ * @returns {ResultadoComando}
+ */
+export function aplicarComando(documento, comando, opcoes = {}) {
+    try {
+        const copia = clonarProjeto(documento);
+        const antigos = structuredClone(copia.clips);
+        const estado = {
+            clipes: copia.clips,
+            gerarId: opcoes.gerarId ?? ((prefixo = 'item') => `${prefixo}-${Math.random().toString(36).slice(2, 10)}`),
+            criados: /** @type {string[]} */ ([]),
+        };
+        executar(estado, comando, '$');
+        const validacao = validarProjeto(copia);
+        if (!validacao.valido) {
+            const primeiro = validacao.problemas[0];
+            return {
+                ok: false,
+                erro: { codigo: CODIGOS_COMANDO.PROJETO_INVALIDO, caminho: primeiro.caminho, mensagem: primeiro.mensagem, problemas: validacao.problemas },
+            };
+        }
+        return {
+            ok: true,
+            documento: copia,
+            inversa: diferencaClipes(copia.clips, antigos),
+            direta: diferencaClipes(antigos, copia.clips),
+            criados: estado.criados,
+        };
+    } catch (erro) {
+        if (erro instanceof ErroDeComando) {
+            return { ok: false, erro: { codigo: erro.codigo, caminho: erro.caminho, mensagem: erro.message } };
+        }
+        throw erro;
+    }
+}
