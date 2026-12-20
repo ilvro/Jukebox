@@ -185,10 +185,11 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
 
 ### ST07 — Plano comum e transporte
 
-- [ ] **ST07a — Compilar eventos de áudio.**
+- [x] **ST07a — Compilar eventos de áudio.**
   - **Depende de:** ST06a e ST03b. **Arquivos:** criar `studio/plano-audio.mjs`, `studio/curvas.mjs`, `tests/studio-plano-audio.test.mjs`.
   - **Como:** `compilarPlano(projeto, { inicioFrame, fimFrame, modo })` devolve eventos com fonte, pista, início relativo, offset, duração, curvas e recursos exigidos. Usar interseção de intervalos, mantendo silêncio inicial e origem da seleção. `modo` distingue escuta de publicação, sobretudo solo. Não criar nós nem arredondar segundos dentro do domínio.
   - **Testes/pronto quando:** seleção no meio de clipe, clipes sobrepostos e soma conhecida; nenhum evento fora da seleção nem referência sem mídia disponível. O plano serve à prévia e ao render. **Commit:** `(feature) compile shared studio audio plans in frames`.
+  - **Nota (13/12/2026):** Implementado em `studio/plano-audio.mjs` (`compilarPlano`, retorna `{ ok, modo, sampleRate, inicioFrame, fimFrame, duracaoFrames, eventos, omitidos, problemas, bloqueado, recursos }`; evento com `clipId, sourceId, trackId, inicioFrame` relativo, `offsetFonteFrame, duracaoFrames, curva, pista { id, gain, pan, grupos[] }`), `studio/curvas.mjs` (`criarCurvaDoClipe`, `recortarCurva`, `ganhoNoQuadro`, `FORMAS_CURVA` com `linear` e `potencia-constante`) e `tests/studio-plano-audio.test.mjs` (8 testes: recorte no meio do clipe, silêncio inicial, bordas, fonte indisponível bloqueia, solo/mudo por modo, soma contra referência independente a 1e-12, fixture de 768.000 quadros). `npm run typecheck` (0 erros) e `npm test` (228/228). Pan não entra na soma de referência (fica para ST08a).
 - [ ] **ST07b — Agendar e descartar a prévia.**
   - **Depende de:** ST07a, ST06b e ST01b. **Arquivos:** criar `studio/transporte.js`, `studio/grafo-audio.js`, `tests/studio-transporte.test.mjs`.
   - **Como:** pin das fontes antes de tocar; escolher origem de relógio com antecedência mínima centralizada, inicialmente 100 ms. Agendar fontes admitidas pelo mesmo contexto; pausa guarda quadro, busca invalida execução e recria fontes. Repetição agenda fronteiras pelo relógio e índice de ciclo, com janela de antecipação; não acumular durações arredondadas. Definir política de suspensão: pausar transporte e pedir retomada, sem recuperar tempo de parede perdido.
