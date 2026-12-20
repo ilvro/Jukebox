@@ -75,6 +75,7 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {string | null} mensagemReligacao
  * @property {string | null} nomeArquivoAtual
  * @property {() => void} atualizarPainelDocumento
+ * @property {(filhos?: HTMLElement[], opcoes?: { erro?: boolean, role?: string, rotulo?: string }) => void} mostrarBannerPacote
  * @property {ReturnType<typeof montarTimeline> | null} timeline
  * @property {ReturnType<typeof criarServicoPicos>} picos
  * @property {ReturnType<typeof criarSessaoEdicao>} sessao
@@ -245,6 +246,11 @@ function renderizarEstruturaBase(host, signal) {
         inputArquivo.value = '';
         inputArquivo.click();
     }, signal);
+    const inputPacote = el('input', { type: 'file', accept: '.jukebox-studio,.zip,application/zip', hidden: true, dataset: { studioEntrada: 'pacote-studio' } });
+    const botaoImportarPacote = botao('importar-pacote', 'Importar pacote (.jukebox-studio)', () => {
+        inputPacote.value = '';
+        inputPacote.click();
+    }, signal);
     const slotEscuta = el('div', { className: 'studio__slot-escuta', dataset: { studioSlot: 'escuta' } });
 
     const cabecalho = el('header', { className: 'studio__cabecalho' },
@@ -253,9 +259,10 @@ function renderizarEstruturaBase(host, signal) {
             el('div', { className: 'studio__identidade' },
                 el('h1', { className: 'studio__titulo', id: 'studio-titulo', textContent: 'Studio' }),
                 el('p', { className: 'studio__subtitulo', textContent: 'Edição e preparação de áudio — a sessão da biblioteca segue preservada.' }))),
-        el('div', { className: 'studio__acoes' }, slotSalvamento, inputArquivo, botaoAbrir, slotEscuta));
+        el('div', { className: 'studio__acoes' }, slotSalvamento, inputArquivo, botaoAbrir, inputPacote, botaoImportarPacote, slotEscuta));
 
     const bannerSalvamento = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'salvamento' } });
+    const bannerPacote = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'pacote' } });
     const bannerEscuta = el('div', { className: 'studio__banner-escuta', hidden: true, dataset: { studioBanner: 'escuta' } });
     const painelDocumento = el('section', { className: 'studio__documento', hidden: true, dataset: { studioPainel: 'documento' } });
     const estadoInicial = el('div', { className: 'studio__estado-inicial' },
@@ -263,7 +270,7 @@ function renderizarEstruturaBase(host, signal) {
         el('p', { textContent: 'A biblioteca, a busca, o player e a cena configurada permanecem preservados enquanto o Studio está aberto.' }),
         el('p', { className: 'studio__dica', textContent: 'Use o botão “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.' }));
     const slotTimeline = el('div', { className: 'studio__slot-timeline', hidden: true, dataset: { studioSlot: 'timeline' } });
-    const corpo = el('section', { className: 'studio__corpo' }, bannerSalvamento, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
+    const corpo = el('section', { className: 'studio__corpo' }, bannerSalvamento, bannerPacote, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
 
     host.append(cabecalho, corpo);
 
@@ -272,12 +279,14 @@ function renderizarEstruturaBase(host, signal) {
         slotSalvamento,
         slotEscuta,
         bannerSalvamento,
+        bannerPacote,
         bannerEscuta,
         estadoInicial,
         painelDocumento,
         slotTimeline,
         corpo,
         inputArquivo,
+        inputPacote,
     };
 }
 
@@ -617,6 +626,36 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
 
     if (montagemAtual && leitura.documento) {
         const docBackup = leitura.documento;
+        barraAcoes.append(botao('exportar-pacote', 'Exportar pacote (.jukebox-studio)', async () => {
+            if (!montagemAtual) return;
+            try {
+                // Carga sob demanda: nunca importado no boot.
+                const { exportarPacoteProjeto, MIME_PACOTE_STUDIO } = await import('./pacote.js');
+                if (!montagemAtual || signal.aborted) return;
+                const res = await exportarPacoteProjeto({
+                    repositorio: montagemAtual.repositorio,
+                    projectId: docBackup.id,
+                    projeto: docBackup,
+                    registroMidias: montagemAtual.registroMidias,
+                    signal,
+                });
+                if (!montagemAtual || signal.aborted) return;
+                if (!res.ok) {
+                    montagemAtual.mostrarBannerPacote([
+                        textoBanner(res.mensagem),
+                        acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => montagemAtual?.mostrarBannerPacote(), signal)),
+                    ], { erro: true, role: 'alert' });
+                    return;
+                }
+                baixarArquivoBinario(res.bytes, res.nomeArquivo, MIME_PACOTE_STUDIO);
+            } catch (erro) {
+                if (signal.aborted) return;
+                montagemAtual?.mostrarBannerPacote([
+                    textoBanner(`Falha ao exportar pacote: ${erro instanceof Error ? erro.message : String(erro)}`),
+                    acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => montagemAtual?.mostrarBannerPacote(), signal)),
+                ], { erro: true, role: 'alert' });
+            }
+        }, signal));
         barraAcoes.append(botao('exportar-backup', 'Exportar backup', async () => {
             if (!montagemAtual) return;
             const backup = await gerarBackupProjeto({
@@ -990,12 +1029,14 @@ export function abrirStudio(opcoes = {}) {
         slotSalvamento,
         slotEscuta,
         bannerSalvamento,
+        bannerPacote,
         bannerEscuta,
         estadoInicial,
         painelDocumento,
         slotTimeline,
         corpo,
         inputArquivo,
+        inputPacote,
     } = renderizarEstruturaBase(host, signal);
 
     let canalInterno = false;
@@ -1086,6 +1127,107 @@ export function abrirStudio(opcoes = {}) {
         aoMensagem: (texto, erro) => montagemAtual?.timeline?.mostrarMensagem(texto, erro),
     });
 
+    /**
+     * @param {HTMLElement[]} [filhos=[]]
+     * @param {{ erro?: boolean, role?: string, rotulo?: string }} [opcoesBanner={}]
+     */
+    const mostrarBannerPacote = (filhos = [], opcoesBanner = {}) => {
+        bannerPacote.textContent = '';
+        bannerPacote.className = opcoesBanner.erro
+            ? 'studio__banner-salvamento studio__banner-salvamento--erro'
+            : 'studio__banner-salvamento';
+        if (filhos.length === 0) {
+            bannerPacote.hidden = true;
+            bannerPacote.removeAttribute('role');
+            bannerPacote.removeAttribute('aria-label');
+            return;
+        }
+        bannerPacote.hidden = false;
+        if (opcoesBanner.role) bannerPacote.setAttribute('role', opcoesBanner.role);
+        if (opcoesBanner.rotulo) bannerPacote.setAttribute('aria-label', opcoesBanner.rotulo);
+        bannerPacote.append(...filhos);
+    };
+
+    /**
+     * @param {Uint8Array} bytesPacote
+     * @param {'recusar' | 'copia' | 'substituir'} estrategiaConflito
+     */
+    const executarImportacaoPacote = async (bytesPacote, estrategiaConflito) => {
+        try {
+            // Carga sob demanda: só quem importa carrega o motor de pacote.
+            const { importarPacoteProjeto, CODIGOS_PACOTE } = await import('./pacote.js');
+            if (signal.aborted) return;
+
+            /** @type {number | null} */
+            let quotaDisponivelBytes = null;
+            if (typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function') {
+                try {
+                    const est = await navigator.storage.estimate();
+                    if (typeof est.quota === 'number' && typeof est.usage === 'number') {
+                        quotaDisponivelBytes = Math.max(0, est.quota - est.usage);
+                    }
+                } catch {
+                    quotaDisponivelBytes = null;
+                }
+            }
+
+            const res = await importarPacoteProjeto({
+                bytes: bytesPacote,
+                repositorio,
+                registroMidias,
+                estrategiaConflito,
+                quotaDisponivelBytes,
+                signal,
+            });
+            if (signal.aborted) return;
+
+            if (!res.ok) {
+                if (res.codigo === CODIGOS_PACOTE.PROJETO_JA_EXISTE) {
+                    mostrarBannerPacote([
+                        textoBanner(res.mensagem),
+                        acoesBanner(
+                            botao('cancelar-importacao-pacote', 'Cancelar', () => mostrarBannerPacote(), signal),
+                            botao('importar-pacote-copia', 'Importar como cópia', () => {
+                                void executarImportacaoPacote(bytesPacote, 'copia');
+                            }, signal, 'primario'),
+                            botao('importar-pacote-substituir', 'Substituir existente', () => {
+                                void executarImportacaoPacote(bytesPacote, 'substituir');
+                            }, signal, 'perigo')
+                        ),
+                    ], { role: 'alertdialog', rotulo: 'Conflito ao importar pacote' });
+                    return;
+                }
+                mostrarBannerPacote([
+                    textoBanner(res.mensagem),
+                    acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => mostrarBannerPacote(), signal)),
+                ], { erro: true, role: 'alert' });
+                return;
+            }
+
+            mostrarBannerPacote();
+            await abrirProjetoDoRepositorioNoStudio(res.projeto.id);
+        } catch (erro) {
+            if (signal.aborted) return;
+            mostrarBannerPacote([
+                textoBanner(`Falha ao importar pacote: ${erro instanceof Error ? erro.message : String(erro)}`),
+                acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => mostrarBannerPacote(), signal)),
+            ], { erro: true, role: 'alert' });
+        }
+    };
+
+    inputPacote.addEventListener('change', async () => {
+        const arquivo = inputPacote.files?.[0];
+        if (!arquivo) return;
+        try {
+            const buffer = await arquivo.arrayBuffer();
+            if (signal.aborted) return;
+            await executarImportacaoPacote(new Uint8Array(buffer), 'recusar');
+        } catch (erro) {
+            if (signal.aborted) return;
+            console.warn('[Studio] Falha ao ler pacote:', erro);
+        }
+    }, { signal });
+
     inputArquivo.addEventListener('change', async () => {
         const arquivo = inputArquivo.files?.[0];
         if (!arquivo) return;
@@ -1171,6 +1313,7 @@ export function abrirStudio(opcoes = {}) {
         reproducao,
         dialogoRender,
         solo: { ids: solo, aoMudar: () => reproducao.aoEdicao('O solo mudou: a prévia foi pausada. Toque para ouvir com o novo solo.') },
+        mostrarBannerPacote,
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
             renderizarPainelDocumento(
