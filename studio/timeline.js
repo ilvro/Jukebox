@@ -30,6 +30,7 @@ import {
 } from './geometria.mjs';
 import { fimDoIntervalo } from './tempo.mjs';
 import { resumirColunas } from './picos.mjs';
+import { escolherIntervaloTocar, normalizarSelecaoRegua } from './reproducao.mjs';
 import {
     CAMPOS_EDITAVEIS,
     clipesDoGrupo,
@@ -56,6 +57,12 @@ const ATRASO_PERSISTENCIA_MS = 250;
  * @property {AbortSignal} signal Desmonta a timeline e seus listeners ao abortar.
  * @property {Armazenamento | null} [armazenamento] Padrão: `localStorage`, se acessível.
  * @property {ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null} [sessao] Edição (ST06b); sem ela a timeline é só de leitura.
+ * @property {{
+ *   tocar: () => Promise<unknown>, alternar: () => Promise<unknown>, pausar: () => unknown, parar: () => Promise<unknown>,
+ *   definirRepetir: (v: boolean) => Promise<unknown>, buscar: (quadro: number) => boolean,
+ *   obterEstado: () => { estado: string, posicaoFrame: number, mensagem: string | null },
+ *   aoMudarEstado: (fn: (s: any) => void) => () => void, aoMudarPosicao: (fn: (p: number) => void) => () => void,
+ * } | null} [reproducao] Controle da prévia (ST07b); sem ele não há botões de reprodução.
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos (ST05b); sem ele, só placeholder.
  */
@@ -120,6 +127,10 @@ export function montarTimeline(opcoes) {
     /** @type {{ gesto: ReturnType<typeof criarGestoArrasto>, ids: string[], x0: number, pointerId: number, iniciado: boolean, previa: { delta: number, ids: string[], recusado: boolean } | null } | null} */
     let gestoAtivo = null;
     let suprimirClique = false;
+    /** @type {{ inicioFrame: number, fimFrame: number } | null} Intervalo marcado na régua (fora do documento). */
+    let selecaoRegua = null;
+    /** @type {{ x0: number, q0: number, pointerId: number, iniciado: boolean } | null} */
+    let arrastoRegua = null;
     let propriedadesAbertas = true;
     let mixerAberto = false;
     let scrollPistas = 0;
@@ -140,6 +151,7 @@ export function montarTimeline(opcoes) {
 
     const picos = opcoes.picos ?? null;
     const sessao = opcoes.sessao ?? null;
+    const reproducao = opcoes.reproducao ?? null;
     const editavel = () => Boolean(sessao) && (opcoes.podeEditar ? opcoes.podeEditar() : true);
 
     host.textContent = '';
@@ -228,12 +240,45 @@ export function montarTimeline(opcoes) {
     rotuloPlayhead.appendChild(inputPlayhead);
     const mensagem = el('span', 'studio__tl-mensagem');
     mensagem.setAttribute('role', 'status');
+    mensagem.setAttribute('aria-live', 'polite');
     mensagem.dataset.studioTl = 'mensagem';
     barraEdicao.append(btnDesfazer, btnRefazer, btnRecuar, btnAvancar, btnDividir, btnDuplicar, btnExcluir, rotuloSeguintes, rotuloSnap, rotuloPlayhead, mensagem);
-    centro.append(barra, barraEdicao, quadro);
+    const barraTransporte = el('div', 'studio__tl-barra studio__tl-barra-transporte');
+    barraTransporte.setAttribute('role', 'toolbar');
+    barraTransporte.setAttribute('aria-label', 'Reprodução da prévia');
+    const btnTocar = botao('Tocar', 'Tocar a seleção da régua, ou do playhead ao fim (Espaço)', 'tocar');
+    const btnParar = botao('Parar', 'Parar a prévia e voltar ao início da seleção', 'parar');
+    const rotuloRepetir = el('label', 'studio__tl-campo');
+    const chkRepetir = /** @type {HTMLInputElement} */ (el('input'));
+    chkRepetir.type = 'checkbox';
+    chkRepetir.dataset.studioTl = 'repetir';
+    rotuloRepetir.append(chkRepetir, ' Repetir seleção');
+    const rotuloSelIni = el('label', 'studio__tl-campo', 'Seleção início ');
+    const inputSelIni = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
+    inputSelIni.type = 'text';
+    inputSelIni.inputMode = 'numeric';
+    inputSelIni.dataset.studioTl = 'selecao-inicio';
+    inputSelIni.setAttribute('aria-label', 'Início da seleção em quadros');
+    rotuloSelIni.appendChild(inputSelIni);
+    const rotuloSelFim = el('label', 'studio__tl-campo', 'fim ');
+    const inputSelFim = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
+    inputSelFim.type = 'text';
+    inputSelFim.inputMode = 'numeric';
+    inputSelFim.dataset.studioTl = 'selecao-fim';
+    inputSelFim.setAttribute('aria-label', 'Fim exclusivo da seleção em quadros');
+    rotuloSelFim.appendChild(inputSelFim);
+    const btnSelAplicar = botao('Marcar', 'Marcar o intervalo digitado na régua', 'selecao-aplicar');
+    const btnSelLimpar = botao('Limpar', 'Limpar a seleção da régua', 'selecao-limpar');
+    barraTransporte.append(btnTocar, btnParar, rotuloRepetir, rotuloSelIni, rotuloSelFim, btnSelAplicar, btnSelLimpar);
+    barraTransporte.hidden = !reproducao;
+    centro.append(barra, barraTransporte, barraEdicao, quadro);
     const linhaPlayhead = el('div', 'studio__tl-playhead');
     linhaPlayhead.setAttribute('aria-hidden', 'true');
     quadro.appendChild(linhaPlayhead);
+    const faixaSelecao = el('div', 'studio__tl-selecao-regua');
+    faixaSelecao.setAttribute('aria-hidden', 'true');
+    faixaSelecao.hidden = true;
+    regua.appendChild(faixaSelecao);
 
     // Lateral: propriedades e mixer recolhíveis.
     const lateral = el('aside', 'studio__tl-lateral');
@@ -365,6 +410,7 @@ export function montarTimeline(opcoes) {
 
     function renderizarRegua() {
         regua.textContent = '';
+        regua.appendChild(faixaSelecao);
         for (const m of marcasDaRegua(vista, larguraPx, projeto.sampleRate)) {
             const marca = el('div', 'studio__tl-marca');
             marca.style.left = `${m.x.toFixed(2)}px`;
@@ -656,6 +702,8 @@ export function montarTimeline(opcoes) {
         renderizarPropriedades();
         atualizarBarra();
         atualizarBarraEdicao();
+        atualizarSelecaoRegua();
+        atualizarBarraTransporte();
         const xPlayhead = quadroParaPixel(playhead, vista);
         linhaPlayhead.hidden = xPlayhead < 0 || xPlayhead > larguraPx;
         linhaPlayhead.style.left = `${(cantoRegua.offsetWidth || 130) + xPlayhead}px`;
@@ -795,6 +843,60 @@ export function montarTimeline(opcoes) {
         agendarRender();
     }
 
+    /** Segue a posição da prévia: atualiza só a linha (leve) e rola a vista se o playhead sair dela. */
+    function seguirPosicao(/** @type {number} */ quadro) {
+        if (!Number.isSafeInteger(quadro) || quadro < 0 || destruida) return;
+        playhead = quadro;
+        if (document.activeElement !== inputPlayhead) inputPlayhead.value = String(quadro);
+        const j = janelaVisivel(vista, larguraPx);
+        if (quadro < j.inicioFrame || quadro >= j.fimFrame) {
+            vista = normalizarVista({ ...vista, inicioFrame: Math.max(0, quadro - Math.round(larguraPx * 0.1 * vista.quadrosPorPixel)) }, larguraPx);
+            mudouVista();
+            return;
+        }
+        linhaPlayhead.hidden = false;
+        linhaPlayhead.style.left = `${(cantoRegua.offsetWidth || 130) + quadroParaPixel(quadro, vista)}px`;
+    }
+
+    function atualizarSelecaoRegua() {
+        if (!selecaoRegua) {
+            faixaSelecao.hidden = true;
+            return;
+        }
+        const x0 = Math.max(0, quadroParaPixel(selecaoRegua.inicioFrame, vista));
+        const x1 = Math.min(larguraPx, quadroParaPixel(selecaoRegua.fimFrame, vista));
+        faixaSelecao.hidden = x1 <= x0;
+        faixaSelecao.style.left = `${x0}px`;
+        faixaSelecao.style.width = `${Math.max(0, x1 - x0)}px`;
+        faixaSelecao.title = `Seleção: quadros ${selecaoRegua.inicioFrame} a ${selecaoRegua.fimFrame}`;
+    }
+
+    /** @param {{ inicioFrame: number, fimFrame: number } | null} sel */
+    function definirSelecaoRegua(sel) {
+        selecaoRegua = sel;
+        inputSelIni.value = sel ? String(sel.inicioFrame) : '';
+        inputSelFim.value = sel ? String(sel.fimFrame) : '';
+        inputSelIni.setAttribute('aria-invalid', 'false');
+        inputSelFim.setAttribute('aria-invalid', 'false');
+        agendarRender();
+    }
+
+    function atualizarBarraTransporte() {
+        if (!reproducao) return;
+        const st = reproducao.obterEstado();
+        const tocando = st.estado === 'tocando';
+        btnTocar.textContent = tocando ? 'Pausar' : 'Tocar';
+        btnTocar.setAttribute('aria-label', tocando ? 'Pausar a prévia (Espaço)' : 'Tocar a seleção da régua, ou do playhead ao fim (Espaço)');
+        btnTocar.disabled = st.estado === 'preparando' || st.estado === 'fechado';
+        btnParar.disabled = st.estado === 'parado' || st.estado === 'fechado';
+    }
+
+    /** Intervalo que "Tocar" usaria agora (mesma regra para botão, Espaço e teste). */
+    function obterIntervaloTocar() {
+        const r = escolherIntervaloTocar({ selecao: selecaoRegua, playhead, fimClipes: fimDosClipes(projeto.clips) });
+        return r.ok ? { ...r, posicaoFrame: playhead } : r;
+    }
+
     function atualizarBarraEdicao() {
         const pode = editavel();
         const tem = selecionados.size > 0;
@@ -852,11 +954,74 @@ export function montarTimeline(opcoes) {
             aplicarPlayheadDigitado();
         }
     }, { signal });
+    // Régua: clique move o playhead (e busca na prévia), Shift+clique ou arrasto marca o intervalo.
     regua.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         const ret = regua.getBoundingClientRect();
-        definirPlayhead(pixelParaQuadro(e.clientX - ret.left, vista));
+        const q = pixelParaQuadro(e.clientX - ret.left, vista);
+        if (e.shiftKey) {
+            const sel = normalizarSelecaoRegua(playhead, q);
+            definirSelecaoRegua(sel);
+            if (!sel) mostrarMensagem('Seleção vazia: escolha um quadro diferente do playhead.', true);
+            return;
+        }
+        arrastoRegua = { x0: e.clientX, q0: q, pointerId: e.pointerId, iniciado: false };
+        try { regua.setPointerCapture(e.pointerId); } catch { /* ambiente sem captura */ }
     }, { signal });
+    regua.addEventListener('pointermove', (e) => {
+        if (!arrastoRegua || arrastoRegua.pointerId !== e.pointerId) return;
+        if (!arrastoRegua.iniciado && Math.abs(e.clientX - arrastoRegua.x0) < 4) return;
+        arrastoRegua.iniciado = true;
+        const ret = regua.getBoundingClientRect();
+        definirSelecaoRegua(normalizarSelecaoRegua(arrastoRegua.q0, pixelParaQuadro(e.clientX - ret.left, vista)));
+    }, { signal });
+    const fimArrastoRegua = (/** @type {PointerEvent} */ e) => {
+        const a = arrastoRegua;
+        if (!a || a.pointerId !== e.pointerId) return;
+        arrastoRegua = null;
+        if (!a.iniciado && e.type === 'pointerup') {
+            definirPlayhead(a.q0);
+            if (reproducao) reproducao.buscar(a.q0);
+        }
+    };
+    regua.addEventListener('pointerup', fimArrastoRegua, { signal });
+    regua.addEventListener('pointercancel', () => { arrastoRegua = null; }, { signal });
+
+    function aplicarSelecaoDigitada() {
+        const a = lerQuadroDigitado(inputSelIni.value);
+        const b = lerQuadroDigitado(inputSelFim.value);
+        inputSelIni.setAttribute('aria-invalid', a === null ? 'true' : 'false');
+        inputSelFim.setAttribute('aria-invalid', b === null ? 'true' : 'false');
+        if (a === null || b === null) {
+            mostrarMensagem('Informe início e fim como números inteiros de quadros.', true);
+            return;
+        }
+        const sel = normalizarSelecaoRegua(a, b);
+        if (!sel) {
+            mostrarMensagem('A seleção precisa ter início diferente do fim.', true);
+            return;
+        }
+        definirSelecaoRegua(sel);
+        mostrarMensagem(`Seleção marcada: quadros ${sel.inicioFrame} a ${sel.fimFrame}.`);
+    }
+    btnSelAplicar.addEventListener('click', aplicarSelecaoDigitada, { signal });
+    for (const campo of [inputSelIni, inputSelFim]) {
+        campo.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                aplicarSelecaoDigitada();
+            }
+        }, { signal });
+    }
+    btnSelLimpar.addEventListener('click', () => {
+        definirSelecaoRegua(null);
+        mostrarMensagem('Seleção da régua limpa.');
+    }, { signal });
+    btnTocar.addEventListener('click', () => { void reproducao?.alternar(); }, { signal });
+    btnParar.addEventListener('click', () => { void reproducao?.parar(); }, { signal });
+    chkRepetir.addEventListener('change', () => { void reproducao?.definirRepetir(chkRepetir.checked); }, { signal });
+    const cancelarPosicao = reproducao ? reproducao.aoMudarPosicao(seguirPosicao) : null;
+    const cancelarEstadoReproducao = reproducao ? reproducao.aoMudarEstado(() => agendarRender()) : null;
 
     btnMenos.addEventListener('click', () => zoomNoCentro(FATOR_ZOOM_PASSO), { signal });
     btnMais.addEventListener('click', () => zoomNoCentro(1 / FATOR_ZOOM_PASSO), { signal });
@@ -946,15 +1111,11 @@ export function montarTimeline(opcoes) {
                 const t = e.target;
                 if (t instanceof HTMLElement && t.dataset.clipeId) selecionar(t.dataset.clipeId, { focar: true });
             },
-            ' ': () => {
-                const t = e.target;
-                if (t instanceof HTMLElement && t.dataset.clipeId) selecionar(t.dataset.clipeId, { focar: true });
-            },
         };
         const acao = mapa[e.key];
         if (!acao) return;
         // Enter/Espaço em botões da barra mantêm o comportamento nativo.
-        if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLElement && e.target.dataset.clipeId)) return;
+        if (e.key === 'Enter' && !(e.target instanceof HTMLElement && e.target.dataset.clipeId)) return;
         e.preventDefault();
         acao();
     }, { signal });
@@ -1109,6 +1270,8 @@ export function montarTimeline(opcoes) {
         observador?.disconnect();
         observador = null;
         cancelarPicos?.();
+        cancelarPosicao?.();
+        cancelarEstadoReproducao?.();
         host.textContent = '';
     }
     signal.addEventListener('abort', destruir, { once: true });
@@ -1158,6 +1321,8 @@ export function montarTimeline(opcoes) {
         },
         desfazer,
         refazer,
+        obterIntervaloTocar,
+        mostrarMensagem,
         definirPlayhead,
         obterPlayhead: () => playhead,
         pixelParaQuadro: (/** @type {number} */ px) => pixelParaQuadro(px, vista),

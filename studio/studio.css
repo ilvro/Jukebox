@@ -797,3 +797,26 @@
     outline: 2px solid var(--mc-foco, #7ab7ff);
     outline-offset: 2px;
 }
+
+/* Reprodução da prévia (ST07b, interface) */
+.studio .studio__tl-barra-transporte[hidden] {
+    display: none;
+}
+
+.studio .studio__tl-selecao-regua {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: rgba(122, 183, 255, 0.28);
+    border-left: 1px solid #7ab7ff;
+    border-right: 1px solid #7ab7ff;
+    pointer-events: none;
+}
+
+.studio .studio__tl-selecao-regua[hidden] {
+    display: none;
+}
+
+.studio .studio__tl-regua {
+    cursor: pointer;
+}

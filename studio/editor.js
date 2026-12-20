@@ -31,6 +31,8 @@ import { criarServicoPicos } from './picos.js';
 import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
 import { alvoEditavel } from '../superficie.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
+import { criarFontesPcmDeMidias, criarTransporte } from './transporte.js';
+import { criarControleReproducao } from './reproducao.js';
 import {
     abrirProjetoComDiagnostico,
     gerarBackupProjeto,
@@ -76,6 +78,8 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {ReturnType<typeof montarTimeline> | null} timeline
  * @property {ReturnType<typeof criarServicoPicos>} picos
  * @property {ReturnType<typeof criarSessaoEdicao>} sessao
+ * @property {ReturnType<typeof criarTransporte>} transporte
+ * @property {ReturnType<typeof criarControleReproducao>} reproducao
  * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
  */
@@ -346,6 +350,17 @@ function atualizarTimeline(slot, corpo, signal) {
     montagemAtual.timelineAbort = controle;
     montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal, picos: montagemAtual.picos,
         sessao: montagemAtual.sessao,
+        reproducao: {
+            tocar: () => montagemAtual?.reproducao.tocar() ?? Promise.resolve(null),
+            alternar: () => montagemAtual?.reproducao.alternar() ?? Promise.resolve(null),
+            pausar: () => montagemAtual?.reproducao.pausar(),
+            parar: () => montagemAtual?.reproducao.parar() ?? Promise.resolve(false),
+            definirRepetir: (v) => montagemAtual?.reproducao.definirRepetir(v) ?? Promise.resolve(null),
+            buscar: (q) => montagemAtual?.reproducao.buscar(q) ?? false,
+            obterEstado: () => montagemAtual?.transporte.obterEstado() ?? { estado: 'parado', posicaoFrame: 0, mensagem: null },
+            aoMudarEstado: (fn) => montagemAtual?.transporte.aoMudarEstado(fn) ?? (() => {}),
+            aoMudarPosicao: (fn) => montagemAtual?.transporte.aoMudarPosicao(fn) ?? (() => {}),
+        },
         podeEditar: () => Boolean(montagemAtual?.documentoAtual && !montagemAtual.documentoAtual.somenteLeitura),
     });
 }
@@ -828,6 +843,7 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
             btnCancelar.dataset.studioAcao = 'cancelar-simultaneo';
             btnCancelar.textContent = 'Cancelar';
             btnCancelar.addEventListener('click', () => {
+                montagemAtual?.reproducao.cancelarPendente();
                 escuta.cancelarConfirmacao();
             }, { signal });
 
@@ -837,7 +853,9 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
             btnConfirmar.dataset.studioAcao = 'confirmar-simultaneo';
             btnConfirmar.textContent = 'Ouvir simultaneamente';
             btnConfirmar.addEventListener('click', () => {
-                void escuta.iniciar({ permitirSimultaneo: true });
+                // Com um pedido de prévia pendente, confirma e toca; senão só inicia a escuta.
+                if (montagemAtual?.reproducao.temPendente()) void montagemAtual.reproducao.confirmarSimultaneo();
+                else void escuta.iniciar({ permitirSimultaneo: true });
             }, { signal });
 
             acoes.append(btnCancelar, btnConfirmar);
@@ -1090,6 +1108,7 @@ export function carregarDocumentoNoStudio(entrada, opcoes = {}) {
     if (montagemAtual) {
         // O histórico não atravessa a reabertura (AVISO_HISTORICO_REABERTURA).
         montagemAtual.sessao.reiniciar();
+        void montagemAtual.reproducao.parar();
         montagemAtual.documentoAtual = leitura;
         montagemAtual.nomeArquivoAtual = opcoes.nomeArquivo ?? null;
         if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.SUPORTADA && leitura.documento) {
@@ -1159,6 +1178,7 @@ export function cancelarDocumentoStudio() {
     montagemAtual.mensagemReligacao = null;
     montagemAtual.nomeArquivoAtual = null;
     montagemAtual.sessao.reiniciar();
+    void montagemAtual.reproducao.parar();
     montagemAtual.salvamento.definirProjeto(null);
     montagemAtual.atualizarPainelDocumento();
     return true;
@@ -1263,17 +1283,45 @@ export function abrirStudio(opcoes = {}) {
         registroMidias,
     });
 
-    const picos = criarServicoPicos({
-        registroMidias,
-        decodificador: criarDecodificadorStudio({ registroMidias }),
-    });
-    // Edição: cada comando confirmado vira uma alteração do documento (autosave da ST04b).
-    const sessao = criarSessaoEdicao({
-        obterDocumento: () => salvamento.obterProjetoAtual(),
-        registrar: (documento) => registrarAlteracaoDocumentoStudio(documento, { autosave: true }),
-    });
+    const decodificador = criarDecodificadorStudio({ registroMidias });
+    const picos = criarServicoPicos({ registroMidias, decodificador });
     const escuta = criarEscutaPrivada();
     ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal);
+
+    // Transporte da prévia: um por montagem, sobre a escuta privada e o PCM do registro de mídias.
+    const taxaAtual = () => salvamento.obterProjetoAtual()?.sampleRate ?? 48000;
+    const transporte = criarTransporte({
+        escuta,
+        obterProjeto: () => /** @type {import('./projeto.mjs').ProjetoStudioV1} */ (salvamento.obterProjetoAtual()),
+        fontesPcm: {
+            obterPcm: (f) => criarFontesPcmDeMidias(registroMidias, taxaAtual()).obterPcm(f),
+            pinar: (f, dono) => criarFontesPcmDeMidias(registroMidias, taxaAtual()).pinar(f, dono),
+            despinar: (f, dono) => criarFontesPcmDeMidias(registroMidias, taxaAtual()).despinar(f, dono),
+        },
+    });
+    const reproducao = criarControleReproducao({
+        transporte,
+        obterProjeto: () => salvamento.obterProjetoAtual(),
+        obterIntervalo: () => montagemAtual?.timeline?.obterIntervaloTocar() ?? { ok: false, mensagem: 'Abra um projeto para tocar.' },
+        prepararFonte: (f, taxa) => decodificador.prepararFonte({ hash: f.hash, sampleRateAlvo: taxa }),
+        temPcm: (f, taxa) => Boolean(registroMidias.obterDerivadoPcm({ hash: f.hash, sampleRate: taxa })),
+        aoMensagem: (texto, erro) => montagemAtual?.timeline?.mostrarMensagem(texto, erro),
+    });
+    // Recusas e suspensões do transporte viram mensagem textual (região aria-live da timeline).
+    transporte.aoMudarEstado((snap) => {
+        if (snap.mensagem) montagemAtual?.timeline?.mostrarMensagem(snap.mensagem, true);
+    });
+
+    // Edição: cada comando confirmado vira uma alteração do documento (autosave da ST04b).
+    // Editar durante a prévia a pausa; ela recompila o plano ao tocar de novo.
+    const sessao = criarSessaoEdicao({
+        obterDocumento: () => salvamento.obterProjetoAtual(),
+        registrar: (documento) => {
+            const ok = registrarAlteracaoDocumentoStudio(documento, { autosave: true });
+            if (ok) reproducao.aoEdicao();
+            return ok;
+        },
+    });
 
     inputArquivo.addEventListener('change', async () => {
         const arquivo = inputArquivo.files?.[0];
@@ -1289,6 +1337,20 @@ export function abrirStudio(opcoes = {}) {
     }, { signal });
 
     host.hidden = false;
+
+    // Espaço alterna tocar/pausar. Listener no host (não no document); botões, campos e resumos
+    // mantêm o próprio uso da tecla, exceto os clipes da timeline.
+    host.addEventListener('keydown', (event) => {
+        if (event.key !== ' ' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+        const alvo = /** @type {any} */ (event.target);
+        if (alvoEditavel(alvo)) return;
+        const tag = typeof alvo?.tagName === 'string' ? alvo.tagName.toUpperCase() : '';
+        const ehClipe = Boolean(alvo?.dataset?.clipeId);
+        if (!ehClipe && ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY', 'A'].includes(tag)) return;
+        if (!montagemAtual?.timeline) return;
+        event.preventDefault();
+        void montagemAtual.reproducao.alternar();
+    }, { signal });
 
     // Desfazer/refazer: listener no host do Studio (não no document); campos de texto mantêm o desfazer nativo.
     host.addEventListener('keydown', (event) => {
@@ -1343,6 +1405,8 @@ export function abrirStudio(opcoes = {}) {
         timelineAbort: null,
         picos,
         sessao,
+        transporte,
+        reproducao,
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
             renderizarPainelDocumento(
@@ -1369,6 +1433,7 @@ export function abrirStudio(opcoes = {}) {
     registrarDescartavelStudio(() => {
         desmontarTimeline();
         picos.destruir();
+        transporte.fechar();
     });
     registrarDescartavelStudio(() => {
         salvamento.fechar();
