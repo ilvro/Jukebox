@@ -4,6 +4,7 @@
 // O pan segue `StereoPannerNode` (mono: x = (pan + 1) / 2; estéreo: x = pan <= 0 ? pan + 1 : pan).
 
 import { ganhoNoQuadro } from './curvas.mjs';
+import { avaliarVertices, verticesDaAutomacao } from './automacao.mjs';
 
 /**
  * Ganhos do pan para um barramento de `canais` canais.
@@ -58,9 +59,12 @@ export function avaliarMix(plano, obterCanais, opcoes = {}) {
             }
         }
         const ganhoGrupos = pista.grupos.reduce((m, g) => m * g.gain, 1);
-        const escala = pista.gain * ganhoGrupos;
-        const k = ganhosDePan(pista.pan, n);
+        const vGain = verticesDaAutomacao(pista.automacao.gain, pista.gain, 'gain');
+        const vPan = verticesDaAutomacao(pista.automacao.pan, pista.pan, 'pan');
+        let k = ganhosDePan(pista.pan, n);
         for (let i = 0; i < frames; i += 1) {
+            if (vPan.length > 0) k = ganhosDePan(avaliarVertices(vPan, pista.pan, de + i), n);
+            const escala = (vGain.length > 0 ? avaliarVertices(vGain, pista.gain, de + i) : pista.gain) * ganhoGrupos;
             const l = somaL[i] * escala;
             const r = somaR ? somaR[i] * escala : 0;
             saidaL[i] += k.ll * l + k.lr * r;

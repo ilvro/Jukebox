@@ -16,6 +16,10 @@
 //   alinhar   { clipeIds, quadro? }                  início de todos em `quadro` (padrão: o do primeiro)
 //   crossfade { clipeIds: [a, b], curva? }           dois clipes parcialmente sobrepostos na mesma pista
 //   mixer     { ajustes: [{ alvo: 'pista' | 'grupo', id, campo: 'gain' | 'pan' | 'muted', valor }] }   pan só em pistas
+//   ponto-automacao         { pistaId, parametro: 'gain' | 'pan', frame, valor, interpolacao?: 'degrau' | 'linear' }
+//                           define o ponto do quadro (substitui o que já existir ali); padrão `linear`
+//   remover-ponto-automacao { pistaId, parametro, frame }
+//   automacao               { pistaId, pontos }   substitui a lista inteira (usado pelas inversas e pelo lote da UI)
 //   lote      { comandos }                           composto atômico
 //   patch     { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
 
@@ -23,6 +27,7 @@ import { clonarProjeto, criarClipe } from './projeto.mjs';
 import { ehObjetoSimples, validarProjeto } from './validacao.mjs';
 import { ehDuracaoQuadrosValida, ehQuadroValido } from './tempo.mjs';
 import { FORMAS_CURVA } from './curvas.mjs';
+import { PARAMETROS_AUTOMACAO, problemasDePontos } from './automacao.mjs';
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} ProjetoStudioV1 */
 /** @typedef {import('./projeto.mjs').ClipeProjeto} ClipeProjeto */
@@ -43,6 +48,9 @@ export const TIPOS_COMANDO = Object.freeze({
     ALINHAR: 'alinhar',
     CROSSFADE: 'crossfade',
     MIXER: 'mixer',
+    PONTO_AUTOMACAO: 'ponto-automacao',
+    REMOVER_PONTO_AUTOMACAO: 'remover-ponto-automacao',
+    AUTOMACAO: 'automacao',
     LOTE: 'lote',
     PATCH: 'patch',
 });
@@ -183,6 +191,34 @@ function diferencaMixer(de, para) {
         }
     }
     return ajustes;
+}
+
+/**
+ * Comandos `automacao` que restauram a lista de pontos de `de` nas pistas cuja automação difere em `para`.
+ * @param {ProjetoStudioV1} de
+ * @param {ProjetoStudioV1} para
+ * @returns {Record<string, any>[]}
+ */
+function diferencaAutomacao(de, para) {
+    const mapa = new Map(para.tracks.map((p) => [p.id, p]));
+    return de.tracks
+        .filter((p) => mapa.has(p.id) && !iguais(p.automation, mapa.get(p.id)?.automation))
+        .map((p) => ({ tipo: TIPOS_COMANDO.AUTOMACAO, pistaId: p.id, pontos: structuredClone(p.automation) }));
+}
+
+/** Ordem canônica da lista: parâmetro (gain, pan) e quadro. */
+const ordenarPontos = (/** @type {import('./automacao.mjs').PontoAutomacao[]} */ pontos) =>
+    pontos.sort((a, b) => PARAMETROS_AUTOMACAO.indexOf(a.parametro) - PARAMETROS_AUTOMACAO.indexOf(b.parametro) || a.frame - b.frame);
+
+/**
+ * @param {Estado} estado
+ * @param {Record<string, any>} comando
+ * @param {string} caminho
+ */
+function obterPistaDeAutomacao(estado, comando, caminho) {
+    const pista = estado.pistas.find((p) => p.id === comando.pistaId);
+    if (!pista) parametroInvalido(`${caminho}.pistaId`, `Pista "${comando.pistaId}" não existe.`);
+    return pista;
 }
 
 /**
@@ -415,6 +451,31 @@ function executar(estado, comando, caminho) {
             });
             return;
         }
+        case TIPOS_COMANDO.PONTO_AUTOMACAO:
+        case TIPOS_COMANDO.REMOVER_PONTO_AUTOMACAO: {
+            const pista = obterPistaDeAutomacao(estado, comando, caminho);
+            const ponto = { parametro: comando.parametro, frame: comando.frame, valor: comando.valor, interpolacao: comando.interpolacao ?? 'linear' };
+            const remover = comando.tipo === TIPOS_COMANDO.REMOVER_PONTO_AUTOMACAO;
+            const invalido = problemasDePontos([remover ? { ...ponto, valor: 0 } : ponto])[0];
+            if (invalido) parametroInvalido(`${caminho}.${invalido.campo}`, invalido.mensagem);
+            const indice = pista.automation.findIndex((p) => p.parametro === ponto.parametro && p.frame === ponto.frame);
+            if (remover) {
+                if (indice < 0) parametroInvalido(caminho, `Não há ponto de ${ponto.parametro} no quadro ${ponto.frame}.`);
+                pista.automation.splice(indice, 1);
+            } else if (indice >= 0) {
+                pista.automation[indice] = /** @type {any} */ (ponto);
+            } else {
+                pista.automation.push(/** @type {any} */ (ponto));
+            }
+            ordenarPontos(pista.automation);
+            return;
+        }
+        case TIPOS_COMANDO.AUTOMACAO: {
+            const pista = obterPistaDeAutomacao(estado, comando, caminho);
+            if (!Array.isArray(comando.pontos)) parametroInvalido(`${caminho}.pontos`, 'automacao exige a lista de pontos.');
+            pista.automation = structuredClone(comando.pontos);
+            return;
+        }
         case TIPOS_COMANDO.LOTE: {
             if (!Array.isArray(comando.comandos) || comando.comandos.length === 0) {
                 parametroInvalido(`${caminho}.comandos`, 'lote exige lista não vazia de comandos.');
@@ -460,17 +521,21 @@ export function aplicarComando(documento, comando, opcoes = {}) {
         const inversaClipes = diferencaClipes(copia.clips, documento.clips);
         const diretaClipes = diferencaClipes(documento.clips, copia.clips);
         const clipesMudaram = inversaClipes.remover.length > 0 || inversaClipes.inserir.length > 0;
-        /** Com mudança de mix, a inversa restaura também os valores antigos de pistas/grupos. */
-        const compor = (/** @type {Record<string, any>} */ patch, /** @type {unknown[]} */ ajustes) => {
-            if (ajustes.length === 0) return patch;
-            const mixer = { tipo: TIPOS_COMANDO.MIXER, ajustes };
-            return clipesMudaram ? { tipo: TIPOS_COMANDO.LOTE, comandos: [patch, mixer] } : mixer;
+        /** Com mudança de mix ou de automação, a inversa restaura também os valores antigos das pistas/grupos. */
+        const compor = (/** @type {Record<string, any>} */ patch, /** @type {unknown[]} */ ajustes, /** @type {Record<string, any>[]} */ automacoes) => {
+            const partes = [
+                ...(clipesMudaram ? [patch] : []),
+                ...(ajustes.length > 0 ? [{ tipo: TIPOS_COMANDO.MIXER, ajustes }] : []),
+                ...automacoes,
+            ];
+            if (partes.length === 0) return patch;
+            return partes.length === 1 ? partes[0] : { tipo: TIPOS_COMANDO.LOTE, comandos: partes };
         };
         return {
             ok: true,
             documento: copia,
-            inversa: compor(inversaClipes, diferencaMixer(documento, copia)),
-            direta: compor(diretaClipes, diferencaMixer(copia, documento)),
+            inversa: compor(inversaClipes, diferencaMixer(documento, copia), diferencaAutomacao(documento, copia)),
+            direta: compor(diretaClipes, diferencaMixer(copia, documento), diferencaAutomacao(copia, documento)),
             criados: estado.criados,
         };
     } catch (erro) {

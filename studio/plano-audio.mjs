@@ -4,6 +4,7 @@
 import { DISPONIBILIDADE_FONTE } from './projeto.mjs';
 import { estimarBytesPcm } from './recursos.mjs';
 import { criarCurvaDoClipe, recortarCurva } from './curvas.mjs';
+import { pontosDoParametro } from './automacao.mjs';
 import { ehIntervaloValido, intersecaoIntervalos } from './tempo.mjs';
 
 export const MODO_PLANO = Object.freeze({
@@ -45,6 +46,10 @@ export const MOTIVO_OMISSAO = Object.freeze({
  * @property {number} pan
  * @property {number} canais Canais do barramento da pista: máximo dos canais das fontes dos seus eventos, limitado a 2.
  * @property {{ id: string, gain: number }[]} grupos Ancestrais do mais próximo até a raiz.
+ * @property {{ gain: PontoAutomacao[], pan: PontoAutomacao[] }} automacao Pontos da pista por parâmetro, ordenados, com
+ *   `frame` relativo à origem da seleção (pode ser negativo). `gain`/`pan` da pista são o valor base.
+ *
+ * @typedef {import('./automacao.mjs').PontoAutomacao} PontoAutomacao
  *
  * @typedef {Object} ProblemaPlano
  * @property {string} codigo
@@ -187,7 +192,11 @@ export function compilarPlano(projeto, opcoes) {
         const atual = mapaPistas.get(e.trackId);
         const canais = Math.min(2, Math.max(1, e.canais));
         if (atual) atual.canais = Math.max(atual.canais, canais);
-        else mapaPistas.set(e.trackId, { id: e.pista.id, gain: e.pista.gain, pan: e.pista.pan, canais, grupos: e.pista.grupos });
+        else {
+            const pontos = /** @type {import('./projeto.mjs').PistaProjeto} */ (pistas.get(e.trackId)).automation;
+            const relativos = (/** @type {'gain' | 'pan'} */ nome) => pontosDoParametro(pontos, nome).map((p) => ({ ...p, frame: p.frame - inicioFrame }));
+            mapaPistas.set(e.trackId, { id: e.pista.id, gain: e.pista.gain, pan: e.pista.pan, canais, grupos: e.pista.grupos, automacao: { gain: relativos('gain'), pan: relativos('pan') } });
+        }
     }
     const pistasPlano = projeto.tracks.filter((p) => mapaPistas.has(p.id)).map((p) => /** @type {PistaDoPlano} */ (mapaPistas.get(p.id)));
 
@@ -225,12 +234,12 @@ function recusa(codigo, mensagem) {
 /**
  * Indica se o barramento da pista precisa de `StereoPannerNode`: pan diferente de zero, ou fonte mono
  * (a lei de pan de potência constante também define o centro mono, -3 dB por canal).
- * Barramento estéreo com pan 0 é identidade e dispensa o nó.
- * @param {{ pan: number, canais: number }} pista
+ * Barramento estéreo com pan 0 e sem automação de pan é identidade e dispensa o nó.
+ * @param {{ pan: number, canais: number, automacao?: { pan: unknown[] } }} pista
  * @returns {boolean}
  */
 export function pistaPrecisaPanner(pista) {
-    return pista.pan !== 0 || pista.canais === 1;
+    return pista.pan !== 0 || pista.canais === 1 || (pista.automacao?.pan.length ?? 0) > 0;
 }
 
 /**

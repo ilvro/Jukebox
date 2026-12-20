@@ -4,6 +4,7 @@
 // funções de quadro, nunca de somas de durações arredondadas.
 
 import { pontosDaCurva, recortarCurva } from './curvas.mjs';
+import { avaliarVertices, verticesDaAutomacao } from './automacao.mjs';
 import { pistaPrecisaPanner } from './plano-audio.mjs';
 
 /** Janela do analisador de medição, em amostras (~85 ms a 48 kHz). */
@@ -108,6 +109,8 @@ export function criarExecucaoAudio(ctx, destino) {
     const barramentos = new Map();
     /** @type {Map<string, any>} nó de ganho de cada grupo */
     const nosGrupo = new Map();
+    /** @type {Map<string, { gain: any, pan: any }>} AudioParams automáveis de cada pista */
+    const params = new Map();
 
     /** Taps de medição (AnalyserNode só lê; não altera o som). @type {Map<string, { analisador: any, origem: any, amostras: Float32Array }>} */
     const taps = new Map();
@@ -187,12 +190,15 @@ export function criarExecucaoAudio(ctx, destino) {
         soma.channelCountMode = 'explicit';
         soma.channelInterpretation = 'speakers';
         let saida = soma;
+        let pan = null;
         if (pistaPrecisaPanner(pista)) {
             const panner = fixo(ctx.createStereoPanner());
             panner.pan.value = pista.pan;
             soma.connect(panner);
             saida = panner;
+            pan = panner.pan;
         }
+        params.set(pista.id, { gain: soma.gain, pan });
         saida.connect(pista.grupos.length > 0 ? noDoGrupo(pista.grupos, 0) : destino);
         criarTap(pista.id, saida);
         barramentos.set(pista.id, soma);
@@ -213,6 +219,30 @@ export function criarExecucaoAudio(ctx, destino) {
     }
 
     /**
+     * Automação da pista em `[deFrame, ateFrame)`: valor efetivo em `deFrame` (igual ao de uma execução desde o
+     * início) e os vértices da curva dali em diante. Um salto (dois vértices no mesmo quadro) vira `setValueAtTime`.
+     * @param {import('./plano-audio.mjs').PistaDoPlano} pista
+     * @param {number} deFrame
+     * @param {number} ateFrame
+     * @param {(frame: number) => number} instante
+     */
+    function agendarAutomacao(pista, deFrame, ateFrame, instante) {
+        const alvo = /** @type {{ gain: any, pan: any }} */ (params.get(pista.id));
+        for (const nome of /** @type {const} */ (['gain', 'pan'])) {
+            const pontos = pista.automacao[nome];
+            const param = alvo[nome];
+            if (pontos.length === 0 || !param) continue;
+            const vertices = verticesDaAutomacao(pontos, pista[nome], nome);
+            param.setValueAtTime(avaliarVertices(vertices, pista[nome], deFrame), instante(deFrame));
+            vertices.forEach((v, i) => {
+                if (v.frame <= deFrame || v.frame >= ateFrame) return;
+                if (i > 0 && vertices[i - 1].frame === v.frame) param.setValueAtTime(v.valor, instante(v.frame));
+                else param.linearRampToValueAtTime(v.valor, instante(v.frame));
+            });
+        }
+    }
+
+    /**
      * Agenda os eventos do plano recortados a `[deFrame, ateFrame)` (quadros relativos ao plano).
      * @param {{
      *   plano: import('./plano-audio.mjs').PlanoAudio,
@@ -229,6 +259,8 @@ export function criarExecucaoAudio(ctx, destino) {
         criarTap(TAP_MESTRE, destino);
         const taxa = plano.sampleRate;
         let agendados = 0;
+        /** @type {Set<import('./plano-audio.mjs').PistaDoPlano>} */
+        const pistasAgendadas = new Set();
         for (const ev of plano.eventos) {
             const ini = Math.max(ev.inicioFrame, deFrame);
             const fim = Math.min(ev.inicioFrame + ev.duracaoFrames, ateFrame);
@@ -249,6 +281,7 @@ export function criarExecucaoAudio(ctx, destino) {
             }
             fonte.connect(ganho);
             ganho.connect(barramentoDaPista(pista));
+            pistasAgendadas.add(pista);
             const par = { fonte, ganho };
             nos.add(par);
             fonte.onended = () => {
@@ -259,6 +292,7 @@ export function criarExecucaoAudio(ctx, destino) {
             fonte.start(when, (ev.offsetFonteFrame + corte) / taxa, duracao / taxa);
             agendados += 1;
         }
+        for (const pista of pistasAgendadas) agendarAutomacao(pista, deFrame, ateFrame, instanteDoQuadro);
         return agendados;
     }
 
@@ -279,6 +313,7 @@ export function criarExecucaoAudio(ctx, destino) {
         nosFixos.clear();
         barramentos.clear();
         nosGrupo.clear();
+        params.clear();
     }
 
     return {

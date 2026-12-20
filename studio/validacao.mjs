@@ -3,6 +3,7 @@
 
 import { DISPONIBILIDADE_FONTE, VERSAO_ESQUEMA_ATUAL } from './projeto.mjs';
 import { FORMAS_CURVA } from './curvas.mjs';
+import { problemasDePontos } from './automacao.mjs';
 import {
     ehDuracaoQuadrosValida,
     ehInteiroSeguro,
@@ -39,6 +40,8 @@ export const CODIGOS_VALIDACAO = Object.freeze({
     FADE_INVALIDO: 'FADE_INVALIDO',
     FADE_EXCEDE_DURACAO: 'FADE_EXCEDE_DURACAO',
     CURVA_FADE_INVALIDA: 'CURVA_FADE_INVALIDA',
+    PONTO_AUTOMACAO_INVALIDO: 'PONTO_AUTOMACAO_INVALIDO',
+    PONTO_AUTOMACAO_DUPLICADO: 'PONTO_AUTOMACAO_DUPLICADO',
     REFERENCIA_INVALIDA: 'REFERENCIA_INVALIDA',
     REFERENCIA_GRUPO_INEXISTENTE: 'REFERENCIA_GRUPO_INEXISTENTE',
     REFERENCIA_PISTA_INEXISTENTE: 'REFERENCIA_PISTA_INEXISTENTE',
@@ -306,6 +309,10 @@ export function validarProjeto(documento) {
         }
         for (const campo of ['automation', 'effects']) {
             exigir(Array.isArray(pista[campo]), CODIGOS_VALIDACAO.COLECAO_INVALIDA, `${base}.${campo}`, `${campo} da pista deve ser um array.`);
+        }
+        for (const p of problemasDePontos(pista.automation)) {
+            exigir(false, p.duplicado ? CODIGOS_VALIDACAO.PONTO_AUTOMACAO_DUPLICADO : CODIGOS_VALIDACAO.PONTO_AUTOMACAO_INVALIDO,
+                `${base}.automation[${p.indice}]${p.campo ? `.${p.campo}` : ''}`, p.mensagem);
         }
     });
 
