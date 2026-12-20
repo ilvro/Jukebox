@@ -1,6 +1,6 @@
 // @ts-check
-// Ciclo de vida do contexto privado de áudio da prévia do Studio (ST01b).
-// NUNCA importa nem chama mixing/audio-context.js; toda saída fica isolada da sessão e da gravação.
+// Ciclo de vida do contexto privado de áudio da prévia: nunca toca em mixing/audio-context.js,
+// então a saída fica isolada da sessão e da gravação.
 
 import { getAllSongStates } from '../song-state.mjs';
 
@@ -48,12 +48,13 @@ import { getAllSongStates } from '../song-state.mjs';
  * @property {boolean} [suportado]
  */
 
+const RECUSA_FECHADA = Object.freeze({ ok: /** @type {const} */ (false), motivo: 'escuta-fechada' });
+
 export const MENSAGEM_AUDIO_INDISPONIVEL =
     'A prévia de áudio está indisponível neste ambiente porque o navegador não oferece suporte a Web Audio (AudioContext). O editor continua acessível normalmente.';
 
 /**
- * Inspeciona uma lista de estados de faixas (`getAllSongStates`) ou fontes de mix (`getMixSources`)
- * em modo estritamente somente leitura, sem iniciar nem alterar áudio da biblioteca.
+ * Inspeciona (somente leitura) estados de faixas (`getAllSongStates`) ou fontes de mix (`getMixSources`).
  * @param {readonly any[]} itens
  * @returns {ResumoSessaoAtiva}
  */
@@ -84,11 +85,8 @@ export function inspecionarSessaoAtiva(itens) {
     return { ativa: faixasTocando > 0, faixasTocando };
 }
 
-/**
- * Adaptador somente leitura padrão para detectar se há áudio da sessão ativo na biblioteca.
- * @returns {ResumoSessaoAtiva}
- */
-export function detectarSessaoBibliotecaAtiva() {
+/** @returns {ResumoSessaoAtiva} */
+function detectarSessaoBibliotecaAtiva() {
     try {
         return inspecionarSessaoAtiva(getAllSongStates());
     } catch {
@@ -97,7 +95,6 @@ export function detectarSessaoBibliotecaAtiva() {
 }
 
 /**
- * Resolve o construtor nativo de AudioContext do ambiente, se houver.
  * @returns {(new (options?: AudioContextOptions) => ContextoAudioPrivado) | null}
  */
 function obterConstrutorAudioContext() {
@@ -107,7 +104,7 @@ function obterConstrutorAudioContext() {
 }
 
 /**
- * Executa um conjunto de descartáveis uma única vez, limpando-o e isolando falhas individuais.
+ * Executa e esvazia um conjunto de descartáveis, isolando falhas individuais.
  * @param {Set<() => void>} conjunto
  */
 function executarDescartaveis(conjunto) {
@@ -123,10 +120,9 @@ function executarDescartaveis(conjunto) {
 }
 
 /**
- * Cria o controlador do ciclo de vida da escuta privada do Studio.
- * - Abrir o editor não cria contexto (permanece silencioso).
- * - Se houver sessão ativa, exige confirmação explícita (nunca para nem reduz a sessão).
- * - `fechar()` é idempotente e rejeita qualquer retomada tardia ou operação pendente.
+ * Controlador da escuta privada: abrir o editor não cria contexto; com sessão ativa exige
+ * confirmação explícita (nunca para nem reduz a sessão); `fechar()` é idempotente e invalida
+ * qualquer retomada tardia.
  * @param {OpcoesEscutaPrivada} [opcoes={}]
  */
 export function criarEscutaPrivada(opcoes = {}) {
@@ -186,7 +182,7 @@ export function criarEscutaPrivada(opcoes = {}) {
             try {
                 fn(snap);
             } catch {
-                // Ouvinte de UI não deve quebrar o ciclo de áudio.
+                // ouvinte de UI não quebra o ciclo de áudio
             }
         }
     }
@@ -197,12 +193,12 @@ export function criarEscutaPrivada(opcoes = {}) {
         try {
             await ctx.close();
         } catch {
-            // Ignora erro de fechamento repetido ou contexto já encerrado.
+            // contexto já encerrado
         }
     }
 
     /**
-     * Registra função de limpeza para execução atual (`'execucao'`) ou fechamento do Studio (`'ciclo'`).
+     * Registra limpeza para a execução atual (`'execucao'`) ou o fechamento do Studio (`'ciclo'`).
      * @param {() => void} fn
      * @param {'execucao' | 'ciclo'} [escopo='execucao']
      * @returns {() => void}
@@ -221,14 +217,11 @@ export function criarEscutaPrivada(opcoes = {}) {
     }
 
     /**
-     * Inicia ou retoma a escuta privada por gesto do usuário.
      * @param {{ confirmarSimultaneo?: ((sessao: ResumoSessaoAtiva) => boolean | Promise<boolean>) | null, permitirSimultaneo?: boolean }} [params={}]
      * @returns {Promise<{ ok: true, contexto: ContextoAudioPrivado, destino: NoGanhoPrivado, geracao: number, simultaneo: boolean } | { ok: false, motivo: string, mensagem?: string, sessao?: ResumoSessaoAtiva }>}
      */
     async function iniciar(params = {}) {
-        if (fechada) {
-            return { ok: false, motivo: 'escuta-fechada' };
-        }
+        if (fechada) return RECUSA_FECHADA;
         if (!suportado || typeof fabrica !== 'function') {
             estado = 'indisponivel';
             mensagem = MENSAGEM_AUDIO_INDISPONIVEL;
@@ -260,9 +253,7 @@ export function criarEscutaPrivada(opcoes = {}) {
                 confirmado = false;
             }
 
-            if (fechada || token !== geracao) {
-                return { ok: false, motivo: 'escuta-fechada' };
-            }
+            if (fechada || token !== geracao) return RECUSA_FECHADA;
 
             if (!confirmado) {
                 estado = estadoAnterior;
@@ -302,9 +293,7 @@ export function criarEscutaPrivada(opcoes = {}) {
                     mestrePrivado = null;
                 }
             }
-            if (fechada || token !== geracao) {
-                return { ok: false, motivo: 'escuta-fechada' };
-            }
+            if (fechada || token !== geracao) return RECUSA_FECHADA;
             estado = 'ociosa';
             mensagem = 'Não foi possível iniciar a saída privada de áudio.';
             notificar();
@@ -316,10 +305,8 @@ export function criarEscutaPrivada(opcoes = {}) {
         }
 
         if (fechada || token !== geracao) {
-            if (contextoCriadoAgora) {
-                await encerrarContextoSeguro(contextoCriadoAgora);
-            }
-            return { ok: false, motivo: 'escuta-fechada' };
+            await encerrarContextoSeguro(contextoCriadoAgora);
+            return RECUSA_FECHADA;
         }
 
         estado = 'pronta';
@@ -335,9 +322,6 @@ export function criarEscutaPrivada(opcoes = {}) {
         };
     }
 
-    /**
-     * Cancela uma solicitação de confirmação pendente sem alterar a sessão nem criar contexto.
-     */
     function cancelarConfirmacao() {
         if (fechada || estado !== 'aguardando-confirmacao') return false;
         estado = contexto ? 'parada' : 'ociosa';
@@ -346,10 +330,7 @@ export function criarEscutaPrivada(opcoes = {}) {
         return true;
     }
 
-    /**
-     * Para fontes e descartáveis da execução atual e suspende o contexto privado (se existir).
-     * Não altera o áudio nem o volume da sessão.
-     */
+    /** Para os descartáveis da execução atual e suspende o contexto privado (se existir). */
     async function parar() {
         executarDescartaveis(descartaveisExecucao);
         if (fechada) return false;
@@ -360,7 +341,7 @@ export function criarEscutaPrivada(opcoes = {}) {
             try {
                 await ctx.suspend();
             } catch {
-                // Ignora erro ao suspender contexto já parado/fechado.
+                // contexto já parado/fechado
             }
         }
 
@@ -372,10 +353,7 @@ export function criarEscutaPrivada(opcoes = {}) {
         return true;
     }
 
-    /**
-     * Fecha definitivamente a escuta privada: libera descartáveis, fecha apenas o contexto do Studio
-     * e invalida qualquer retomada tardia. Idempotente.
-     */
+    /** Fecha definitivamente (só o contexto do Studio) e invalida retomadas tardias. Idempotente. */
     async function fechar() {
         if (fechada) return false;
         fechada = true;
@@ -393,7 +371,7 @@ export function criarEscutaPrivada(opcoes = {}) {
             try {
                 ganho.disconnect();
             } catch {
-                // Já desconectado.
+                // já desconectado
             }
         }
 

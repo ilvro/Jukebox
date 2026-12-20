@@ -1,4 +1,4 @@
-/* Estilos da superfície do Studio — escopados exclusivamente sob `.studio`. */
+/* Tudo escopado sob `.studio`. */
 
 .studio {
     position: fixed;
@@ -39,7 +39,8 @@
     min-width: 0;
 }
 
-.studio .studio__voltar {
+.studio .studio__voltar,
+.studio .studio__btn-escuta {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -49,11 +50,16 @@
     background: var(--mc-superficie-2, rgba(255, 255, 255, 0.06));
     color: inherit;
     font: inherit;
-    font-size: 0.9rem;
+    font-size: 0.86rem;
     cursor: pointer;
 }
 
-.studio .studio__voltar:hover {
+.studio .studio__voltar {
+    font-size: 0.9rem;
+}
+
+.studio .studio__voltar:hover,
+.studio .studio__btn-escuta:hover:not(:disabled) {
     background: var(--mc-superficie-hover, rgba(255, 255, 255, 0.12));
 }
 
@@ -141,24 +147,6 @@
     opacity: 0.78;
 }
 
-.studio .studio__btn-escuta {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--mc-borda, rgba(255, 255, 255, 0.16));
-    background: var(--mc-superficie-2, rgba(255, 255, 255, 0.06));
-    color: inherit;
-    font: inherit;
-    font-size: 0.86rem;
-    cursor: pointer;
-}
-
-.studio .studio__btn-escuta:hover:not(:disabled) {
-    background: var(--mc-superficie-hover, rgba(255, 255, 255, 0.12));
-}
-
 .studio .studio__btn-escuta:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -180,10 +168,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-}
-
-.studio .studio__banner-escuta[hidden] {
-    display: none;
 }
 
 .studio .studio__banner-texto {
@@ -209,10 +193,6 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-}
-
-.studio .studio__documento[hidden] {
-    display: none;
 }
 
 .studio .studio__documento-cabecalho {
@@ -371,10 +351,6 @@
     gap: 10px;
 }
 
-.studio .studio__banner-salvamento[hidden] {
-    display: none;
-}
-
 .studio .studio__banner-salvamento--erro {
     border-color: rgba(235, 100, 100, 0.55);
     background: rgba(235, 100, 100, 0.12);
@@ -385,7 +361,7 @@
     background: rgba(235, 100, 100, 0.16);
 }
 
-/* ---- Timeline (ST05a) ---- */
+/* Timeline */
 
 .studio .studio__corpo--timeline {
     align-items: stretch;
@@ -402,10 +378,6 @@
     flex: 1 1 auto;
     min-height: 320px;
     display: flex;
-}
-
-.studio .studio__slot-timeline[hidden] {
-    display: none;
 }
 
 .studio .studio__timeline {
@@ -443,8 +415,7 @@
     font-size: 0.9rem;
 }
 
-.studio .studio__tl-fontes,
-.studio .studio__tl-mixer {
+.studio .studio__tl-fontes {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -547,6 +518,7 @@
 
 .studio .studio__tl-btn:focus-visible,
 .studio .studio__tl-input:focus-visible,
+.studio .studio__tl-campo input:focus-visible,
 .studio .studio__tl-resumo:focus-visible,
 .studio .studio__tl-pistas:focus-visible,
 .studio .studio__tl-clipe:focus-visible {
@@ -555,6 +527,7 @@
 }
 
 .studio .studio__tl-quadro {
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
@@ -671,15 +644,6 @@
     text-overflow: ellipsis;
 }
 
-/* Placeholder da forma de onda (picos chegam na ST05b). */
-.studio .studio__tl-onda {
-    flex: 1 1 auto;
-    min-height: 8px;
-    border-radius: 2px;
-    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 6px);
-    opacity: 0.6;
-}
-
 .studio .studio__tl-painel {
     margin-bottom: 8px;
 }
@@ -694,8 +658,7 @@
     padding-top: 6px;
 }
 
-.studio .studio__tl-propriedade-titulo,
-.studio .studio__tl-mixer-item {
+.studio .studio__tl-propriedade-titulo {
     margin: 0;
     font-size: 0.78rem;
     overflow-wrap: anywhere;
@@ -705,18 +668,16 @@
     .studio .studio__timeline {
         grid-template-columns: minmax(0, 1fr);
     }
+
 }
 
-/* Forma de onda (ST05b): canvas quando pronta; placeholder listrado nos demais estados. */
+/* Forma de onda: canvas quando pronta; placeholder listrado nos demais estados. */
 .studio .studio__tl-onda {
     width: 100%;
     height: 36px;
+    min-height: 8px;
     flex: 0 0 auto;
-}
-
-.studio .studio__tl-onda[data-estado="na-fila"],
-.studio .studio__tl-onda[data-estado="analisando"],
-.studio .studio__tl-onda[data-estado="ausente"] {
+    border-radius: 2px;
     background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 6px);
     opacity: 0.6;
 }
@@ -733,6 +694,7 @@
 
 @keyframes studio-onda-pulso {
     50% { opacity: 0.25; }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -741,15 +703,7 @@
     }
 }
 
-/* Edição na timeline (ST06b) */
-.studio .studio__tl-quadro {
-    position: relative;
-}
-
-.studio .studio__tl-barra-edicao[hidden] {
-    display: none;
-}
-
+/* Edição na timeline */
 .studio .studio__tl-playhead {
     position: absolute;
     top: 0;
@@ -758,10 +712,6 @@
     border-left: 2px solid #ff7a59;
     pointer-events: none;
     z-index: 2;
-}
-
-.studio .studio__tl-playhead[hidden] {
-    display: none;
 }
 
 .studio .studio__tl-mensagem {
@@ -792,17 +742,7 @@
     padding-top: 6px;
 }
 
-.studio .studio__tl-btn:focus-visible,
-.studio .studio__tl-campo input:focus-visible {
-    outline: 2px solid var(--mc-foco, #7ab7ff);
-    outline-offset: 2px;
-}
-
-/* Reprodução da prévia (ST07b, interface) */
-.studio .studio__tl-barra-transporte[hidden] {
-    display: none;
-}
-
+/* Reprodução da prévia */
 .studio .studio__tl-selecao-regua {
     position: absolute;
     top: 0;
@@ -813,15 +753,11 @@
     pointer-events: none;
 }
 
-.studio .studio__tl-selecao-regua[hidden] {
-    display: none;
-}
-
 .studio .studio__tl-regua {
     cursor: pointer;
 }
 
-/* Mixer (ST08b) */
+/* Mixer */
 .studio .studio__mx-corpo {
     display: flex;
     flex-direction: column;
@@ -896,10 +832,6 @@
     font-size: 0.78rem;
 }
 
-.studio .studio__mx-aviso[hidden] {
-    display: none;
-}
-
 .studio .studio__tl-slot-grupos {
     display: flex;
     flex-direction: column;
@@ -907,7 +839,7 @@
     margin-top: 8px;
 }
 
-/* Diálogo de render (ST11, UI) */
+/* Diálogo de render */
 .studio .studio__render {
     max-width: min(34rem, 94vw);
     padding: 1rem 1.25rem;
@@ -916,13 +848,16 @@
     background: var(--studio-fundo, Canvas);
     color: var(--studio-texto, CanvasText);
 }
+
 .studio .studio__render::backdrop {
     background: rgba(0, 0, 0, 0.55);
 }
+
 .studio .studio__render-titulo {
     margin: 0 0 0.75rem;
     font-size: 1.1rem;
 }
+
 .studio .studio__render-form,
 .studio .studio__render-acoes {
     display: flex;
@@ -930,30 +865,31 @@
     gap: 0.5rem 1rem;
     margin-bottom: 0.75rem;
 }
+
 .studio .studio__render-campo {
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
 }
-.studio .studio__render-campo[hidden],
-.studio .studio__render-clipping[hidden] {
-    display: none;
-}
+
 .studio .studio__render-aviso:not(:empty) {
     color: var(--studio-erro, #c0392b);
 }
+
 .studio .studio__render-resultado {
     margin: 0.5rem 0;
     padding: 0.5rem;
     border: 1px solid currentColor;
     border-radius: 4px;
 }
+
 .studio .studio__render-resultado dl {
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 0.15rem 0.75rem;
     margin: 0 0 0.5rem;
 }
+
 .studio .studio__render-resultado dd {
     margin: 0;
 }
@@ -965,16 +901,30 @@
     border: 1px dashed currentColor;
     border-radius: 4px;
 }
-.studio .studio__render-publicar[hidden],
-.studio .studio__render-pendencias[hidden],
-.studio .studio__render-nota[hidden] {
-    display: none;
-}
+
 .studio .studio__render-publicar dl {
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 0.15rem 0.75rem;
 }
+
 .studio .studio__render-publicar dd {
     margin: 0;
+}
+
+.studio .studio__banner-escuta[hidden],
+.studio .studio__documento[hidden],
+.studio .studio__banner-salvamento[hidden],
+.studio .studio__slot-timeline[hidden],
+.studio .studio__tl-barra-edicao[hidden],
+.studio .studio__tl-barra-transporte[hidden],
+.studio .studio__tl-playhead[hidden],
+.studio .studio__tl-selecao-regua[hidden],
+.studio .studio__mx-aviso[hidden],
+.studio .studio__render-campo[hidden],
+.studio .studio__render-clipping[hidden],
+.studio .studio__render-publicar[hidden],
+.studio .studio__render-pendencias[hidden],
+.studio .studio__render-nota[hidden] {
+    display: none;
 }

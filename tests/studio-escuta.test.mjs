@@ -56,16 +56,16 @@ function criarContextoFalso({ estadoInicial = 'suspended', aoResume = null } = {
     return { ctx, log, nosCriados };
 }
 
+const SEM_SESSAO = () => ({ ativa: false, faixasTocando: 0 });
+
+function criarEscuta(falso, extra = {}) {
+    return criarEscutaPrivada({ criarContexto: () => falso.ctx, detectarSessaoAtiva: SEM_SESSAO, ...extra });
+}
+
 test('criarEscutaPrivada nasce silenciosa e só cria contexto sob demanda ao iniciar', async () => {
     let criacoes = 0;
     const falso = criarContextoFalso();
-    const escuta = criarEscutaPrivada({
-        criarContexto: () => {
-            criacoes += 1;
-            return falso.ctx;
-        },
-        detectarSessaoAtiva: () => ({ ativa: false, faixasTocando: 0 }),
-    });
+    const escuta = criarEscuta(falso, { criarContexto: () => { criacoes += 1; return falso.ctx; } });
 
     assert.equal(criacoes, 0);
     assert.equal(escuta.obterEstado().estado, 'ociosa');
@@ -104,11 +104,8 @@ test('sessão ativa exige escolha explícita entre cancelar e ouvir simultaneame
     let criacoes = 0;
     const falso = criarContextoFalso();
     const sessaoMock = { ativa: true, faixasTocando: 2, volume: 0.8 };
-    const escuta = criarEscutaPrivada({
-        criarContexto: () => {
-            criacoes += 1;
-            return falso.ctx;
-        },
+    const escuta = criarEscuta(falso, {
+        criarContexto: () => { criacoes += 1; return falso.ctx; },
         detectarSessaoAtiva: () => ({ ativa: sessaoMock.ativa, faixasTocando: sessaoMock.faixasTocando }),
     });
 
@@ -141,10 +138,7 @@ test('sessão ativa exige escolha explícita entre cancelar e ouvir simultaneame
 
 test('parar() limpa apenas descartáveis de execução e fechar() é idempotente', async () => {
     const falso = criarContextoFalso();
-    const escuta = criarEscutaPrivada({
-        criarContexto: () => falso.ctx,
-        detectarSessaoAtiva: () => ({ ativa: false, faixasTocando: 0 }),
-    });
+    const escuta = criarEscuta(falso);
 
     await escuta.iniciar();
 
@@ -178,19 +172,10 @@ test('parar() limpa apenas descartáveis de execução e fechar() é idempotente
 test('fechar() rejeita retomada tardia e invalida promessas em andamento', async () => {
     let liberarResume = null;
     const promessaResume = new Promise(resolve => { liberarResume = resolve; });
-    const falso = criarContextoFalso({
-        estadoInicial: 'suspended',
-        aoResume: () => promessaResume,
-    });
+    const falso = criarContextoFalso({ aoResume: () => promessaResume });
 
     let criacoes = 0;
-    const escuta = criarEscutaPrivada({
-        criarContexto: () => {
-            criacoes += 1;
-            return falso.ctx;
-        },
-        detectarSessaoAtiva: () => ({ ativa: false, faixasTocando: 0 }),
-    });
+    const escuta = criarEscuta(falso, { criarContexto: () => { criacoes += 1; return falso.ctx; } });
 
     // Inicia mas fecha antes do resume resolver.
     const pInicio = escuta.iniciar();
@@ -211,10 +196,7 @@ test('fechar() rejeita retomada tardia e invalida promessas em andamento', async
 });
 
 test('sem suporte a AudioContext, escuta explica indisponibilidade sem lançar erro', async () => {
-    const escuta = criarEscutaPrivada({
-        criarContexto: null,
-        suportado: false,
-    });
+    const escuta = criarEscutaPrivada({ criarContexto: null, suportado: false });
 
     const snap = escuta.obterEstado();
     assert.equal(snap.suportado, false);
@@ -239,11 +221,7 @@ test('escuta privada é completamente isolada de mixing/audio-context.js', async
     const volumeAntes = getMasterVolume();
     const ctxSessaoAntes = getAudioContext(null).audioContext;
 
-    const falso = criarContextoFalso();
-    const escuta = criarEscutaPrivada({
-        criarContexto: () => falso.ctx,
-        detectarSessaoAtiva: () => ({ ativa: false, faixasTocando: 0 }),
-    });
+    const escuta = criarEscuta(criarContextoFalso());
 
     await escuta.iniciar();
     await escuta.fechar();

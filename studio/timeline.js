@@ -1,8 +1,7 @@
 // @ts-check
-// Timeline do Studio: biblioteca de fontes, régua e pistas em quadros inteiros, propriedades e mixer.
-// Só desenha a janela visível e só lê metadados do documento: nunca decodifica nem analisa áudio
-// (picos/forma de onda são a ficha ST05b; comandos de edição, a ST06a).
-// A vista (zoom, rolagem, seleção) é guardada por projeto fora do documento musical.
+// Timeline do Studio: fontes, régua e pistas em quadros inteiros, propriedades e mixer.
+// Só desenha a janela visível e lê metadados; a vista (zoom, rolagem, seleção) é guardada por
+// projeto fora do documento musical.
 
 import { alvoEditavel } from '../superficie.mjs';
 import {
@@ -58,18 +57,18 @@ const ATRASO_PERSISTENCIA_MS = 250;
  * @property {Projeto} projeto Documento em quadros (somente leitura aqui).
  * @property {AbortSignal} signal Desmonta a timeline e seus listeners ao abortar.
  * @property {Armazenamento | null} [armazenamento] Padrão: `localStorage`, se acessível.
- * @property {ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null} [sessao] Edição (ST06b); sem ela a timeline é só de leitura.
+ * @property {ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null} [sessao] Sem ela a timeline é só de leitura.
  * @property {{
  *   tocar: () => Promise<unknown>, alternar: () => Promise<unknown>, pausar: () => unknown, parar: () => Promise<unknown>,
  *   definirRepetir: (v: boolean) => Promise<unknown>, buscar: (quadro: number) => boolean,
  *   obterEstado: () => { estado: string, posicaoFrame: number, mensagem: string | null },
  *   aoMudarEstado: (fn: (s: any) => void) => () => void, aoMudarPosicao: (fn: (p: number) => void) => () => void,
- * } | null} [reproducao] Controle da prévia (ST07b); sem ele não há botões de reprodução.
+ * } | null} [reproducao] Controle da prévia; sem ele não há botões de reprodução.
  * @property {{ ids: Set<string>, aoMudar: () => void } | null} [solo] Solo de monitoração (fora do documento).
  * @property {{ lerPicos: () => ({ mestre: number, pistas: Record<string, number> } | null) } | null} [medicao] Leitura de pico de amostra do transporte.
- * @property {(() => void) | null} [aoRenderizar] Abre o diálogo de render (ST11, UI); sem ele não há botão "Renderizar…".
+ * @property {(() => void) | null} [aoRenderizar] Abre o diálogo de render; sem ele não há botão "Renderizar…".
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
- * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos (ST05b); sem ele, só placeholder.
+ * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos; sem ele, só placeholder.
  */
 
 /** @returns {Armazenamento | null} */
@@ -82,10 +81,11 @@ function armazenamentoPadrao() {
 }
 
 /**
- * @param {string} tag
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
  * @param {string} [classe]
  * @param {string} [texto]
- * @returns {HTMLElement}
+ * @returns {HTMLElementTagNameMap[K]}
  */
 function el(tag, classe, texto) {
     const e = document.createElement(tag);
@@ -95,18 +95,88 @@ function el(tag, classe, texto) {
 }
 
 /**
+ * Aplica atributos (`aria-*`, `role`…) e `data-studio-tl` a um elemento.
+ * @template {HTMLElement} T
+ * @param {T} no
+ * @param {Record<string, string>} atributos
+ * @param {string} [chave]
+ * @returns {T}
+ */
+function marcar(no, atributos, chave) {
+    for (const [k, v] of Object.entries(atributos)) no.setAttribute(k, v);
+    if (chave) no.dataset.studioTl = chave;
+    return no;
+}
+
+/**
  * @param {string} texto
  * @param {string} rotuloAria
  * @param {string} acao
  * @returns {HTMLButtonElement}
  */
 function botao(texto, rotuloAria, acao) {
-    const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', texto));
+    const b = marcar(el('button', 'studio__tl-btn', texto), { 'aria-label': rotuloAria }, acao);
     b.type = 'button';
-    b.setAttribute('aria-label', rotuloAria);
     b.title = rotuloAria;
-    b.dataset.studioTl = acao;
     return b;
+}
+
+/**
+ * Campo de texto da barra (`data-studio-tl=chave`).
+ * @param {string} chave
+ * @param {string} rotuloAria
+ * @param {'numeric' | 'decimal'} modo
+ */
+function entradaTexto(chave, rotuloAria, modo) {
+    const i = marcar(el('input', 'studio__tl-input'), { 'aria-label': rotuloAria }, chave);
+    i.type = 'text';
+    i.inputMode = modo;
+    return i;
+}
+
+/**
+ * Checkbox com rótulo.
+ * @param {string} chave
+ * @param {string} texto
+ * @returns {{ rotulo: HTMLLabelElement, chk: HTMLInputElement }}
+ */
+function caixaMarcacao(chave, texto) {
+    const chk = marcar(el('input'), {}, chave);
+    chk.type = 'checkbox';
+    const rotulo = el('label', 'studio__tl-campo');
+    rotulo.append(chk, ` ${texto}`);
+    return { rotulo, chk };
+}
+
+/**
+ * @param {string} texto
+ * @param {HTMLElement} controle
+ */
+function rotuloCampo(texto, controle) {
+    const r = el('label', 'studio__tl-campo', texto);
+    r.appendChild(controle);
+    return r;
+}
+
+/** @param {string} rotuloAria @param {HTMLElement[]} filhos @param {string} [classeExtra] */
+function barraFerramentas(rotuloAria, filhos, classeExtra = '') {
+    const b = marcar(el('div', `studio__tl-barra ${classeExtra}`.trim()), { role: 'toolbar', 'aria-label': rotuloAria });
+    b.append(...filhos);
+    return b;
+}
+
+/** Executa `fn` ao pressionar Enter no campo. @param {HTMLElement} campo @param {() => void} fn @param {AbortSignal} signal */
+function aoEnter(campo, fn, signal) {
+    campo.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        fn();
+    }, { signal });
+}
+
+/** @param {HTMLElement} no @param {number} pointerId */
+function capturarPonteiro(no, pointerId) {
+    try { no.setPointerCapture(pointerId); } catch { /* ambiente sem captura */ }
 }
 
 /**
@@ -160,63 +230,46 @@ export function montarTimeline(opcoes) {
     const editavel = () => Boolean(sessao) && (opcoes.podeEditar ? opcoes.podeEditar() : true);
 
     host.textContent = '';
-    const raiz = el('section', 'studio__timeline');
-    raiz.setAttribute('aria-label', 'Timeline do projeto');
-    raiz.dataset.studioTimeline = 'raiz';
+    const raiz = marcar(el('section', 'studio__timeline'), { 'aria-label': 'Timeline do projeto' }, 'raiz');
 
     // Biblioteca de fontes (à esquerda).
-    const biblioteca = el('aside', 'studio__tl-biblioteca');
-    biblioteca.setAttribute('aria-label', 'Fontes do projeto');
-    const tituloBib = el('h3', 'studio__tl-titulo', 'Fontes');
+    const biblioteca = marcar(el('aside', 'studio__tl-biblioteca'), { 'aria-label': 'Fontes do projeto' });
     const listaFontes = el('ul', 'studio__tl-fontes');
-    biblioteca.append(tituloBib, listaFontes);
+    biblioteca.append(el('h3', 'studio__tl-titulo', 'Fontes'), listaFontes);
 
-    // Centro: barra, régua e pistas.
-    const centro = el('div', 'studio__tl-centro');
-    const barra = el('div', 'studio__tl-barra');
-    barra.setAttribute('role', 'toolbar');
-    barra.setAttribute('aria-label', 'Navegação da timeline');
+    // Centro: barras, régua e pistas.
     const btnMenos = botao('−', 'Afastar (mais tempo visível)', 'zoom-menos');
     const btnMais = botao('+', 'Aproximar (menos tempo visível)', 'zoom-mais');
     const btnAjustar = botao('Ajustar', 'Ajustar o zoom ao projeto inteiro', 'ajustar');
     const btnInicio = botao('Início', 'Ir ao início do projeto', 'inicio');
-    const rotuloQuadro = el('label', 'studio__tl-campo', 'Ir ao quadro ');
-    const inputQuadro = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
-    inputQuadro.type = 'text';
-    inputQuadro.inputMode = 'numeric';
-    inputQuadro.dataset.studioTl = 'quadro';
-    inputQuadro.setAttribute('aria-label', 'Ir ao quadro (número inteiro)');
-    rotuloQuadro.appendChild(inputQuadro);
+    const inputQuadro = entradaTexto('quadro', 'Ir ao quadro (número inteiro)', 'numeric');
     const btnIr = botao('Ir', 'Centralizar a vista no quadro digitado', 'ir-quadro');
-    const rotuloZoom = el('label', 'studio__tl-campo', 'Zoom (quadros/px) ');
-    const inputZoom = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
-    inputZoom.type = 'text';
-    inputZoom.inputMode = 'decimal';
-    inputZoom.dataset.studioTl = 'zoom';
-    inputZoom.setAttribute('aria-label', 'Zoom em quadros por pixel');
-    rotuloZoom.appendChild(inputZoom);
+    const inputZoom = entradaTexto('zoom', 'Zoom em quadros por pixel', 'decimal');
     const btnZoom = botao('Aplicar', 'Aplicar o zoom digitado', 'aplicar-zoom');
-    const leituraJanela = el('span', 'studio__tl-leitura');
-    leituraJanela.setAttribute('role', 'status');
-    leituraJanela.dataset.studioTl = 'janela';
-    barra.append(btnMenos, btnMais, btnAjustar, btnInicio, rotuloQuadro, btnIr, rotuloZoom, btnZoom, leituraJanela);
+    const leituraJanela = marcar(el('span', 'studio__tl-leitura'), { role: 'status' }, 'janela');
+    const barra = barraFerramentas('Navegação da timeline', [
+        btnMenos, btnMais, btnAjustar, btnInicio,
+        rotuloCampo('Ir ao quadro ', inputQuadro), btnIr,
+        rotuloCampo('Zoom (quadros/px) ', inputZoom), btnZoom,
+        leituraJanela,
+    ]);
 
-    const quadro = el('div', 'studio__tl-quadro');
-    const linhaRegua = el('div', 'studio__tl-linha-regua');
     const cantoRegua = el('div', 'studio__tl-canto', 'Pistas');
-    const regua = el('div', 'studio__tl-regua');
-    regua.setAttribute('aria-hidden', 'true');
-    regua.dataset.studioTl = 'regua';
+    const regua = marcar(el('div', 'studio__tl-regua'), { 'aria-hidden': 'true' }, 'regua');
+    const linhaRegua = el('div', 'studio__tl-linha-regua');
     linhaRegua.append(cantoRegua, regua);
-    const pistas = el('div', 'studio__tl-pistas');
+    const pistas = marcar(el('div', 'studio__tl-pistas'), {
+        role: 'group',
+        'aria-label': 'Pistas e clipes. Setas navegam entre clipes, mais e menos mudam o zoom, Page Up e Page Down rolam o tempo.',
+    }, 'pistas');
     pistas.tabIndex = 0;
-    pistas.setAttribute('role', 'group');
-    pistas.setAttribute('aria-label', 'Pistas e clipes. Setas navegam entre clipes, mais e menos mudam o zoom, Page Up e Page Down rolam o tempo.');
-    pistas.dataset.studioTl = 'pistas';
-    quadro.append(linhaRegua, pistas);
-    const barraEdicao = el('div', 'studio__tl-barra studio__tl-barra-edicao');
-    barraEdicao.setAttribute('role', 'toolbar');
-    barraEdicao.setAttribute('aria-label', 'Edição de clipes');
+    const linhaPlayhead = marcar(el('div', 'studio__tl-playhead'), { 'aria-hidden': 'true' });
+    const quadro = el('div', 'studio__tl-quadro');
+    quadro.append(linhaRegua, pistas, linhaPlayhead);
+    const faixaSelecao = marcar(el('div', 'studio__tl-selecao-regua'), { 'aria-hidden': 'true' });
+    faixaSelecao.hidden = true;
+    regua.appendChild(faixaSelecao);
+
     const btnDesfazer = botao('Desfazer', 'Desfazer a última edição (Ctrl+Z)', 'desfazer');
     const btnRefazer = botao('Refazer', 'Refazer a edição desfeita (Ctrl+Shift+Z ou Ctrl+Y)', 'refazer');
     const btnRecuar = botao('◀ Passo', 'Mover a seleção um passo da régua para trás (Alt+Seta esquerda)', 'mover-tras');
@@ -224,96 +277,53 @@ export function montarTimeline(opcoes) {
     const btnDividir = botao('Dividir', 'Dividir a seleção no playhead (S)', 'dividir');
     const btnDuplicar = botao('Duplicar', 'Duplicar a seleção (Ctrl+D)', 'duplicar');
     const btnExcluir = botao('Excluir', 'Excluir a seleção (Delete)', 'excluir');
-    const rotuloCurva = el('label', 'studio__tl-campo', 'Curva ');
-    const selCurva = /** @type {HTMLSelectElement} */ (el('select', 'studio__tl-input'));
-    selCurva.dataset.studioTl = 'curva-crossfade';
-    selCurva.setAttribute('aria-label', 'Curva do crossfade');
+    const selCurva = marcar(el('select', 'studio__tl-input'), { 'aria-label': 'Curva do crossfade' }, 'curva-crossfade');
     for (const [valor, texto] of [['linear', 'Linear'], ['potencia-constante', 'Potência constante']]) {
-        const o = /** @type {HTMLOptionElement} */ (el('option', '', texto));
+        const o = el('option', '', texto);
         o.value = valor;
         selCurva.appendChild(o);
     }
-    rotuloCurva.appendChild(selCurva);
     const btnCrossfade = botao('Crossfade', 'Criar crossfade entre os dois clipes selecionados que se sobrepõem na mesma pista', 'crossfade');
-    const rotuloSeguintes = el('label', 'studio__tl-campo');
-    const chkSeguintes = /** @type {HTMLInputElement} */ (el('input'));
-    chkSeguintes.type = 'checkbox';
-    chkSeguintes.dataset.studioTl = 'deslocar-seguintes';
-    rotuloSeguintes.append(chkSeguintes, ' Deslocar seguintes');
+    const { rotulo: rotuloSeguintes, chk: chkSeguintes } = caixaMarcacao('deslocar-seguintes', 'Deslocar seguintes');
     rotuloSeguintes.title = 'Move também os clipes que vêm depois da edição, nas pistas da seleção.';
-    const rotuloSnap = el('label', 'studio__tl-campo');
-    const chkSnap = /** @type {HTMLInputElement} */ (el('input'));
-    chkSnap.type = 'checkbox';
-    chkSnap.dataset.studioTl = 'snap';
-    rotuloSnap.append(chkSnap, ' Snap a marcador');
-    const rotuloPlayhead = el('label', 'studio__tl-campo', 'Playhead (quadro) ');
-    const inputPlayhead = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
-    inputPlayhead.type = 'text';
-    inputPlayhead.inputMode = 'numeric';
-    inputPlayhead.dataset.studioTl = 'playhead';
-    inputPlayhead.setAttribute('aria-label', 'Posição do playhead em quadros');
+    const { rotulo: rotuloSnap, chk: chkSnap } = caixaMarcacao('snap', 'Snap a marcador');
+    const inputPlayhead = entradaTexto('playhead', 'Posição do playhead em quadros', 'numeric');
     inputPlayhead.value = '0';
-    rotuloPlayhead.appendChild(inputPlayhead);
-    const mensagem = el('span', 'studio__tl-mensagem');
-    mensagem.setAttribute('role', 'status');
-    mensagem.setAttribute('aria-live', 'polite');
-    mensagem.dataset.studioTl = 'mensagem';
-    barraEdicao.append(btnDesfazer, btnRefazer, btnRecuar, btnAvancar, btnDividir, btnDuplicar, btnExcluir, rotuloCurva, btnCrossfade, rotuloSeguintes, rotuloSnap, rotuloPlayhead, mensagem);
-    const barraTransporte = el('div', 'studio__tl-barra studio__tl-barra-transporte');
-    barraTransporte.setAttribute('role', 'toolbar');
-    barraTransporte.setAttribute('aria-label', 'Reprodução da prévia');
+    const mensagem = marcar(el('span', 'studio__tl-mensagem'), { role: 'status', 'aria-live': 'polite' }, 'mensagem');
+    const barraEdicao = barraFerramentas('Edição de clipes', [
+        btnDesfazer, btnRefazer, btnRecuar, btnAvancar, btnDividir, btnDuplicar, btnExcluir,
+        rotuloCampo('Curva ', selCurva), btnCrossfade, rotuloSeguintes, rotuloSnap,
+        rotuloCampo('Playhead (quadro) ', inputPlayhead), mensagem,
+    ], 'studio__tl-barra-edicao');
+
     const btnTocar = botao('Tocar', 'Tocar a seleção da régua, ou do playhead ao fim (Espaço)', 'tocar');
     const btnParar = botao('Parar', 'Parar a prévia e voltar ao início da seleção', 'parar');
-    const rotuloRepetir = el('label', 'studio__tl-campo');
-    const chkRepetir = /** @type {HTMLInputElement} */ (el('input'));
-    chkRepetir.type = 'checkbox';
-    chkRepetir.dataset.studioTl = 'repetir';
-    rotuloRepetir.append(chkRepetir, ' Repetir seleção');
-    const rotuloSelIni = el('label', 'studio__tl-campo', 'Seleção início ');
-    const inputSelIni = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
-    inputSelIni.type = 'text';
-    inputSelIni.inputMode = 'numeric';
-    inputSelIni.dataset.studioTl = 'selecao-inicio';
-    inputSelIni.setAttribute('aria-label', 'Início da seleção em quadros');
-    rotuloSelIni.appendChild(inputSelIni);
-    const rotuloSelFim = el('label', 'studio__tl-campo', 'fim ');
-    const inputSelFim = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input'));
-    inputSelFim.type = 'text';
-    inputSelFim.inputMode = 'numeric';
-    inputSelFim.dataset.studioTl = 'selecao-fim';
-    inputSelFim.setAttribute('aria-label', 'Fim exclusivo da seleção em quadros');
-    rotuloSelFim.appendChild(inputSelFim);
+    const { rotulo: rotuloRepetir, chk: chkRepetir } = caixaMarcacao('repetir', 'Repetir seleção');
+    const inputSelIni = entradaTexto('selecao-inicio', 'Início da seleção em quadros', 'numeric');
+    const inputSelFim = entradaTexto('selecao-fim', 'Fim exclusivo da seleção em quadros', 'numeric');
     const btnSelAplicar = botao('Marcar', 'Marcar o intervalo digitado na régua', 'selecao-aplicar');
     const btnSelLimpar = botao('Limpar', 'Limpar a seleção da régua', 'selecao-limpar');
     const btnRenderizar = botao('Renderizar…', 'Renderizar o projeto, uma pista, um grupo ou stems em WAV', 'renderizar');
-    barraTransporte.append(btnTocar, btnParar, rotuloRepetir, rotuloSelIni, rotuloSelFim, btnSelAplicar, btnSelLimpar);
+    const controlesReproducao = [btnTocar, btnParar, rotuloRepetir, rotuloCampo('Seleção início ', inputSelIni), rotuloCampo('fim ', inputSelFim), btnSelAplicar, btnSelLimpar];
+    const barraTransporte = barraFerramentas('Reprodução da prévia', controlesReproducao, 'studio__tl-barra-transporte');
     barraTransporte.hidden = !reproducao && !opcoes.aoRenderizar;
     if (opcoes.aoRenderizar) barraTransporte.append(btnRenderizar);
-    if (!reproducao) for (const n of [btnTocar, btnParar, rotuloRepetir, rotuloSelIni, rotuloSelFim, btnSelAplicar, btnSelLimpar]) n.hidden = true;
+    if (!reproducao) for (const n of controlesReproducao) n.hidden = true;
+
+    const centro = el('div', 'studio__tl-centro');
     centro.append(barra, barraTransporte, barraEdicao, quadro);
-    const linhaPlayhead = el('div', 'studio__tl-playhead');
-    linhaPlayhead.setAttribute('aria-hidden', 'true');
-    quadro.appendChild(linhaPlayhead);
-    const faixaSelecao = el('div', 'studio__tl-selecao-regua');
-    faixaSelecao.setAttribute('aria-hidden', 'true');
-    faixaSelecao.hidden = true;
-    regua.appendChild(faixaSelecao);
 
     // Lateral: propriedades e mixer recolhíveis.
-    const lateral = el('aside', 'studio__tl-lateral');
-    const detProps = /** @type {HTMLDetailsElement} */ (el('details', 'studio__tl-painel'));
-    detProps.dataset.studioTl = 'propriedades';
-    detProps.append(el('summary', 'studio__tl-resumo', 'Propriedades'));
     const corpoProps = el('div', 'studio__tl-painel-corpo');
-    detProps.appendChild(corpoProps);
-    const detMixer = /** @type {HTMLDetailsElement} */ (el('details', 'studio__tl-painel'));
-    detMixer.dataset.studioTl = 'mixer';
-    detMixer.append(el('summary', 'studio__tl-resumo', 'Mixer'));
-    const corpoMixer = el('div', 'studio__tl-painel-corpo');
+    const detProps = marcar(el('details', 'studio__tl-painel'), {}, 'propriedades');
+    detProps.append(el('summary', 'studio__tl-resumo', 'Propriedades'), corpoProps);
     const slotMixer = el('div', 'studio__tl-slot-mixer');
     const slotGrupos = el('div', 'studio__tl-slot-grupos');
+    const corpoMixer = el('div', 'studio__tl-painel-corpo');
     corpoMixer.append(slotMixer, slotGrupos);
-    detMixer.appendChild(corpoMixer);
+    const detMixer = marcar(el('details', 'studio__tl-painel'), {}, 'mixer');
+    detMixer.append(el('summary', 'studio__tl-resumo', 'Mixer'), corpoMixer);
+    const lateral = el('aside', 'studio__tl-lateral');
     lateral.append(detProps, detMixer);
 
     raiz.append(biblioteca, centro, lateral);
@@ -359,7 +369,7 @@ export function montarTimeline(opcoes) {
                 })
             );
         } catch {
-            // Quota ou armazenamento bloqueado: a vista simplesmente não persiste.
+            // quota ou armazenamento bloqueado: a vista não persiste
         }
     }
 
@@ -605,7 +615,7 @@ export function montarTimeline(opcoes) {
     }
 
     /**
-     * Linha numérica das propriedades. Campos editáveis geram o mesmo comando que o resto da edição.
+     * Linha numérica das propriedades; campos editáveis geram o mesmo comando que o resto da edição.
      * @param {HTMLElement} pai
      * @param {string} rotulo
      * @param {string} valor
@@ -628,12 +638,7 @@ export function montarTimeline(opcoes) {
                 if (!executarPlano(plano, 'Edição de propriedade')) i.value = valor;
             };
             i.addEventListener('change', aplicar, { signal });
-            i.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    aplicar();
-                }
-            }, { signal });
+            aoEnter(i, aplicar, signal);
         }
         l.appendChild(i);
         pai.appendChild(l);
@@ -735,7 +740,12 @@ export function montarTimeline(opcoes) {
         atualizarBarraTransporte();
         const xPlayhead = quadroParaPixel(playhead, vista);
         linhaPlayhead.hidden = xPlayhead < 0 || xPlayhead > larguraPx;
-        linhaPlayhead.style.left = `${(cantoRegua.offsetWidth || 130) + xPlayhead}px`;
+        posicionarPlayhead(xPlayhead);
+    }
+
+    /** @param {number} x Posição em px dentro da faixa. */
+    function posicionarPlayhead(x) {
+        linhaPlayhead.style.left = `${(cantoRegua.offsetWidth || 130) + x}px`;
     }
 
     function mudouVista() {
@@ -842,26 +852,19 @@ export function montarTimeline(opcoes) {
     function duplicarSelecao() {
         executarPlano(planejarDuplicar(idsSelecionados()), 'Duplicar');
     }
-    function desfazer() {
+    /** @param {'desfazer' | 'refazer'} sentido */
+    function percorrerHistorico(sentido) {
         if (!sessao) return;
-        const r = sessao.desfazer();
+        const r = sessao[sentido]();
         if (r.ok) {
-            mostrarMensagem('Edição desfeita.');
+            mostrarMensagem(sentido === 'desfazer' ? 'Edição desfeita.' : 'Edição refeita.');
             atualizarProjeto(/** @type {any} */ (r).documento);
         } else {
             mostrarMensagem(r.erro.mensagem, true);
         }
     }
-    function refazer() {
-        if (!sessao) return;
-        const r = sessao.refazer();
-        if (r.ok) {
-            mostrarMensagem('Edição refeita.');
-            atualizarProjeto(/** @type {any} */ (r).documento);
-        } else {
-            mostrarMensagem(r.erro.mensagem, true);
-        }
-    }
+    const desfazer = () => percorrerHistorico('desfazer');
+    const refazer = () => percorrerHistorico('refazer');
 
     /** @param {number} quadro */
     function definirPlayhead(quadro) {
@@ -884,7 +887,7 @@ export function montarTimeline(opcoes) {
             return;
         }
         linhaPlayhead.hidden = false;
-        linhaPlayhead.style.left = `${(cantoRegua.offsetWidth || 130) + quadroParaPixel(quadro, vista)}px`;
+        posicionarPlayhead(quadroParaPixel(quadro, vista));
     }
 
     function atualizarSelecaoRegua() {
@@ -983,12 +986,7 @@ export function montarTimeline(opcoes) {
         if (q !== null) definirPlayhead(q);
     }
     inputPlayhead.addEventListener('change', aplicarPlayheadDigitado, { signal });
-    inputPlayhead.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            aplicarPlayheadDigitado();
-        }
-    }, { signal });
+    aoEnter(inputPlayhead, aplicarPlayheadDigitado, signal);
     // Régua: clique move o playhead (e busca na prévia), Shift+clique ou arrasto marca o intervalo.
     regua.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
@@ -1001,7 +999,7 @@ export function montarTimeline(opcoes) {
             return;
         }
         arrastoRegua = { x0: e.clientX, q0: q, pointerId: e.pointerId, iniciado: false };
-        try { regua.setPointerCapture(e.pointerId); } catch { /* ambiente sem captura */ }
+        capturarPonteiro(regua, e.pointerId);
     }, { signal });
     regua.addEventListener('pointermove', (e) => {
         if (!arrastoRegua || arrastoRegua.pointerId !== e.pointerId) return;
@@ -1040,14 +1038,8 @@ export function montarTimeline(opcoes) {
         mostrarMensagem(`Seleção marcada: quadros ${sel.inicioFrame} a ${sel.fimFrame}.`);
     }
     btnSelAplicar.addEventListener('click', aplicarSelecaoDigitada, { signal });
-    for (const campo of [inputSelIni, inputSelFim]) {
-        campo.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                aplicarSelecaoDigitada();
-            }
-        }, { signal });
-    }
+    aoEnter(inputSelIni, aplicarSelecaoDigitada, signal);
+    aoEnter(inputSelFim, aplicarSelecaoDigitada, signal);
     btnSelLimpar.addEventListener('click', () => {
         definirSelecaoRegua(null);
         mostrarMensagem('Seleção da régua limpa.');
@@ -1078,12 +1070,7 @@ export function montarTimeline(opcoes) {
         mudouVista();
     }
     btnIr.addEventListener('click', irParaQuadroDigitado, { signal });
-    inputQuadro.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            irParaQuadroDigitado();
-        }
-    }, { signal });
+    aoEnter(inputQuadro, irParaQuadroDigitado, signal);
 
     function aplicarZoomDigitado() {
         const n = Number(inputZoom.value.trim().replace(',', '.'));
@@ -1094,12 +1081,7 @@ export function montarTimeline(opcoes) {
         mudouVista();
     }
     btnZoom.addEventListener('click', aplicarZoomDigitado, { signal });
-    inputZoom.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            aplicarZoomDigitado();
-        }
-    }, { signal });
+    aoEnter(inputZoom, aplicarZoomDigitado, signal);
 
     // Teclado local: ouve só dentro da timeline (nada global); campos editáveis ficam intactos.
     centro.addEventListener('keydown', (e) => {
@@ -1218,12 +1200,12 @@ export function montarTimeline(opcoes) {
                 iniciado: false,
                 previa: null,
             };
-            try { pistas.setPointerCapture(e.pointerId); } catch { /* ambiente sem captura */ }
+            capturarPonteiro(pistas, e.pointerId);
             return;
         }
         if (e.button !== 0 || noClipe) return;
         arrasto = { x: e.clientX, inicio: vista.inicioFrame, id: e.pointerId };
-        try { pistas.setPointerCapture(e.pointerId); } catch { /* ambiente sem captura */ }
+        capturarPonteiro(pistas, e.pointerId);
     }, { signal });
     pistas.addEventListener('pointermove', (e) => {
         if (gestoAtivo && gestoAtivo.pointerId === e.pointerId) {

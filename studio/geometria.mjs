@@ -1,44 +1,35 @@
 // @ts-check
-// Geometria pura da timeline do Studio: conversão pixel↔quadro, zoom, janela visível, régua,
-// navegação por teclado e (de)serialização da vista. Sem DOM, sem Web Audio e sem decode.
-// Tempos são quadros inteiros seguros na taxa do projeto, intervalos `[início, fim)`.
+// Geometria pura da timeline: pixel↔quadro, zoom, janela, régua, navegação e persistência da vista.
+// Tempos são quadros inteiros seguros; intervalos `[início, fim)`.
 
 import { ehQuadroValido, fimDoIntervalo, intervalosSobrepoem } from './tempo.mjs';
 
 /** Zoom mínimo: 1/16 de quadro por pixel (16 px por quadro). */
 export const QUADROS_POR_PIXEL_MIN = 1 / 16;
-/** Zoom máximo: 2^22 quadros por pixel (cobre quadros próximos de 2^53 em larguras comuns). */
+/** Zoom máximo: 2^22 quadros por pixel. */
 export const QUADROS_POR_PIXEL_MAX = 2 ** 22;
-/** Zoom inicial: 100 quadros por pixel (≈ 2,1 ms/px a 48 kHz). */
+/** Zoom inicial: 100 quadros por pixel. */
 export const QUADROS_POR_PIXEL_PADRAO = 100;
 /** Largura mínima assumida quando o contêiner ainda não tem medida. */
-export const LARGURA_MINIMA_PX = 1;
-/** Limite de marcas da régua por janela, para nunca gerar milhares de nós. */
-export const MAX_MARCAS_REGUA = 200;
+const LARGURA_MINIMA_PX = 1;
+/** Limite de marcas da régua por janela. */
+const MAX_MARCAS_REGUA = 200;
 /** Versão do formato da vista persistida. */
-export const VERSAO_VISTA_PERSISTIDA = 1;
+const VERSAO_VISTA_PERSISTIDA = 1;
 
 /**
- * Vista horizontal: primeiro quadro visível (inclusivo) e escala em quadros por pixel.
+ * Primeiro quadro visível e escala.
  * @typedef {{ inicioFrame: number, quadrosPorPixel: number }} VistaTimeline
  */
 
-/**
- * @typedef {{ inicioFrame: number, fimFrame: number }} JanelaQuadros
- */
+/** @typedef {{ inicioFrame: number, fimFrame: number }} JanelaQuadros */
 
-/**
- * @param {unknown} valor
- * @returns {valor is number}
- */
+/** @param {unknown} valor @returns {valor is number} */
 function ehFinito(valor) {
     return typeof valor === 'number' && Number.isFinite(valor);
 }
 
-/**
- * @param {number} largura
- * @returns {number}
- */
+/** @param {number} largura */
 function larguraSegura(largura) {
     return ehFinito(largura) && largura >= LARGURA_MINIMA_PX ? largura : LARGURA_MINIMA_PX;
 }
@@ -54,18 +45,18 @@ export function limitarZoom(quadrosPorPixel) {
 }
 
 /**
- * Maior `inicioFrame` permitido: a janela visível nunca ultrapassa o último inteiro seguro.
+ * Maior `inicioFrame` permitido (a janela nunca passa do último inteiro seguro).
  * @param {number} larguraPx
  * @param {number} quadrosPorPixel
  * @returns {number}
  */
-export function inicioMaximo(larguraPx, quadrosPorPixel) {
+function inicioMaximo(larguraPx, quadrosPorPixel) {
     const span = Math.ceil(larguraSegura(larguraPx) * limitarZoom(quadrosPorPixel));
     return Math.max(0, Number.MAX_SAFE_INTEGER - span);
 }
 
 /**
- * Limita o primeiro quadro visível a um inteiro seguro >= 0 cuja janela cabe no domínio seguro.
+ * Limita o primeiro quadro visível a um inteiro seguro >= 0 cuja janela cabe no domínio.
  * @param {number} inicioFrame
  * @param {number} larguraPx
  * @param {number} quadrosPorPixel
@@ -92,8 +83,7 @@ export function normalizarVista(vista, larguraPx) {
 }
 
 /**
- * Posição horizontal (px, relativa ao início da faixa) de um quadro. Pode ser negativa ou maior
- * que a largura quando o quadro está fora da janela.
+ * Posição horizontal (px) de um quadro; negativa ou além da largura fora da janela.
  * @param {number} quadro
  * @param {VistaTimeline} vista
  * @returns {number}
@@ -103,7 +93,7 @@ export function quadroParaPixel(quadro, vista) {
 }
 
 /**
- * Quadro sob um pixel. Resultado inteiro seguro >= 0 (arredonda para baixo e limita).
+ * Quadro sob um pixel (inteiro seguro >= 0).
  * @param {number} pixel
  * @param {VistaTimeline} vista
  * @returns {number}
@@ -115,7 +105,7 @@ export function pixelParaQuadro(pixel, vista) {
 }
 
 /**
- * Janela de quadros visível `[inicioFrame, fimFrame)`; `fimFrame` é limitado ao domínio seguro.
+ * Janela visível `[inicioFrame, fimFrame)`.
  * @param {VistaTimeline} vista
  * @param {number} larguraPx
  * @returns {JanelaQuadros}
@@ -130,7 +120,7 @@ export function janelaVisivel(vista, larguraPx) {
 }
 
 /**
- * Desloca a vista por `deltaPx` pixels (positivo = avança no tempo), com limites.
+ * Desloca a vista por `deltaPx` pixels (positivo avança no tempo).
  * @param {VistaTimeline} vista
  * @param {number} deltaPx
  * @param {number} larguraPx
@@ -146,8 +136,7 @@ export function deslocarVista(vista, deltaPx, larguraPx) {
 }
 
 /**
- * Zoom ancorado: o quadro sob `ancoraPx` permanece (a menos de arredondamento inteiro) no mesmo pixel.
- * `fator` > 1 afasta (mais quadros por pixel); < 1 aproxima.
+ * Zoom ancorado por fator: > 1 afasta (mais quadros por pixel), < 1 aproxima.
  * @param {VistaTimeline} vista
  * @param {number} fator
  * @param {number} ancoraPx
@@ -160,7 +149,7 @@ export function aplicarZoomAncorado(vista, fator, ancoraPx, larguraPx) {
 }
 
 /**
- * Define o zoom absoluto mantendo o quadro sob `ancoraPx` fixo.
+ * Zoom absoluto mantendo o quadro sob `ancoraPx` no mesmo pixel.
  * @param {VistaTimeline} vista
  * @param {number} novoZoom
  * @param {number} ancoraPx
@@ -216,8 +205,7 @@ export function ajustarVistaAoIntervalo(inicioFrame, fimFrame, larguraPx, margem
 }
 
 /**
- * Retângulo horizontal de um intervalo na janela, recortado às bordas para nunca gerar larguras
- * gigantes em zoom alto. `null` quando o intervalo não intersecta a janela.
+ * Retângulo horizontal de um intervalo, recortado às bordas da janela; `null` fora dela.
  * @param {number} inicioFrame
  * @param {number} fimFrame exclusivo
  * @param {VistaTimeline} vista
@@ -241,7 +229,7 @@ export function retanguloDoIntervalo(inicioFrame, fimFrame, vista, larguraPx) {
 }
 
 /**
- * Clipes que intersectam a janela, em ordem de início. Só lê metadados do documento.
+ * Clipes que intersectam a janela, em ordem de início.
  * @template {{ startFrame: number, durationFrames: number }} C
  * @param {C[]} clipes
  * @param {JanelaQuadros} janela
@@ -298,8 +286,7 @@ const PASSOS_REGUA_SEGUNDOS = [
 ];
 
 /**
- * Escolhe o passo (em quadros) das marcas da régua para um espaçamento mínimo em pixels.
- * Abaixo de 1 ms usa passos de 1, 2, 5… quadros.
+ * Passo (em quadros) das marcas da régua para um espaçamento mínimo em pixels.
  * @param {number} quadrosPorPixel
  * @param {number} sampleRate
  * @param {number} [espacamentoMinimoPx=80]
@@ -312,13 +299,12 @@ export function passoDaRegua(quadrosPorPixel, sampleRate, espacamentoMinimoPx = 
         const passo = Math.round(s * sampleRate);
         if (passo >= 1 && passo >= alvo) return passo;
     }
-    // Acima de 1 dia: múltiplos de dias.
     const dia = 86400 * sampleRate;
     return Math.max(dia, Math.ceil(alvo / dia) * dia);
 }
 
 /**
- * Marcas da régua visíveis. O passo cresce se a janela gerar mais de {@link MAX_MARCAS_REGUA} marcas.
+ * Marcas da régua visíveis (o passo cresce para respeitar MAX_MARCAS_REGUA).
  * @param {VistaTimeline} vista
  * @param {number} larguraPx
  * @param {number} sampleRate
@@ -345,9 +331,8 @@ export function marcasDaRegua(vista, larguraPx, sampleRate) {
  */
 
 /**
- * Próximo clipe a selecionar pelo teclado. `anterior`/`proximo` andam na mesma pista por início;
- * `acima`/`abaixo` pulam de pista e escolhem o clipe mais próximo do início atual.
- * Sem seleção, devolve o primeiro clipe (por pista, depois início). Sem clipes, `null`.
+ * Próximo clipe a selecionar pelo teclado: `anterior`/`proximo` na mesma pista; `acima`/`abaixo`
+ * pulam de pista para o clipe de início mais próximo. Sem seleção, o primeiro clipe.
  * @param {{ tracks: { id: string }[], clips: { id: string, trackId: string, startFrame: number, durationFrames: number }[] }} projeto
  * @param {string | null} clipeId
  * @param {DirecaoNavegacao} direcao
@@ -441,8 +426,7 @@ export function serializarVistaPersistida(vista, extra = {}) {
 }
 
 /**
- * Lê uma vista persistida de forma tolerante: JSON inválido, versão desconhecida ou campos
- * fora do domínio viram `null`/padrões. Seleção que não existe mais no projeto é descartada.
+ * Lê uma vista persistida de forma tolerante (inválido vira `null`/padrões; seleção inexistente é descartada).
  * @param {unknown} texto
  * @param {{ clipIds?: Iterable<string>, larguraPx?: number }} [contexto]
  * @returns {{ vista: VistaTimeline, scrollPistas: number, clipeSelecionado: string | null, propriedadesAbertas: boolean, mixerAberto: boolean } | null}

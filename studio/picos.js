@@ -1,8 +1,6 @@
 // @ts-check
-// Serviço de picos do Studio (ST05b): fila de uma análise pesada por vez, priorizando o que está
-// visível, com recusa por orçamento ANTES de decodificar ou alocar, cache de pirâmides por chave
-// (hash/taxa/versão) e descarte de resultados atrasados. O PCM vem de `midias.js`/`decodificacao.js`;
-// nada é decodificado ao montar a tela, só fontes de clipes visíveis, uma por vez.
+// Serviço de picos: uma análise pesada por vez, priorizando o visível, com recusa por orçamento
+// ANTES de decodificar ou alocar, cache LRU de pirâmides e descarte de resultados atrasados.
 
 import {
     BLOCO_BASE_QUADROS,
@@ -16,8 +14,8 @@ import {
 } from './picos.mjs';
 import { CODIGOS_RECURSO, estimarBytesPcm, estimarOrcamentoDecode } from './recursos.mjs';
 
-/** Teto de memória das pirâmides em cache (LRU). Cada pirâmide custa ~1/128 do PCM. */
-export const LIMITE_BYTES_CACHE_PICOS = 16 * 1024 * 1024;
+/** Teto de memória das pirâmides em cache (cada uma custa ~1/128 do PCM). */
+const LIMITE_BYTES_CACHE_PICOS = 16 * 1024 * 1024;
 
 /** Estados observáveis de uma fonte na UI. */
 export const ESTADO_PICOS = Object.freeze({
@@ -31,7 +29,7 @@ export const ESTADO_PICOS = Object.freeze({
 });
 
 /**
- * Pedido de picos de uma fonte, com os metadados do documento (nunca o PCM).
+ * Pedido de picos de uma fonte (metadados do documento, nunca o PCM).
  * @typedef {Object} PedidoPicos
  * @property {string} hash
  * @property {number} sampleRate Taxa do projeto.
@@ -55,13 +53,15 @@ export const ESTADO_PICOS = Object.freeze({
  * @property {(entrada: { canais: Float32Array[], quadros: number, signal: AbortSignal }) => Promise<{ piramide: import('./picos.mjs').PiramidePicos, bytesCopiados: number, bytesTransferidos: number, maiorPassoMs: number }>} executar
  */
 
+function erroAborto() {
+    const erro = new Error('Análise de picos cancelada.');
+    erro.name = 'AbortError';
+    return erro;
+}
+
 /** @param {AbortSignal | undefined} signal */
 function verificarAborto(signal) {
-    if (signal?.aborted) {
-        const erro = new Error('Análise de picos cancelada.');
-        erro.name = 'AbortError';
-        throw erro;
-    }
+    if (signal?.aborted) throw erroAborto();
 }
 
 /** @param {unknown} erro */
@@ -77,7 +77,6 @@ function cederFio() {
 
 /**
  * Executor que varre o PCM no lugar, em passos de ~1 Mi quadros com cessão entre eles.
- * Não copia nem transfere buffers.
  * @param {{ ceder?: () => Promise<unknown>, agora?: () => number }} [opcoes]
  * @returns {ExecutorPicos}
  */
@@ -110,8 +109,7 @@ export function criarExecutorNoLugar(opcoes = {}) {
 }
 
 /**
- * Executor com Worker de módulo. Copia cada canal (o buffer original continua com o dono, ex. o
- * transporte) e transfere só a cópia; cancelar encerra o worker e descarta o resultado.
+ * Executor com Worker: copia cada canal (o buffer original segue com o dono) e transfere só a cópia.
  * @param {{ criarWorker?: () => Worker }} [opcoes]
  * @returns {ExecutorPicos}
  */
@@ -137,9 +135,7 @@ export function criarExecutorWorker(opcoes = {}) {
                 };
                 const aoAbortar = () => {
                     encerrar();
-                    const erro = new Error('Análise de picos cancelada.');
-                    erro.name = 'AbortError';
-                    rejeitar(erro);
+                    rejeitar(erroAborto());
                 };
                 signal.addEventListener('abort', aoAbortar, { once: true });
                 worker.onmessage = (evento) => {
@@ -207,23 +203,23 @@ export function criarServicoPicos(opcoes) {
     /** @type {EstadoPicos} */
     const ESTADO_VAZIO = { estado: ESTADO_PICOS.AUSENTE, motivo: null, piramide: null };
 
-    /** @param {string} chave @param {EstadoPicos} novo */
-    function definirEstado(chave, novo) {
-        const atual = estados.get(chave);
-        if (atual && atual.estado === novo.estado && atual.motivo === novo.motivo && atual.piramide === novo.piramide) return;
-        estados.set(chave, novo);
+    function notificar() {
         for (const fn of [...ouvintes]) {
             try { fn(); } catch { /* ouvinte da UI não derruba a fila */ }
         }
     }
 
+    /** @param {string} chave @param {EstadoPicos} novo */
+    function definirEstado(chave, novo) {
+        const atual = estados.get(chave);
+        if (atual && atual.estado === novo.estado && atual.motivo === novo.motivo && atual.piramide === novo.piramide) return;
+        estados.set(chave, novo);
+        notificar();
+    }
+
     /** @param {string} chave */
     function esquecer(chave) {
-        if (estados.delete(chave)) {
-            for (const fn of [...ouvintes]) {
-                try { fn(); } catch { /* idem */ }
-            }
-        }
+        if (estados.delete(chave)) notificar();
     }
 
     /** @param {string} chave @param {import('./picos.mjs').PiramidePicos} piramide */
@@ -263,9 +259,8 @@ export function criarServicoPicos(opcoes) {
     }
 
     /**
-     * Decide a ordem de trabalho: só o que está visível. Pendentes que saíram da tela são
-     * descartados; a análise em curso de uma fonte que saiu da tela é cancelada e seu resultado
-     * ignorado. Chamar de novo com o mesmo conjunto não cria trabalho (pan/zoom é barato).
+     * Define o trabalho: só o visível. Pendentes que saíram da tela são descartados e a análise em
+     * curso de fonte fora da tela é cancelada. Repetir o mesmo conjunto não cria trabalho.
      * @param {PedidoPicos[]} pedidos Em ordem de prioridade (o mais importante primeiro).
      */
     function definirVisiveis(pedidos) {
@@ -329,7 +324,7 @@ export function criarServicoPicos(opcoes) {
             const resumo = registroMidias.obterResumoCachePcm();
             let variante = registroMidias.obterDerivadoPcm(ref);
             if (!variante) {
-                // Recusa ANTES de ler o blob ou alocar PCM: só metadados do documento e do registro.
+                // Recusa antes de ler o blob ou alocar PCM.
                 const entrada = registroMidias.obterPorHash(pedido.hash);
                 if (!entrada) {
                     definirEstado(chave, { estado: ESTADO_PICOS.INDISPONIVEL, motivo: 'Mídia não carregada neste navegador.', piramide: null });
@@ -352,7 +347,7 @@ export function criarServicoPicos(opcoes) {
                 }
             }
 
-            // Orçamento da própria análise (cópia para o worker + pirâmide), também antes de alocar.
+            // Orçamento da análise (cópia para o worker + pirâmide).
             const bytesPcm = estimarBytesPcm(pedido.projectFrames, pedido.channels) ?? 0;
             let executor = executorPrincipal;
             let orcPicos = estimarOrcamentoPicos({
@@ -400,7 +395,7 @@ export function criarServicoPicos(opcoes) {
                 resultado = await executorReserva.executar({ canais: variante.canais, quadros: variante.convertedFrames, signal });
             }
 
-            // Resultado atrasado: cancelado ou superado depois de pronto é descartado sem tocar no cache.
+            // Resultado atrasado é descartado sem tocar no cache.
             if (signal.aborted || destruido || rodando !== job) {
                 estatisticas.analisesDescartadas += 1;
                 esquecer(chave);
@@ -429,7 +424,6 @@ export function criarServicoPicos(opcoes) {
     }
 
     /**
-     * Inscreve um ouvinte de mudança de estado.
      * @param {() => void} fn
      * @returns {() => void}
      */
@@ -438,7 +432,6 @@ export function criarServicoPicos(opcoes) {
         return () => { ouvintes.delete(fn); };
     }
 
-    /** Cancela tudo e libera caches. */
     function destruir() {
         destruido = true;
         pendentes.clear();

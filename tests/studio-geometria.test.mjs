@@ -20,7 +20,6 @@ import {
     limitarInicio,
     limitarZoom,
     marcasDaRegua,
-    normalizarVista,
     passoDaRegua,
     pixelParaQuadro,
     proximoClipeNavegacao,
@@ -108,7 +107,6 @@ test('limitarInicio mantém a janela inteira dentro do domínio seguro', () => {
     assert.ok(j.fimFrame - j.inicioFrame >= LARGURA * 1000 - 1);
     assert.equal(limitarInicio(-5, LARGURA, 1), 0);
     assert.equal(limitarInicio(Number.NaN, LARGURA, 1), 0);
-    assert.equal(normalizarVista(null, LARGURA).quadrosPorPixel, 100);
 });
 
 test('só clipes que intersectam a janela são devolvidos, em posições 0 e ~1e9', () => {
@@ -125,7 +123,7 @@ test('só clipes que intersectam a janela são devolvidos, em posições 0 e ~1e
 });
 
 test('retângulo do intervalo é recortado à janela mesmo para clipe imenso em zoom alto', () => {
-    const { projeto, cLonge } = fixtureDistante();
+    const { cLonge } = fixtureDistante();
     const vista = { inicioFrame: DISTANTE + 1000, quadrosPorPixel: QUADROS_POR_PIXEL_MIN };
     const ret = retanguloDoIntervalo(cLonge.startFrame, cLonge.startFrame + cLonge.durationFrames, vista, LARGURA);
     assert.ok(ret);
@@ -134,7 +132,6 @@ test('retângulo do intervalo é recortado à janela mesmo para clipe imenso em 
     assert.equal(ret.cortadoEsquerda, true);
     assert.equal(ret.cortadoDireita, true);
     assert.equal(retanguloDoIntervalo(0, 10, vista, LARGURA), null);
-    assert.ok(projeto.clips.length === 3);
 });
 
 test('régua usa passos legíveis, limita o número de marcas e formata com aritmética inteira', () => {
@@ -174,7 +171,7 @@ test('centralizar e ajustar levam à posição pedida dentro dos limites', () =>
     assert.equal(nearZero.inicioFrame, 0);
     const ajuste = ajustarVistaAoIntervalo(0, 48000 * 120, LARGURA);
     const j = janelaVisivel(ajuste, LARGURA);
-    assert.ok(j.inicioFrame <= 0 + 0 && j.fimFrame >= 48000 * 120);
+    assert.ok(j.inicioFrame <= 0 && j.fimFrame >= 48000 * 120);
 });
 
 test('campo numérico de quadro aceita só inteiros seguros não negativos', () => {
@@ -220,10 +217,6 @@ test('a timeline navega só por metadados: não importa nem chama decode, análi
         assert.equal(/decodeAudioData|AudioContext|OfflineAudioContext|arrayBuffer\(|\.decode\(/.test(texto), false);
         assert.equal(/from '\.\/(decodificacao|midias|escuta|repositorio|biblioteca)\.js'/.test(texto), false);
     }
-    // Navegar numa fonte de 4 h só toca em metadados do documento.
-    const { projeto } = fixtureDistante();
-    const longa = projeto.sources.find((f) => f.name === 'longa.wav');
-    assert.equal(longa?.projectFrames, 48000 * 3600 * 4);
     const j = janelaVisivel(deslocarVista({ inicioFrame: 0, quadrosPorPixel: 1000 }, 1e6, LARGURA), LARGURA);
     assert.ok(j.fimFrame > j.inicioFrame);
 });

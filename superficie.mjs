@@ -1,6 +1,5 @@
 // @ts-check
-// Estado explícito de superfície (biblioteca / studio) e roteamento puro de atalhos.
-// Módulo de domínio puro: não importa DOM, Web Audio nem armazenamento.
+// Estado de superfície (biblioteca / studio) e roteamento puro de atalhos.
 
 /** @typedef {'biblioteca' | 'studio'} Superficie */
 /** @typedef {'hotkey-faixa' | 'hotkey-atribuicao' | 'escape-popup' | 'escape-cena' | 'busca-rapida' | 'busca-barra'} CanalAtalhoBiblioteca */
@@ -65,53 +64,32 @@ const TAGS_EDITAVEIS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const PEDIDOS_EXTERNOS_PERMITIDOS = new Set(['parar', 'cena', 'efeito', 'prontidao', 'ouvir']);
 
 /**
- * Extrai informações de editabilidade de um alvo (DOM ou descritor puro).
- * @param {unknown} alvo
- * @returns {{ tagName: string, isContentEditable: boolean, dentroDeEditavel: boolean }}
- */
-export function inspecionarAlvoEvento(alvo) {
-    if (!alvo || typeof alvo !== 'object') {
-        return { tagName: '', isContentEditable: false, dentroDeEditavel: false };
-    }
-    const obj = /** @type {DescritorAlvo} */ (alvo);
-    const tagName = typeof obj.tagName === 'string' ? obj.tagName.toUpperCase() : '';
-    const isContentEditable = obj.isContentEditable === true || obj.contentEditable === 'true' || obj.contentEditable === '';
-    let dentroDeEditavel = obj.dentroDeEditavel === true;
-    if (!dentroDeEditavel && typeof obj.closest === 'function') {
-        try {
-            dentroDeEditavel = Boolean(obj.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'));
-        } catch {
-            dentroDeEditavel = false;
-        }
-    }
-    return { tagName, isContentEditable, dentroDeEditavel };
-}
-
-/**
- * Indica se o alvo é um campo editável (input, textarea, select ou contenteditable).
+ * Indica se o alvo (DOM ou descritor puro) é um campo editável.
  * @param {unknown} alvo
  * @returns {boolean}
  */
 export function alvoEditavel(alvo) {
-    const info = inspecionarAlvoEvento(alvo);
-    return TAGS_EDITAVEIS.has(info.tagName) || info.isContentEditable || info.dentroDeEditavel;
+    if (!alvo || typeof alvo !== 'object') return false;
+    const obj = /** @type {DescritorAlvo} */ (alvo);
+    const tagName = typeof obj.tagName === 'string' ? obj.tagName.toUpperCase() : '';
+    if (TAGS_EDITAVEIS.has(tagName)) return true;
+    if (obj.isContentEditable === true || obj.contentEditable === 'true' || obj.contentEditable === '') return true;
+    if (obj.dentroDeEditavel === true) return true;
+    if (typeof obj.closest !== 'function') return false;
+    try {
+        return Boolean(obj.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'));
+    } catch {
+        return false;
+    }
 }
 
-/**
- * Determina se o evento de teclado tem origem em conteúdo editável.
- * @param {EventoTecladoPuro | null | undefined} evento
- * @returns {boolean}
- */
+/** @param {EventoTecladoPuro | null | undefined} evento */
 function eventoEhEditavel(evento) {
-    if (!evento) return false;
-    if (evento.editavel === true) return true;
-    if (alvoEditavel(evento.target)) return true;
-    if (alvoEditavel(evento.activeElement)) return true;
-    return false;
+    return Boolean(evento) && (evento?.editavel === true || alvoEditavel(evento?.target) || alvoEditavel(evento?.activeElement));
 }
 
 /**
- * Cria um controlador isolado do estado de superfície (biblioteca / studio) e foco de origem.
+ * Controlador isolado do estado de superfície e do foco de origem.
  * @param {Superficie} [inicial='biblioteca']
  */
 export function criarControladorSuperficie(inicial = SUPERFICIE_BIBLIOTECA) {
@@ -128,7 +106,7 @@ export function criarControladorSuperficie(inicial = SUPERFICIE_BIBLIOTECA) {
             try {
                 fn(superficie, anterior);
             } catch {
-                // Um ouvinte defeituoso não deve impedir a transição de superfície.
+                // ouvinte defeituoso não impede a transição
             }
         }
     }
@@ -148,7 +126,6 @@ export function criarControladorSuperficie(inicial = SUPERFICIE_BIBLIOTECA) {
         },
 
         /**
-         * Entra na superfície do Studio, preservando o foco de origem quando vindo da biblioteca.
          * @param {unknown} [origem=null]
          */
         entrarNoStudio(origem = null) {
@@ -162,9 +139,6 @@ export function criarControladorSuperficie(inicial = SUPERFICIE_BIBLIOTECA) {
             return { mudou: true, superficie, focoOrigem };
         },
 
-        /**
-         * Volta para a superfície da biblioteca e devolve o foco de origem para restauração.
-         */
         voltarParaBiblioteca() {
             if (superficie === SUPERFICIE_BIBLIOTECA) {
                 return { mudou: false, superficie, focoOrigem: null };
@@ -207,8 +181,7 @@ export const obterFocoOrigem = () => controladorPadrao.obterFocoOrigem();
 export const aoMudarSuperficie = (ouvinte) => controladorPadrao.aoMudar(ouvinte);
 
 /**
- * Roteamento puro dos atalhos globais da biblioteca.
- * Impede disparos da biblioteca quando o Studio está ativo, inclusive em conteúdo editável.
+ * Roteamento puro dos atalhos globais da biblioteca (nenhum dispara com o Studio ativo).
  * @param {EventoTecladoPuro} evento
  * @param {ContextoAtalhoBiblioteca} contexto
  * @returns {DecisaoAtalhoBiblioteca}
@@ -297,8 +270,7 @@ export function decidirAtalhoStudio(evento, contexto = {}) {
 }
 
 /**
- * Pedidos externos da Mesa (parar, cena, efeito, prontidão, ouvir) continuam sempre atendidos,
- * independentemente de o Studio estar aberto ou fechado.
+ * Pedidos externos da Mesa são sempre atendidos, com o Studio aberto ou fechado.
  * @param {TipoPedidoExterno} tipo
  * @param {{ superficie?: Superficie }} [contexto={}]
  * @returns {{ permitir: boolean, motivo: string }}

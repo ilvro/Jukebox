@@ -1,5 +1,4 @@
-// Worker de módulo da varredura de picos (ST05b). Recebe uma CÓPIA do PCM (buffers transferidos
-// pelo chamador, nunca o buffer em uso pelo transporte) e devolve a pirâmide com buffers transferidos.
+// Worker da varredura de picos: recebe uma cópia do PCM e devolve a pirâmide com buffers transferidos.
 import { construirPiramide } from './picos.mjs';
 
 const escopo = /** @type {any} */ (globalThis);

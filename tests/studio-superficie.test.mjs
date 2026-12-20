@@ -48,123 +48,79 @@ test('controlador de superfície alterna biblioteca/studio, preserva foco de ori
 });
 
 test('alvoEditavel detecta inputs, textareas, selects e contenteditable (inclusive ancestral)', () => {
-    assert.equal(alvoEditavel(null), false);
-    assert.equal(alvoEditavel({ tagName: 'BUTTON' }), false);
-    assert.equal(alvoEditavel({ tagName: 'input' }), true);
-    assert.equal(alvoEditavel({ tagName: 'TEXTAREA' }), true);
-    assert.equal(alvoEditavel({ tagName: 'SELECT' }), true);
-    assert.equal(alvoEditavel({ tagName: 'DIV', isContentEditable: true }), true);
-    assert.equal(alvoEditavel({ tagName: 'SPAN', dentroDeEditavel: true }), true);
-    assert.equal(alvoEditavel({ tagName: 'SPAN', closest: () => ({}) }), true);
+    for (const alvo of [null, { tagName: 'BUTTON' }]) assert.equal(alvoEditavel(alvo), false);
+    for (const alvo of [
+        { tagName: 'input' },
+        { tagName: 'TEXTAREA' },
+        { tagName: 'SELECT' },
+        { tagName: 'DIV', isContentEditable: true },
+        { tagName: 'SPAN', dentroDeEditavel: true },
+        { tagName: 'SPAN', closest: () => ({}) },
+    ]) assert.equal(alvoEditavel(alvo), true);
 });
+
+const BIB = SUPERFICIE_BIBLIOTECA;
+const STU = SUPERFICIE_STUDIO;
+const editavelDiv = { tagName: 'DIV', isContentEditable: true };
 
 test('atalhos 1-9 da biblioteca disparam só na biblioteca e fora de campos editáveis', () => {
     for (const tecla of ['1', '5', '9']) {
-        const naBiblioteca = decidirAtalhoBiblioteca({ key: tecla }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'hotkey-faixa' });
+        const naBiblioteca = decidirAtalhoBiblioteca({ key: tecla }, { superficie: BIB, canal: 'hotkey-faixa' });
         assert.equal(naBiblioteca.permitir, true);
         assert.equal(naBiblioteca.acao, 'executar');
-
-        const noStudio = decidirAtalhoBiblioteca({ key: tecla }, { superficie: SUPERFICIE_STUDIO, canal: 'hotkey-faixa' });
+        const noStudio = decidirAtalhoBiblioteca({ key: tecla }, { superficie: STU, canal: 'hotkey-faixa' });
         assert.equal(noStudio.permitir, false);
         assert.equal(noStudio.motivo, 'studio-ativo');
     }
-
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '1', target: { tagName: 'INPUT' } }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'hotkey-faixa' }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '2', target: { tagName: 'DIV', isContentEditable: true } }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'hotkey-faixa' }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '3', repeat: true }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'hotkey-faixa' }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '4', ctrlKey: true }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'hotkey-faixa' }).permitir,
-        false
-    );
+    for (const evento of [
+        { key: '1', target: { tagName: 'INPUT' } },
+        { key: '2', target: editavelDiv },
+        { key: '3', repeat: true },
+        { key: '4', ctrlKey: true },
+    ]) {
+        assert.equal(decidirAtalhoBiblioteca(evento, { superficie: BIB, canal: 'hotkey-faixa' }).permitir, false);
+    }
 });
 
 test('Escape de popups, cenas e atribuição de atalho ficam isolados no Studio', () => {
     for (const canal of /** @type {const} */ (['escape-popup', 'escape-cena', 'hotkey-atribuicao'])) {
-        assert.equal(
-            decidirAtalhoBiblioteca({ key: 'Escape' }, { superficie: SUPERFICIE_BIBLIOTECA, canal }).permitir,
-            true
-        );
-        assert.equal(
-            decidirAtalhoBiblioteca({ key: 'Escape' }, { superficie: SUPERFICIE_STUDIO, canal }).permitir,
-            false
-        );
+        assert.equal(decidirAtalhoBiblioteca({ key: 'Escape' }, { superficie: BIB, canal }).permitir, true);
+        assert.equal(decidirAtalhoBiblioteca({ key: 'Escape' }, { superficie: STU, canal }).permitir, false);
     }
 });
 
 test('Ctrl+K e / respeitam biblioteca, Studio, conteúdo editável e modo casca', () => {
-    // Biblioteca fora da casca: Ctrl+K executa busca rápida local.
-    assert.deepEqual(
-        decidirAtalhoBiblioteca({ key: 'k', ctrlKey: true }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'busca-rapida', embutidoNaCasca: false }),
-        { permitir: true, acao: 'executar', motivo: 'biblioteca-ativa' }
-    );
+    const repassa = { permitir: false, acao: 'repassar-casca', motivo: 'casca-busca-global' };
+    const studioAtivo = { permitir: false, acao: 'ignorar', motivo: 'studio-ativo' };
+    const busca = (evento, superficie, embutidoNaCasca) =>
+        decidirAtalhoBiblioteca(evento, { superficie, canal: 'busca-rapida', embutidoNaCasca });
+    const ctrlK = { key: 'k', ctrlKey: true };
 
-    // Biblioteca na casca: Ctrl+K repassa para busca global da casca.
-    assert.deepEqual(
-        decidirAtalhoBiblioteca({ key: 'K', metaKey: true }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'busca-rapida', embutidoNaCasca: true }),
-        { permitir: false, acao: 'repassar-casca', motivo: 'casca-busca-global' }
-    );
+    assert.deepEqual(busca(ctrlK, BIB, false), { permitir: true, acao: 'executar', motivo: 'biblioteca-ativa' });
+    assert.deepEqual(busca({ key: 'K', metaKey: true }, BIB, true), repassa);
+    assert.deepEqual(busca(ctrlK, STU, false), studioAtivo);
+    assert.deepEqual(busca(ctrlK, STU, true), repassa);
+    assert.deepEqual(busca({ ...ctrlK, target: { tagName: 'INPUT' } }, STU, true), studioAtivo);
 
-    // Studio fora da casca: Ctrl+K não abre busca rápida da biblioteca.
-    assert.deepEqual(
-        decidirAtalhoBiblioteca({ key: 'k', ctrlKey: true }, { superficie: SUPERFICIE_STUDIO, canal: 'busca-rapida', embutidoNaCasca: false }),
-        { permitir: false, acao: 'ignorar', motivo: 'studio-ativo' }
-    );
-
-    // Studio na casca: fora de campo editável repassa para casca; dentro de campo editável ignora.
-    assert.deepEqual(
-        decidirAtalhoBiblioteca({ key: 'k', ctrlKey: true }, { superficie: SUPERFICIE_STUDIO, canal: 'busca-rapida', embutidoNaCasca: true }),
-        { permitir: false, acao: 'repassar-casca', motivo: 'casca-busca-global' }
-    );
-    assert.deepEqual(
-        decidirAtalhoBiblioteca({ key: 'k', ctrlKey: true, target: { tagName: 'INPUT' } }, { superficie: SUPERFICIE_STUDIO, canal: 'busca-rapida', embutidoNaCasca: true }),
-        { permitir: false, acao: 'ignorar', motivo: 'studio-ativo' }
-    );
-
-    // Barra `/`: funciona na biblioteca fora de editável/modal e nunca no Studio.
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '/' }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'busca-barra' }).permitir,
-        true
-    );
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '/' }, { superficie: SUPERFICIE_STUDIO, canal: 'busca-barra' }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoBiblioteca({ key: '/', target: { tagName: 'DIV', isContentEditable: true } }, { superficie: SUPERFICIE_BIBLIOTECA, canal: 'busca-barra' }).permitir,
-        false
-    );
+    const barra = (evento, superficie) => decidirAtalhoBiblioteca(evento, { superficie, canal: 'busca-barra' }).permitir;
+    assert.equal(barra({ key: '/' }, BIB), true);
+    assert.equal(barra({ key: '/' }, STU), false);
+    assert.equal(barra({ key: '/', target: editavelDiv }, BIB), false);
 });
 
 test('Escape no Studio sai apenas fora de diálogos e campos editáveis', () => {
     assert.deepEqual(
-        decidirAtalhoStudio({ key: 'Escape' }, { superficie: SUPERFICIE_STUDIO }),
+        decidirAtalhoStudio({ key: 'Escape' }, { superficie: STU }),
         { permitir: true, acao: 'sair-studio', motivo: 'escape-studio' }
     );
-    assert.equal(
-        decidirAtalhoStudio({ key: 'Escape', target: { tagName: 'INPUT' } }, { superficie: SUPERFICIE_STUDIO }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoStudio({ key: 'Escape', target: { tagName: 'DIV', isContentEditable: true } }, { superficie: SUPERFICIE_STUDIO }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoStudio({ key: 'Escape' }, { superficie: SUPERFICIE_STUDIO, dialogoAberto: true }).permitir,
-        false
-    );
-    assert.equal(
-        decidirAtalhoStudio({ key: 'Escape' }, { superficie: SUPERFICIE_BIBLIOTECA }).permitir,
-        false
-    );
+    for (const [evento, contexto] of /** @type {const} */ ([
+        [{ key: 'Escape', target: { tagName: 'INPUT' } }, { superficie: STU }],
+        [{ key: 'Escape', target: editavelDiv }, { superficie: STU }],
+        [{ key: 'Escape' }, { superficie: STU, dialogoAberto: true }],
+        [{ key: 'Escape' }, { superficie: BIB }],
+    ])) {
+        assert.equal(decidirAtalhoStudio(evento, contexto).permitir, false);
+    }
 });
 
 test('parada externa e demais pedidos da Mesa continuam atendidos no Studio', () => {

@@ -1,6 +1,5 @@
 // @ts-check
-// Picos de forma de onda do Studio (ST05b), domínio puro: mínimos/máximos por canal em blocos de
-// 256 quadros e níveis superiores por agregação x4. Sem DOM, Web Audio, Worker ou decode.
+// Picos de forma de onda: mínimos/máximos por canal em blocos de 256 quadros e níveis agregados x4.
 
 import { LIMITE_BYTES_TRABALHO_PCM, VERSAO_CONVERSOR_PCM, criarChaveDerivadoPcm } from './recursos.mjs';
 
@@ -9,9 +8,9 @@ export const BLOCO_BASE_QUADROS = 256;
 /** Fator de agregação entre níveis consecutivos. */
 export const FATOR_NIVEL = 4;
 /** Versão do algoritmo de picos (compõe a chave de cache). */
-export const VERSAO_PICOS = 'picos-v1';
+const VERSAO_PICOS = 'picos-v1';
 /** Bytes por bloco e canal: mínimo e máximo em Float32. */
-export const BYTES_POR_BLOCO_CANAL = 8;
+const BYTES_POR_BLOCO_CANAL = 8;
 /** Tamanho de cada passo da varredura incremental do nível base, em quadros. */
 export const QUADROS_POR_PASSO = 1 << 20;
 
@@ -32,7 +31,7 @@ export const QUADROS_POR_PASSO = 1 << 20;
  */
 
 /**
- * Chave de cache dos picos, no padrão de derivados: `hash@taxa@versão` (conversor + algoritmo).
+ * Chave de cache dos picos (padrão de derivados, versão = conversor + algoritmo).
  * @param {{ hash: string, sampleRate: number, versaoConversor?: string }} dados
  * @returns {string}
  */
@@ -41,7 +40,7 @@ export function criarChavePicos({ hash, sampleRate, versaoConversor = VERSAO_CON
 }
 
 /**
- * Número de blocos de cada nível para `quadros` quadros (sem alocar nada).
+ * Número de blocos de cada nível para `quadros` quadros.
  * @param {number} quadros
  * @returns {number[]}
  */
@@ -71,9 +70,8 @@ export function estimarBytesPiramide(quadros, canais) {
 }
 
 /**
- * Orçamento de uma análise de picos, avaliado ANTES de alocar pirâmide ou cópia.
- * `bytesCopia` é a memória extra de enviar uma cópia do PCM a um worker (0 para varredura no lugar).
- * O PCM já residente não é somado: ele pertence ao cache da fonte; só os pinados não podem ser liberados.
+ * Orçamento de uma análise de picos, avaliado ANTES de alocar. `bytesCopia` é a cópia do PCM enviada
+ * a um worker (0 na varredura no lugar). O PCM residente não conta (é do cache); só os pinados.
  * @param {{
  *   quadros: number,
  *   canais: number,
@@ -120,8 +118,7 @@ export function criarNivelBase(quadros, canais) {
 }
 
 /**
- * Preenche blocos `[blocoInicial, blocoFinal)` do nível base. O último bloco pode ser parcial.
- * Amostras não finitas são ignoradas; bloco sem amostra finita fica em 0.
+ * Preenche blocos `[blocoInicial, blocoFinal)` do nível base; bloco sem amostra finita fica em 0.
  * @param {NivelPicos} nivel
  * @param {Float32Array[]} canais
  * @param {number} quadros
@@ -155,7 +152,7 @@ export function preencherNivelBase(nivel, canais, quadros, blocoInicial, blocoFi
 }
 
 /**
- * Agrega um nível em outro com `FATOR_NIVEL` vezes menos blocos (o último grupo pode ser parcial).
+ * Agrega um nível em outro com `FATOR_NIVEL` vezes menos blocos.
  * @param {NivelPicos} nivel
  * @returns {NivelPicos}
  */
@@ -194,7 +191,7 @@ export function finalizarPiramide(base, quadros) {
 }
 
 /**
- * Constrói a pirâmide completa de forma síncrona (testes, worker e fontes pequenas).
+ * Constrói a pirâmide completa de forma síncrona.
  * @param {Float32Array[]} canais
  * @returns {PiramidePicos}
  */
@@ -220,8 +217,7 @@ export function bytesDaPiramide(piramide) {
 }
 
 /**
- * Índice do nível mais grosso cujo bloco ainda cabe em um pixel (`blocoQuadros <= quadrosPorPixel`);
- * zoom mais próximo que 256 quadros/px usa o nível base.
+ * Índice do nível mais grosso cujo bloco ainda cabe em um pixel (`blocoQuadros <= quadrosPorPixel`).
  * @param {PiramidePicos} piramide
  * @param {number} quadrosPorPixel
  * @returns {number} -1 se a pirâmide está vazia
@@ -236,9 +232,8 @@ export function escolherNivel(piramide, quadrosPorPixel) {
 }
 
 /**
- * Resume a pirâmide em colunas de pixel (mínimo/máximo entre todos os canais), sem reanalisar o PCM.
- * A coluna `i` cobre quadros de fonte `[fonteInicio + i*qpp, fonteInicio + (i+1)*qpp)` recortados a
- * `[0, quadros)`; coluna sem dados recebe NaN.
+ * Resume a pirâmide em colunas de pixel (min/max entre canais). A coluna `i` cobre
+ * `[fonteInicio + i*qpp, fonteInicio + (i+1)*qpp)` recortado a `[0, quadros)`; sem dados, NaN.
  * @param {PiramidePicos} piramide
  * @param {number} fonteInicio Quadro (pode ser fracionário) da fonte sob a coluna 0.
  * @param {number} quadrosPorPixel

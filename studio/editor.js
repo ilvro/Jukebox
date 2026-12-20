@@ -1,10 +1,10 @@
 // @ts-check
-// Montagem e desmontagem sob demanda da superfície do Studio.
-// Carregado apenas por import('./studio/editor.js') quando o usuário entra no Studio.
+// Montagem e desmontagem da superfície do Studio (carregado por import() ao entrar no Studio).
 
 import {
     SUPERFICIE_BIBLIOTECA,
     SUPERFICIE_STUDIO,
+    alvoEditavel,
     decidirAtalhoStudio,
     entrarNoStudio,
     voltarParaBiblioteca,
@@ -29,7 +29,6 @@ import { criarRegistroMidias } from './midias.js';
 import { montarTimeline } from './timeline.js';
 import { criarServicoPicos } from './picos.js';
 import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
-import { alvoEditavel } from '../superficie.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
 import { criarFontesPcmDeMidias, criarTransporte } from './transporte.js';
 import { montarDialogoRender } from './render-ui.js';
@@ -90,7 +89,7 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
 /** @type {MontagemStudio | null} */
 let montagemAtual = null;
 
-/** Garante que `studio/studio.css` esteja carregado uma única vez. */
+/** Carrega `studio/studio.css` uma única vez. */
 function garantirEstiloStudio() {
     if (typeof document === 'undefined' || !document.head) return;
     if (document.head.querySelector(LINK_CSS_SELETOR)) return;
@@ -180,124 +179,91 @@ function atualizarBotaoEntrada(aberto) {
 }
 
 /**
+ * Cria um elemento. `dataset` e `attrs` em `props` são aplicados à parte; o resto vira propriedade.
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
+ * @param {Record<string, any>} [props]
+ * @param {...(Node | string)} filhos
+ * @returns {HTMLElementTagNameMap[K]}
+ */
+function el(tag, props = {}, ...filhos) {
+    const { dataset, attrs, ...resto } = props;
+    const no = Object.assign(document.createElement(tag), resto);
+    if (dataset) Object.assign(no.dataset, dataset);
+    if (attrs) for (const [chave, valor] of Object.entries(attrs)) no.setAttribute(chave, valor);
+    no.append(...filhos);
+    return no;
+}
+
+/**
+ * Botão de ação do Studio, com o clique preso ao `signal` da montagem.
+ * @param {string} acao
+ * @param {string} texto
+ * @param {(() => void | Promise<void>) | null} aoClicar
+ * @param {AbortSignal} signal
+ * @param {'primario' | 'perigo'} [variante]
+ */
+function botao(acao, texto, aoClicar, signal, variante) {
+    const b = el('button', {
+        type: 'button',
+        className: variante ? `studio__btn-escuta studio__btn-escuta--${variante}` : 'studio__btn-escuta',
+        textContent: texto,
+        dataset: { studioAcao: acao },
+    });
+    if (aoClicar) b.addEventListener('click', aoClicar, { signal });
+    return b;
+}
+
+/** @param {string} texto */
+const textoBanner = (texto) => el('p', { className: 'studio__banner-texto', textContent: texto });
+
+/** @param {...HTMLElement} botoes */
+const acoesBanner = (...botoes) => el('div', { className: 'studio__banner-acoes' }, ...botoes);
+
+/**
  * Monta o conteúdo base da superfície do Studio.
  * @param {HTMLElement} host
  * @param {AbortSignal} signal
- * @returns {{
- *   botaoVoltar: HTMLButtonElement,
- *   slotSalvamento: HTMLElement,
- *   slotEscuta: HTMLElement,
- *   bannerSalvamento: HTMLElement,
- *   bannerEscuta: HTMLElement,
- *   estadoInicial: HTMLElement,
- *   painelDocumento: HTMLElement,
- *   slotTimeline: HTMLElement,
- *   corpo: HTMLElement,
- *   inputArquivo: HTMLInputElement,
- * }}
  */
 function renderizarEstruturaBase(host, signal) {
     host.textContent = '';
 
-    const cabecalho = document.createElement('header');
-    cabecalho.className = 'studio__cabecalho';
-
-    const esquerda = document.createElement('div');
-    esquerda.className = 'studio__esquerda';
-
-    const botaoVoltar = document.createElement('button');
-    botaoVoltar.type = 'button';
-    botaoVoltar.className = 'studio__voltar';
-    botaoVoltar.dataset.studioAcao = 'voltar';
-    botaoVoltar.textContent = '← Biblioteca';
-    botaoVoltar.setAttribute('aria-label', 'Voltar para a biblioteca');
+    const botaoVoltar = el('button', {
+        type: 'button',
+        className: 'studio__voltar',
+        textContent: '← Biblioteca',
+        dataset: { studioAcao: 'voltar' },
+        attrs: { 'aria-label': 'Voltar para a biblioteca' },
+    });
     botaoVoltar.addEventListener('click', () => {
         fecharStudio();
     }, { signal });
 
-    const identidade = document.createElement('div');
-    identidade.className = 'studio__identidade';
-
-    const titulo = document.createElement('h1');
-    titulo.className = 'studio__titulo';
-    titulo.id = 'studio-titulo';
-    titulo.textContent = 'Studio';
-
-    const subtitulo = document.createElement('p');
-    subtitulo.className = 'studio__subtitulo';
-    subtitulo.textContent = 'Edição e preparação de áudio — a sessão da biblioteca segue preservada.';
-
-    identidade.append(titulo, subtitulo);
-    esquerda.append(botaoVoltar, identidade);
-
-    const acoes = document.createElement('div');
-    acoes.className = 'studio__acoes';
-
-    const slotSalvamento = document.createElement('span');
-    slotSalvamento.className = 'studio__status-salvamento';
-    slotSalvamento.dataset.studioStatus = 'salvamento';
-    slotSalvamento.hidden = true;
-
-    const inputArquivo = document.createElement('input');
-    inputArquivo.type = 'file';
-    inputArquivo.accept = '.json,application/json';
-    inputArquivo.hidden = true;
-    inputArquivo.dataset.studioEntrada = 'projeto-json';
-
-    const botaoAbrir = document.createElement('button');
-    botaoAbrir.type = 'button';
-    botaoAbrir.className = 'studio__btn-escuta';
-    botaoAbrir.dataset.studioAcao = 'abrir-documento';
-    botaoAbrir.textContent = 'Abrir projeto (.json)';
-    botaoAbrir.addEventListener('click', () => {
+    const slotSalvamento = el('span', { className: 'studio__status-salvamento', hidden: true, dataset: { studioStatus: 'salvamento' } });
+    const inputArquivo = el('input', { type: 'file', accept: '.json,application/json', hidden: true, dataset: { studioEntrada: 'projeto-json' } });
+    const botaoAbrir = botao('abrir-documento', 'Abrir projeto (.json)', () => {
         inputArquivo.value = '';
         inputArquivo.click();
-    }, { signal });
+    }, signal);
+    const slotEscuta = el('div', { className: 'studio__slot-escuta', dataset: { studioSlot: 'escuta' } });
 
-    const slotEscuta = document.createElement('div');
-    slotEscuta.className = 'studio__slot-escuta';
-    slotEscuta.dataset.studioSlot = 'escuta';
-    acoes.append(slotSalvamento, inputArquivo, botaoAbrir, slotEscuta);
+    const cabecalho = el('header', { className: 'studio__cabecalho' },
+        el('div', { className: 'studio__esquerda' },
+            botaoVoltar,
+            el('div', { className: 'studio__identidade' },
+                el('h1', { className: 'studio__titulo', id: 'studio-titulo', textContent: 'Studio' }),
+                el('p', { className: 'studio__subtitulo', textContent: 'Edição e preparação de áudio — a sessão da biblioteca segue preservada.' }))),
+        el('div', { className: 'studio__acoes' }, slotSalvamento, inputArquivo, botaoAbrir, slotEscuta));
 
-    cabecalho.append(esquerda, acoes);
-
-    const corpo = document.createElement('section');
-    corpo.className = 'studio__corpo';
-
-    const bannerSalvamento = document.createElement('div');
-    bannerSalvamento.className = 'studio__banner-salvamento';
-    bannerSalvamento.dataset.studioBanner = 'salvamento';
-    bannerSalvamento.hidden = true;
-
-    const bannerEscuta = document.createElement('div');
-    bannerEscuta.className = 'studio__banner-escuta';
-    bannerEscuta.dataset.studioBanner = 'escuta';
-    bannerEscuta.hidden = true;
-
-    const painelDocumento = document.createElement('section');
-    painelDocumento.className = 'studio__documento';
-    painelDocumento.dataset.studioPainel = 'documento';
-    painelDocumento.hidden = true;
-
-    const estadoInicial = document.createElement('div');
-    estadoInicial.className = 'studio__estado-inicial';
-
-    const h2 = document.createElement('h2');
-    h2.textContent = 'Superfície do Studio ativa';
-
-    const p1 = document.createElement('p');
-    p1.textContent = 'A biblioteca, a busca, o player e a cena configurada permanecem preservados enquanto o Studio está aberto.';
-
-    const dica = document.createElement('p');
-    dica.className = 'studio__dica';
-    dica.textContent = 'Use o botão “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.';
-
-    estadoInicial.append(h2, p1, dica);
-    const slotTimeline = document.createElement('div');
-    slotTimeline.className = 'studio__slot-timeline';
-    slotTimeline.dataset.studioSlot = 'timeline';
-    slotTimeline.hidden = true;
-    corpo.append(bannerSalvamento, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
+    const bannerSalvamento = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'salvamento' } });
+    const bannerEscuta = el('div', { className: 'studio__banner-escuta', hidden: true, dataset: { studioBanner: 'escuta' } });
+    const painelDocumento = el('section', { className: 'studio__documento', hidden: true, dataset: { studioPainel: 'documento' } });
+    const estadoInicial = el('div', { className: 'studio__estado-inicial' },
+        el('h2', { textContent: 'Superfície do Studio ativa' }),
+        el('p', { textContent: 'A biblioteca, a busca, o player e a cena configurada permanecem preservados enquanto o Studio está aberto.' }),
+        el('p', { className: 'studio__dica', textContent: 'Use o botão “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.' }));
+    const slotTimeline = el('div', { className: 'studio__slot-timeline', hidden: true, dataset: { studioSlot: 'timeline' } });
+    const corpo = el('section', { className: 'studio__corpo' }, bannerSalvamento, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
 
     host.append(cabecalho, corpo);
 
@@ -325,7 +291,7 @@ function desmontarTimeline() {
 
 /**
  * Mostra a timeline para o documento suportado atual e a esconde nos demais casos.
- * Reaproveita a instância ao trocar de revisão do mesmo projeto, preservando zoom e seleção.
+ * Reaproveita a instância ao trocar de revisão, preservando zoom e seleção.
  * @param {HTMLElement} slot
  * @param {HTMLElement} corpo
  * @param {AbortSignal} signal
@@ -372,49 +338,7 @@ function atualizarTimeline(slot, corpo, signal) {
 }
 
 /**
- * Dispara o download de uma cópia intacta dos bytes originais sem alterar o buffer preservado.
- * @param {import('./projeto.mjs').ResultadoLeituraProtegida} leitura
- * @param {string | null} nomeArquivo
- */
-function baixarBytesOriginais(leitura, nomeArquivo) {
-    if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
-        return;
-    }
-    const copia = exportarBytesProtegidos(leitura);
-    const buffer = new ArrayBuffer(copia.byteLength);
-    new Uint8Array(buffer).set(copia);
-    const blob = new Blob([buffer], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = nomeArquivo || `${leitura.resumoInspecao?.id || 'projeto-studio'}.original.json`;
-        link.style.display = 'none';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-    } finally {
-        URL.revokeObjectURL(url);
-    }
-}
-
-/**
- * Dispara o download de um `Uint8Array` no navegador.
- * @param {Uint8Array} bytes
- * @param {string} nomeArquivo
- * @param {string} mimeType
- */
-function baixarArquivoBinario(bytes, nomeArquivo, mimeType) {
-    if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
-        return;
-    }
-    const buffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(buffer).set(bytes);
-    baixarBlobDireto(new Blob([buffer], { type: mimeType }), nomeArquivo);
-}
-
-/**
- * Dispara o download de um `Blob` no navegador revogando a URL temporária imediatamente.
+ * Dispara o download de um `Blob` revogando a URL temporária logo em seguida.
  * @param {Blob} blob
  * @param {string} nomeArquivo
  */
@@ -422,10 +346,7 @@ function baixarBlobDireto(blob, nomeArquivo) {
     if (typeof document === 'undefined' || typeof URL === 'undefined') return;
     const url = URL.createObjectURL(blob);
     try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = nomeArquivo;
-        link.style.display = 'none';
+        const link = el('a', { href: url, download: nomeArquivo, hidden: true });
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -435,16 +356,31 @@ function baixarBlobDireto(blob, nomeArquivo) {
 }
 
 /**
- * Dispara o download de um pacote de emergência JSON gerado pelo controlador de salvamento.
- * @param {import('./salvamento.js').ExportacaoEmergenciaStudio | null} pacote
+ * @param {Uint8Array} bytes
+ * @param {string} nomeArquivo
+ * @param {string} mimeType
  */
-function baixarExportacaoEmergencia(pacote) {
-    if (!pacote) return;
-    baixarArquivoBinario(pacote.bytes, pacote.nomeArquivo, 'application/json');
+function baixarArquivoBinario(bytes, nomeArquivo, mimeType) {
+    if (typeof Blob === 'undefined') return;
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    baixarBlobDireto(new Blob([buffer], { type: mimeType }), nomeArquivo);
 }
 
 /**
- * Converte o estado de salvamento em rótulo legível para o cabeçalho.
+ * Baixa uma cópia intacta dos bytes originais.
+ * @param {import('./projeto.mjs').ResultadoLeituraProtegida} leitura
+ * @param {string | null} nomeArquivo
+ */
+function baixarBytesOriginais(leitura, nomeArquivo) {
+    baixarArquivoBinario(
+        exportarBytesProtegidos(leitura),
+        nomeArquivo || `${leitura.resumoInspecao?.id || 'projeto-studio'}.original.json`,
+        'application/json'
+    );
+}
+
+/**
  * @param {import('./salvamento.js').SnapshotSalvamento} snap
  * @returns {string}
  */
@@ -465,6 +401,81 @@ function rotuloEstadoSalvamento(snap) {
         default:
             return '';
     }
+}
+
+/**
+ * Bloco `h3` + `ul` do painel do documento.
+ * @param {string} classe
+ * @param {string} titulo
+ * @param {HTMLElement[]} itens
+ * @param {Record<string, any>} [props]
+ */
+function blocoLista(classe, titulo, itens, props = {}) {
+    return el('div', { className: classe, ...props },
+        el('h3', { textContent: titulo }),
+        el('ul', {}, ...itens));
+}
+
+/**
+ * Item de fonte ausente com o botão que religa o arquivo pelo hash.
+ * @param {import('./recuperacao.js').ResultadoAberturaComDiagnostico['fontesAusentes'][number]} fonteAusente
+ * @param {AbortSignal} signal
+ */
+function itemFonteAusente(fonteAusente, signal) {
+    const inputReligar = el('input', { type: 'file', accept: 'audio/*', hidden: true });
+    const btnReligar = botao('religar-fonte', 'Religar arquivo (por hash)', () => {
+        inputReligar.value = '';
+        inputReligar.click();
+    }, signal);
+    btnReligar.dataset.studioSourceId = fonteAusente.sourceId;
+
+    inputReligar.addEventListener('change', async () => {
+        const arquivo = inputReligar.files?.[0];
+        if (!arquivo || !montagemAtual || !montagemAtual.documentoAtual?.documento) return;
+        const res = await religarFonteNoProjeto({
+            projeto: montagemAtual.documentoAtual.documento,
+            sourceId: fonteAusente.sourceId,
+            hashEsperado: fonteAusente.hash,
+            arquivoOuBytes: arquivo,
+            nome: arquivo.name,
+            mimeType: arquivo.type,
+            registroMidias: montagemAtual.registroMidias,
+            repositorio: montagemAtual.repositorio,
+            signal,
+        });
+        if (!montagemAtual || signal.aborted) return;
+        if (!res.ok) {
+            montagemAtual.mensagemReligacao = res.mensagem;
+            montagemAtual.atualizarPainelDocumento();
+            return;
+        }
+        montagemAtual.mensagemReligacao = `Fonte "${fonteAusente.name}" religada com sucesso pelo hash.`;
+        montagemAtual.salvamento.registrarAlteracao(res.projeto, { autosave: false });
+        const diagNovo = await abrirProjetoComDiagnostico(
+            montagemAtual.repositorio,
+            res.projeto.id,
+            { registroMidias: montagemAtual.registroMidias }
+        );
+        if (!montagemAtual || signal.aborted) return;
+        if (diagNovo) montagemAtual.diagnosticoAtual = diagNovo;
+        montagemAtual.atualizarPainelDocumento();
+    }, { signal });
+
+    return el('li', {},
+        el('span', { textContent: `${fonteAusente.name} (hash ${fonteAusente.hash.slice(0, 12)}…) ` }),
+        inputReligar,
+        btnReligar);
+}
+
+/**
+ * Bloqueia um botão com `aria-disabled` e dica quando há motivo.
+ * @param {HTMLButtonElement} btn
+ * @param {string | null} motivo
+ */
+function bloquearBotao(btn, motivo) {
+    if (!motivo) return;
+    btn.setAttribute('aria-disabled', 'true');
+    btn.title = motivo;
 }
 
 /**
@@ -492,40 +503,28 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     painel.dataset.studioClassificacao = leitura.classificacao;
     painel.dataset.studioModo = leitura.somenteLeitura ? 'somente-leitura' : 'editavel';
 
-    const cab = document.createElement('div');
-    cab.className = 'studio__documento-cabecalho';
-
-    const titulo = document.createElement('h2');
-    titulo.className = 'studio__documento-titulo';
-    titulo.textContent = leitura.resumoInspecao?.name || nomeArquivo || 'Documento do Studio';
-
-    const selo = document.createElement('span');
-    selo.className = `studio__selo studio__selo--${leitura.classificacao}`;
-    selo.dataset.studioSelo = leitura.classificacao;
+    const resumo = leitura.resumoInspecao;
+    let textoSelo;
     if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.FUTURA) {
-        selo.textContent = `Somente leitura · Versão futura (v${leitura.versaoOriginal})`;
+        textoSelo = `Somente leitura · Versão futura (v${leitura.versaoOriginal})`;
     } else if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.INVALIDA) {
-        selo.textContent = 'Documento inválido';
+        textoSelo = 'Documento inválido';
     } else {
-        selo.textContent = `Projeto v${leitura.versaoOriginal} · Revisão ${leitura.resumoInspecao?.revision ?? 0}`;
+        textoSelo = `Projeto v${leitura.versaoOriginal} · Revisão ${resumo?.revision ?? 0}`;
     }
-
-    cab.append(titulo, selo);
-    painel.appendChild(cab);
+    painel.append(el('div', { className: 'studio__documento-cabecalho' },
+        el('h2', { className: 'studio__documento-titulo', textContent: resumo?.name || nomeArquivo || 'Documento do Studio' }),
+        el('span', {
+            className: `studio__selo studio__selo--${leitura.classificacao}`,
+            textContent: textoSelo,
+            dataset: { studioSelo: leitura.classificacao },
+        })));
 
     if (leitura.aviso) {
-        const avisoEl = document.createElement('p');
-        avisoEl.className = 'studio__documento-aviso';
-        avisoEl.setAttribute('role', 'status');
-        avisoEl.textContent = leitura.aviso;
-        painel.appendChild(avisoEl);
+        painel.append(el('p', { className: 'studio__documento-aviso', textContent: leitura.aviso, attrs: { role: 'status' } }));
     }
 
-    if (leitura.resumoInspecao) {
-        const resumo = leitura.resumoInspecao;
-        const listaMeta = document.createElement('dl');
-        listaMeta.className = 'studio__documento-meta';
-
+    if (resumo) {
         /** @type {Array<[string, string]>} */
         const itensMeta = [
             ['ID', resumo.id ?? '—'],
@@ -535,159 +534,57 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
             ['Grupos / Marcadores', `${resumo.totalGroups} / ${resumo.totalMarkers}`],
             ['Extensões preservadas', resumo.extensoes.length > 0 ? resumo.extensoes.join(', ') : 'Nenhuma'],
         ];
-
-        for (const [rotulo, valor] of itensMeta) {
-            const dt = document.createElement('dt');
-            dt.textContent = rotulo;
-            const dd = document.createElement('dd');
-            dd.textContent = valor;
-            listaMeta.append(dt, dd);
-        }
-        painel.appendChild(listaMeta);
+        painel.append(el('dl', { className: 'studio__documento-meta' },
+            ...itensMeta.flatMap(([rotulo, valor]) => [el('dt', { textContent: rotulo }), el('dd', { textContent: valor })])));
     }
 
     if (leitura.avisosDisponibilidade.length > 0) {
-        const blocoDisp = document.createElement('div');
-        blocoDisp.className = 'studio__documento-disponibilidade';
-        const h3 = document.createElement('h3');
-        h3.textContent = `Avisos de disponibilidade (${leitura.avisosDisponibilidade.length})`;
-        const ul = document.createElement('ul');
-        for (const item of leitura.avisosDisponibilidade) {
-            const li = document.createElement('li');
-            li.textContent = `${item.caminho} [${item.codigo}]: ${item.mensagem}`;
-            ul.appendChild(li);
-        }
-        blocoDisp.append(h3, ul);
-        painel.appendChild(blocoDisp);
+        painel.append(blocoLista(
+            'studio__documento-disponibilidade',
+            `Avisos de disponibilidade (${leitura.avisosDisponibilidade.length})`,
+            leitura.avisosDisponibilidade.map((item) => el('li', { textContent: `${item.caminho} [${item.codigo}]: ${item.mensagem}` }))
+        ));
     }
 
     if (leitura.problemas.length > 0) {
-        const blocoErros = document.createElement('div');
-        blocoErros.className = 'studio__documento-erros';
-        blocoErros.setAttribute('role', 'alert');
-
-        const h3 = document.createElement('h3');
-        h3.textContent = `Erros encontrados (${leitura.problemas.length})`;
-
-        const ul = document.createElement('ul');
-        for (const erro of leitura.problemas) {
-            const li = document.createElement('li');
-            const caminho = document.createElement('code');
-            caminho.textContent = erro.caminho;
-            const codigo = document.createElement('span');
-            codigo.className = 'studio__erro-codigo';
-            codigo.textContent = `[${erro.codigo}]`;
-            const msg = document.createElement('span');
-            msg.textContent = ` ${erro.mensagem}`;
-            li.append(caminho, ' ', codigo, msg);
-            ul.appendChild(li);
-        }
-
-        blocoErros.append(h3, ul);
-        painel.appendChild(blocoErros);
+        painel.append(blocoLista(
+            'studio__documento-erros',
+            `Erros encontrados (${leitura.problemas.length})`,
+            leitura.problemas.map((erro) => el('li', {},
+                el('code', { textContent: erro.caminho }),
+                ' ',
+                el('span', { className: 'studio__erro-codigo', textContent: `[${erro.codigo}]` }),
+                el('span', { textContent: ` ${erro.mensagem}` }))),
+            { attrs: { role: 'alert' } }
+        ));
     }
 
-    if (montagemAtual && montagemAtual.diagnosticoAtual && montagemAtual.diagnosticoAtual.aberturaParcial) {
-        const diag = montagemAtual.diagnosticoAtual;
-        const blocoRec = document.createElement('div');
-        blocoRec.className = 'studio__documento-disponibilidade';
-        blocoRec.dataset.studioBloco = 'abertura-parcial';
-
-        const h3 = document.createElement('h3');
-        h3.textContent = `Abertura parcial — ${diag.fontesAusentes.length} fonte(s) ausente(s), ${diag.clipesIndisponiveis.length} clipe(s) indisponível(is)`;
-
-        const avisoRender = document.createElement('p');
-        avisoRender.className = 'studio__banner-texto';
-        avisoRender.textContent = diag.prontidaoRender.motivo || 'Renderização bloqueada até religar as mídias ausentes pelo hash. Edição e religação seguem disponíveis.';
-
-        const ul = document.createElement('ul');
-        for (const fonteAusente of diag.fontesAusentes) {
-            const li = document.createElement('li');
-            const label = document.createElement('span');
-            label.textContent = `${fonteAusente.name} (hash ${fonteAusente.hash.slice(0, 12)}…) `;
-
-            const inputReligar = document.createElement('input');
-            inputReligar.type = 'file';
-            inputReligar.accept = 'audio/*';
-            inputReligar.hidden = true;
-
-            const btnReligar = document.createElement('button');
-            btnReligar.type = 'button';
-            btnReligar.className = 'studio__btn-escuta';
-            btnReligar.dataset.studioAcao = 'religar-fonte';
-            btnReligar.dataset.studioSourceId = fonteAusente.sourceId;
-            btnReligar.textContent = 'Religar arquivo (por hash)';
-            btnReligar.addEventListener('click', () => {
-                inputReligar.value = '';
-                inputReligar.click();
-            }, { signal });
-
-            inputReligar.addEventListener('change', async () => {
-                const arquivo = inputReligar.files?.[0];
-                if (!arquivo || !montagemAtual || !montagemAtual.documentoAtual?.documento) return;
-                const res = await religarFonteNoProjeto({
-                    projeto: montagemAtual.documentoAtual.documento,
-                    sourceId: fonteAusente.sourceId,
-                    hashEsperado: fonteAusente.hash,
-                    arquivoOuBytes: arquivo,
-                    nome: arquivo.name,
-                    mimeType: arquivo.type,
-                    registroMidias: montagemAtual.registroMidias,
-                    repositorio: montagemAtual.repositorio,
-                    signal,
-                });
-                if (!montagemAtual || signal.aborted) return;
-                if (!res.ok) {
-                    montagemAtual.mensagemReligacao = res.mensagem;
-                    montagemAtual.atualizarPainelDocumento();
-                    return;
-                }
-                montagemAtual.mensagemReligacao = `Fonte "${fonteAusente.name}" religada com sucesso pelo hash.`;
-                montagemAtual.salvamento.registrarAlteracao(res.projeto, { autosave: false });
-                const diagNovo = await abrirProjetoComDiagnostico(
-                    montagemAtual.repositorio,
-                    res.projeto.id,
-                    { registroMidias: montagemAtual.registroMidias }
-                );
-                if (!montagemAtual || signal.aborted) return;
-                if (diagNovo) {
-                    montagemAtual.diagnosticoAtual = diagNovo;
-                }
-                montagemAtual.atualizarPainelDocumento();
-            }, { signal });
-
-            li.append(label, inputReligar, btnReligar);
-            ul.appendChild(li);
-        }
-
-        blocoRec.append(h3, avisoRender, ul);
+    const diag = montagemAtual?.diagnosticoAtual;
+    if (montagemAtual && diag?.aberturaParcial) {
+        const blocoRec = blocoLista(
+            'studio__documento-disponibilidade',
+            `Abertura parcial — ${diag.fontesAusentes.length} fonte(s) ausente(s), ${diag.clipesIndisponiveis.length} clipe(s) indisponível(is)`,
+            diag.fontesAusentes.map((fonte) => itemFonteAusente(fonte, signal)),
+            { dataset: { studioBloco: 'abertura-parcial' } }
+        );
+        blocoRec.children[0].after(textoBanner(
+            diag.prontidaoRender.motivo || 'Renderização bloqueada até religar as mídias ausentes pelo hash. Edição e religação seguem disponíveis.'
+        ));
         if (montagemAtual.mensagemReligacao) {
-            const msgEl = document.createElement('p');
-            msgEl.className = 'studio__banner-texto';
+            const msgEl = textoBanner(montagemAtual.mensagemReligacao);
             msgEl.setAttribute('role', 'status');
-            msgEl.textContent = montagemAtual.mensagemReligacao;
-            blocoRec.appendChild(msgEl);
+            blocoRec.append(msgEl);
         }
-        painel.appendChild(blocoRec);
+        painel.append(blocoRec);
     }
-
-    const barraAcoes = document.createElement('div');
-    barraAcoes.className = 'studio__documento-acoes';
 
     const snapSalvamento = salvamento.obterEstado();
-    const btnSalvar = document.createElement('button');
-    btnSalvar.type = 'button';
-    btnSalvar.className = 'studio__btn-escuta studio__btn-escuta--primario';
-    btnSalvar.dataset.studioAcao = 'salvar-documento';
-    btnSalvar.textContent = snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar';
-    const podeSalvarAgora = leitura.podeSalvar && snapSalvamento.podeSalvar;
-    btnSalvar.disabled = !podeSalvarAgora;
+    const btnSalvar = botao('salvar-documento', snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar', null, signal, 'primario');
+    btnSalvar.disabled = !(leitura.podeSalvar && snapSalvamento.podeSalvar);
     if (!leitura.podeSalvar) {
-        btnSalvar.setAttribute('aria-disabled', 'true');
-        btnSalvar.title = 'Bloqueado em modo somente leitura ou documento inválido.';
+        bloquearBotao(btnSalvar, 'Bloqueado em modo somente leitura ou documento inválido.');
     } else if (snapSalvamento.conflito) {
-        btnSalvar.setAttribute('aria-disabled', 'true');
-        btnSalvar.title = 'Resolva o conflito de revisão (recarregar ou salvar como cópia) antes de salvar.';
+        bloquearBotao(btnSalvar, 'Resolva o conflito de revisão (recarregar ou salvar como cópia) antes de salvar.');
     } else {
         btnSalvar.addEventListener('click', () => {
             void salvamento.salvarAgora();
@@ -695,52 +592,32 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     }
 
     const renderBloqueado = Boolean(
-        montagemAtual?.diagnosticoAtual?.prontidaoRender.bloqueado ||
+        diag?.prontidaoRender.bloqueado ||
         (leitura.documento && verificarProntidaoRender(leitura.documento).bloqueado)
     );
-    const btnPublicar = document.createElement('button');
-    btnPublicar.type = 'button';
-    btnPublicar.className = 'studio__btn-escuta';
-    btnPublicar.dataset.studioAcao = 'publicar-documento';
-    btnPublicar.textContent = 'Publicar';
+    const btnPublicar = botao('publicar-documento', 'Publicar', null, signal);
     btnPublicar.disabled = !leitura.podePublicar || renderBloqueado;
     if (!leitura.podePublicar) {
-        btnPublicar.setAttribute('aria-disabled', 'true');
-        btnPublicar.title = 'Bloqueado em modo somente leitura ou documento inválido.';
+        bloquearBotao(btnPublicar, 'Bloqueado em modo somente leitura ou documento inválido.');
     } else if (renderBloqueado) {
-        btnPublicar.setAttribute('aria-disabled', 'true');
-        btnPublicar.title = 'Renderização/publicação bloqueada: há mídia necessária ausente. Religue pelo hash primeiro.';
+        bloquearBotao(btnPublicar, 'Renderização/publicação bloqueada: há mídia necessária ausente. Religue pelo hash primeiro.');
     }
 
-    if (
-        montagemAtual &&
-        leitura.documento &&
-        !leitura.somenteLeitura &&
-        montagemAtual.revisoesAnteriores.length > 0
-    ) {
+    const barraAcoes = el('div', { className: 'studio__documento-acoes' });
+
+    if (montagemAtual && leitura.documento && !leitura.somenteLeitura && montagemAtual.revisoesAnteriores.length > 0) {
         const revAnterior = montagemAtual.revisoesAnteriores[montagemAtual.revisoesAnteriores.length - 1];
-        const btnRestaurar = document.createElement('button');
-        btnRestaurar.type = 'button';
-        btnRestaurar.className = 'studio__btn-escuta';
-        btnRestaurar.dataset.studioAcao = 'restaurar-revisao-anterior';
-        btnRestaurar.textContent = `Restaurar revisão ${revAnterior}`;
-        btnRestaurar.addEventListener('click', async () => {
+        barraAcoes.append(botao('restaurar-revisao-anterior', `Restaurar revisão ${revAnterior}`, async () => {
             if (!montagemAtual || !leitura.documento) return;
             await montagemAtual.repositorio.recuperarRevisaoAnterior(leitura.documento.id, revAnterior);
             if (!montagemAtual || signal.aborted) return;
             await abrirProjetoDoRepositorioNoStudio(leitura.documento.id);
-        }, { signal });
-        barraAcoes.appendChild(btnRestaurar);
+        }, signal));
     }
 
     if (montagemAtual && leitura.documento) {
         const docBackup = leitura.documento;
-        const btnBackup = document.createElement('button');
-        btnBackup.type = 'button';
-        btnBackup.className = 'studio__btn-escuta';
-        btnBackup.dataset.studioAcao = 'exportar-backup';
-        btnBackup.textContent = 'Exportar backup';
-        btnBackup.addEventListener('click', async () => {
+        barraAcoes.append(botao('exportar-backup', 'Exportar backup', async () => {
             if (!montagemAtual) return;
             const backup = await gerarBackupProjeto({
                 projeto: docBackup,
@@ -748,34 +625,22 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
                 registroMidias: montagemAtual.registroMidias,
             });
             baixarArquivoBinario(backup.manifestoBytes, backup.nomeArquivoManifesto, 'application/json');
-            for (const arq of backup.arquivos) {
-                baixarBlobDireto(arq.blob, arq.nomeArquivo);
-            }
-        }, { signal });
-        barraAcoes.appendChild(btnBackup);
+            for (const arq of backup.arquivos) baixarBlobDireto(arq.blob, arq.nomeArquivo);
+        }, signal));
     }
 
-    const btnExportar = document.createElement('button');
-    btnExportar.type = 'button';
-    btnExportar.className = 'studio__btn-escuta studio__btn-escuta--primario';
-    btnExportar.dataset.studioAcao = 'exportar-original';
-    btnExportar.textContent = 'Exportar bytes originais';
-    btnExportar.disabled = !leitura.podeExportarOriginal;
-    btnExportar.addEventListener('click', () => {
+    const btnExportar = botao('exportar-original', 'Exportar bytes originais', () => {
         baixarBytesOriginais(leitura, nomeArquivo);
-    }, { signal });
+    }, signal, 'primario');
+    btnExportar.disabled = !leitura.podeExportarOriginal;
 
-    const btnCancelar = document.createElement('button');
-    btnCancelar.type = 'button';
-    btnCancelar.className = 'studio__btn-escuta';
-    btnCancelar.dataset.studioAcao = 'cancelar-documento';
-    btnCancelar.textContent = 'Cancelar';
-    btnCancelar.addEventListener('click', () => {
-        cancelarDocumentoStudio();
-    }, { signal });
-
-    barraAcoes.append(btnSalvar, btnPublicar, btnExportar, btnCancelar);
-    painel.appendChild(barraAcoes);
+    barraAcoes.append(
+        btnSalvar,
+        btnPublicar,
+        btnExportar,
+        botao('cancelar-documento', 'Cancelar', () => { cancelarDocumentoStudio(); }, signal)
+    );
+    painel.append(barraAcoes);
 }
 
 /**
@@ -787,18 +652,20 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
  * @param {AbortSignal} signal
  */
 function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
+    const statusEl = el('span', { className: 'studio__status-escuta', dataset: { studioStatus: 'escuta' } });
+    const botaoOuvir = botao('ouvir', '', () => {
+        if (escuta.obterEstado().estado === 'pronta') void escuta.parar();
+        else void escuta.iniciar();
+    }, signal);
     slotEscuta.textContent = '';
-
-    const statusEl = document.createElement('span');
-    statusEl.className = 'studio__status-escuta';
-    statusEl.dataset.studioStatus = 'escuta';
-
-    const botaoOuvir = document.createElement('button');
-    botaoOuvir.type = 'button';
-    botaoOuvir.className = 'studio__btn-escuta';
-    botaoOuvir.dataset.studioAcao = 'ouvir';
-
     slotEscuta.append(statusEl, botaoOuvir);
+
+    /** Mostra o banner com `filhos` (ou o esconde, sem filhos). */
+    const mostrarBanner = (/** @type {HTMLElement[]} */ ...filhos) => {
+        bannerEscuta.hidden = filhos.length === 0;
+        bannerEscuta.textContent = '';
+        bannerEscuta.append(...filhos);
+    };
 
     /** @param {import('./escuta.js').SnapshotEscuta} snap */
     function renderizarEstado(snap) {
@@ -806,12 +673,7 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
             statusEl.textContent = 'Prévia indisponível';
             botaoOuvir.textContent = 'Ouvir';
             botaoOuvir.disabled = true;
-            bannerEscuta.hidden = false;
-            bannerEscuta.textContent = '';
-            const aviso = document.createElement('p');
-            aviso.className = 'studio__banner-texto';
-            aviso.textContent = snap.mensagem || 'Web Audio não suportado neste navegador.';
-            bannerEscuta.appendChild(aviso);
+            mostrarBanner(textoBanner(snap.mensagem || 'Web Audio não suportado neste navegador.'));
             return;
         }
 
@@ -820,79 +682,38 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
         if (snap.estado === 'pronta') {
             statusEl.textContent = snap.sessaoAtiva ? 'Prévia privada (simultânea)' : 'Prévia privada pronta';
             botaoOuvir.textContent = 'Parar prévia';
-            bannerEscuta.hidden = true;
-            bannerEscuta.textContent = '';
+            mostrarBanner();
             return;
         }
 
+        botaoOuvir.textContent = 'Ouvir';
+
         if (snap.estado === 'aguardando-confirmacao') {
             statusEl.textContent = 'Sessão ativa';
-            botaoOuvir.textContent = 'Ouvir';
             const qtd = snap.faixasSessao;
-            const rotuloFaixas = `${qtd} ${qtd === 1 ? 'faixa' : 'faixas'}`;
-
-            bannerEscuta.hidden = false;
+            mostrarBanner(
+                textoBanner(`A biblioteca está tocando ${qtd} ${qtd === 1 ? 'faixa' : 'faixas'} neste dispositivo. A prévia do Studio usa saída privada e não para nem reduz a sessão automaticamente.`),
+                acoesBanner(
+                    botao('cancelar-simultaneo', 'Cancelar', () => {
+                        montagemAtual?.reproducao.cancelarPendente();
+                        escuta.cancelarConfirmacao();
+                    }, signal),
+                    botao('confirmar-simultaneo', 'Ouvir simultaneamente', () => {
+                        // Com um pedido de prévia pendente, confirma e toca; senão só inicia a escuta.
+                        if (montagemAtual?.reproducao.temPendente()) void montagemAtual.reproducao.confirmarSimultaneo();
+                        else void escuta.iniciar({ permitirSimultaneo: true });
+                    }, signal, 'primario')
+                )
+            );
             bannerEscuta.setAttribute('role', 'alertdialog');
             bannerEscuta.setAttribute('aria-label', 'Confirmar escuta simultânea');
-            bannerEscuta.textContent = '';
-
-            const texto = document.createElement('p');
-            texto.className = 'studio__banner-texto';
-            texto.textContent = `A biblioteca está tocando ${rotuloFaixas} neste dispositivo. A prévia do Studio usa saída privada e não para nem reduz a sessão automaticamente.`;
-
-            const acoes = document.createElement('div');
-            acoes.className = 'studio__banner-acoes';
-
-            const btnCancelar = document.createElement('button');
-            btnCancelar.type = 'button';
-            btnCancelar.className = 'studio__btn-escuta';
-            btnCancelar.dataset.studioAcao = 'cancelar-simultaneo';
-            btnCancelar.textContent = 'Cancelar';
-            btnCancelar.addEventListener('click', () => {
-                montagemAtual?.reproducao.cancelarPendente();
-                escuta.cancelarConfirmacao();
-            }, { signal });
-
-            const btnConfirmar = document.createElement('button');
-            btnConfirmar.type = 'button';
-            btnConfirmar.className = 'studio__btn-escuta studio__btn-escuta--primario';
-            btnConfirmar.dataset.studioAcao = 'confirmar-simultaneo';
-            btnConfirmar.textContent = 'Ouvir simultaneamente';
-            btnConfirmar.addEventListener('click', () => {
-                // Com um pedido de prévia pendente, confirma e toca; senão só inicia a escuta.
-                if (montagemAtual?.reproducao.temPendente()) void montagemAtual.reproducao.confirmarSimultaneo();
-                else void escuta.iniciar({ permitirSimultaneo: true });
-            }, { signal });
-
-            acoes.append(btnCancelar, btnConfirmar);
-            bannerEscuta.append(texto, acoes);
             return;
         }
 
         statusEl.textContent = snap.estado === 'preparando' ? 'Preparando prévia…' : 'Silencioso';
-        botaoOuvir.textContent = 'Ouvir';
-        if (snap.mensagem) {
-            bannerEscuta.hidden = false;
-            bannerEscuta.removeAttribute('role');
-            bannerEscuta.textContent = '';
-            const texto = document.createElement('p');
-            texto.className = 'studio__banner-texto';
-            texto.textContent = snap.mensagem;
-            bannerEscuta.appendChild(texto);
-        } else {
-            bannerEscuta.hidden = true;
-            bannerEscuta.textContent = '';
-        }
+        bannerEscuta.removeAttribute('role');
+        mostrarBanner(...(snap.mensagem ? [textoBanner(snap.mensagem)] : []));
     }
-
-    botaoOuvir.addEventListener('click', () => {
-        const atual = escuta.obterEstado();
-        if (atual.estado === 'pronta') {
-            void escuta.parar();
-            return;
-        }
-        void escuta.iniciar();
-    }, { signal });
 
     const cancelarOuvinte = escuta.aoMudarEstado(renderizarEstado);
     signal.addEventListener('abort', cancelarOuvinte, { once: true });
@@ -909,6 +730,17 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
  * @param {AbortSignal} signal
  */
 function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, aoAtualizarDocumento, signal) {
+    /**
+     * @param {HTMLElement[]} filhos
+     * @param {{ role: string, rotulo?: string }} aria
+     */
+    const mostrarBanner = (filhos, { role, rotulo }) => {
+        bannerSalvamento.hidden = false;
+        bannerSalvamento.setAttribute('role', role);
+        if (rotulo) bannerSalvamento.setAttribute('aria-label', rotulo);
+        bannerSalvamento.append(...filhos);
+    };
+
     /** @param {import('./salvamento.js').SnapshotSalvamento} snap */
     function renderizar(snap) {
         if (!snap.projectId) {
@@ -941,116 +773,50 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
         bannerSalvamento.className = 'studio__banner-salvamento';
         bannerSalvamento.textContent = '';
 
-        // 1. Confirmação explícita de saída com alterações não salvas
         if (snap.avisoSaidaPendente) {
-            bannerSalvamento.hidden = false;
-            bannerSalvamento.setAttribute('role', 'alertdialog');
-            bannerSalvamento.setAttribute('aria-label', 'Alterações não salvas ao sair do Studio');
-
-            const texto = document.createElement('p');
-            texto.className = 'studio__banner-texto';
-            texto.textContent = 'Há alterações não salvas neste projeto. Escolha salvar antes de sair, permanecer no Studio ou descartar apenas as alterações não salvas.';
-
-            const acoes = document.createElement('div');
-            acoes.className = 'studio__banner-acoes';
-
-            const btnFicar = document.createElement('button');
-            btnFicar.type = 'button';
-            btnFicar.className = 'studio__btn-escuta';
-            btnFicar.dataset.studioAcao = 'saida-ficar';
-            btnFicar.textContent = 'Ficar';
-            btnFicar.addEventListener('click', () => {
-                void salvamento.decidirSaida(ACAO_SAIDA.FICAR);
-            }, { signal });
-
-            const btnDescartar = document.createElement('button');
-            btnDescartar.type = 'button';
-            btnDescartar.className = 'studio__btn-escuta studio__btn-escuta--perigo';
-            btnDescartar.dataset.studioAcao = 'saida-descartar';
-            btnDescartar.textContent = 'Descartar alterações não salvas';
-            btnDescartar.addEventListener('click', async () => {
-                const res = await salvamento.decidirSaida(ACAO_SAIDA.DESCARTAR_E_SAIR);
-                if (res.sair) fecharStudio({ forcar: true });
-            }, { signal });
-
-            const btnSalvarSair = document.createElement('button');
-            btnSalvarSair.type = 'button';
-            btnSalvarSair.className = 'studio__btn-escuta studio__btn-escuta--primario';
-            btnSalvarSair.dataset.studioAcao = 'saida-salvar';
-            btnSalvarSair.textContent = 'Salvar e sair';
-            btnSalvarSair.disabled = Boolean(snap.conflito || snap.somenteLeitura);
-            btnSalvarSair.addEventListener('click', async () => {
+            const btnSalvarSair = botao('saida-salvar', 'Salvar e sair', async () => {
                 const res = await salvamento.decidirSaida(ACAO_SAIDA.SALVAR_E_SAIR);
                 if (res.sair) fecharStudio({ forcar: true });
-            }, { signal });
-
-            acoes.append(btnFicar, btnDescartar, btnSalvarSair);
-            bannerSalvamento.append(texto, acoes);
+            }, signal, 'primario');
+            btnSalvarSair.disabled = Boolean(snap.conflito || snap.somenteLeitura);
+            mostrarBanner([
+                textoBanner('Há alterações não salvas neste projeto. Escolha salvar antes de sair, permanecer no Studio ou descartar apenas as alterações não salvas.'),
+                acoesBanner(
+                    botao('saida-ficar', 'Ficar', () => { void salvamento.decidirSaida(ACAO_SAIDA.FICAR); }, signal),
+                    botao('saida-descartar', 'Descartar alterações não salvas', async () => {
+                        const res = await salvamento.decidirSaida(ACAO_SAIDA.DESCARTAR_E_SAIR);
+                        if (res.sair) fecharStudio({ forcar: true });
+                    }, signal, 'perigo'),
+                    btnSalvarSair
+                ),
+            ], { role: 'alertdialog', rotulo: 'Alterações não salvas ao sair do Studio' });
             return;
         }
 
-        // 2. Conflito de revisão entre abas
         if (snap.conflito) {
-            bannerSalvamento.hidden = false;
-            bannerSalvamento.setAttribute('role', 'alertdialog');
-            bannerSalvamento.setAttribute('aria-label', 'Conflito de revisão do projeto');
-
-            const texto = document.createElement('p');
-            texto.className = 'studio__banner-texto';
-            texto.textContent = `Conflito de revisão (local: rev. ${snap.conflito.revisaoLocal}, atual no repositório: rev. ${snap.conflito.revisaoAtual}). Suas alterações não foram sobrescritas.`;
-
-            const acoes = document.createElement('div');
-            acoes.className = 'studio__banner-acoes';
-
-            const btnRecarregar = document.createElement('button');
-            btnRecarregar.type = 'button';
-            btnRecarregar.className = 'studio__btn-escuta';
-            btnRecarregar.dataset.studioAcao = 'recarregar-conflito';
-            btnRecarregar.textContent = 'Recarregar revisão mais recente';
-            btnRecarregar.addEventListener('click', () => {
-                void salvamento.recarregarDoRepositorio();
-            }, { signal });
-
-            const btnCopia = document.createElement('button');
-            btnCopia.type = 'button';
-            btnCopia.className = 'studio__btn-escuta studio__btn-escuta--primario';
-            btnCopia.dataset.studioAcao = 'salvar-copia';
-            btnCopia.textContent = 'Salvar como nova cópia';
-            btnCopia.addEventListener('click', () => {
-                void salvamento.salvarComoCopia();
-            }, { signal });
-
-            acoes.append(btnRecarregar, btnCopia);
-            bannerSalvamento.append(texto, acoes);
+            mostrarBanner([
+                textoBanner(`Conflito de revisão (local: rev. ${snap.conflito.revisaoLocal}, atual no repositório: rev. ${snap.conflito.revisaoAtual}). Suas alterações não foram sobrescritas.`),
+                acoesBanner(
+                    botao('recarregar-conflito', 'Recarregar revisão mais recente', () => { void salvamento.recarregarDoRepositorio(); }, signal),
+                    botao('salvar-copia', 'Salvar como nova cópia', () => { void salvamento.salvarComoCopia(); }, signal, 'primario')
+                ),
+            ], { role: 'alertdialog', rotulo: 'Conflito de revisão do projeto' });
             return;
         }
 
-        // 3. Erro de salvamento ou quota esgotada (com exportação de emergência)
         if (snap.erro) {
-            bannerSalvamento.hidden = false;
             bannerSalvamento.classList.add('studio__banner-salvamento--erro');
-            bannerSalvamento.setAttribute('role', 'alert');
-
-            const texto = document.createElement('p');
-            texto.className = 'studio__banner-texto';
-            texto.textContent = snap.erro.quotaEsgotada
-                ? 'Espaço de armazenamento esgotado. Nenhum dado foi descartado e a revisão anterior foi preservada. Exporte uma cópia de emergência antes de liberar espaço.'
-                : `Falha ao salvar (${snap.erro.codigo}): ${snap.erro.mensagem}`;
-
-            const acoes = document.createElement('div');
-            acoes.className = 'studio__banner-acoes';
-
-            const btnEmergencia = document.createElement('button');
-            btnEmergencia.type = 'button';
-            btnEmergencia.className = 'studio__btn-escuta studio__btn-escuta--primario';
-            btnEmergencia.dataset.studioAcao = 'exportar-emergencia';
-            btnEmergencia.textContent = 'Exportar cópia de emergência';
-            btnEmergencia.addEventListener('click', () => {
-                baixarExportacaoEmergencia(salvamento.gerarExportacaoEmergencia());
-            }, { signal });
-
-            acoes.append(btnEmergencia);
-            bannerSalvamento.append(texto, acoes);
+            mostrarBanner([
+                textoBanner(snap.erro.quotaEsgotada
+                    ? 'Espaço de armazenamento esgotado. Nenhum dado foi descartado e a revisão anterior foi preservada. Exporte uma cópia de emergência antes de liberar espaço.'
+                    : `Falha ao salvar (${snap.erro.codigo}): ${snap.erro.mensagem}`),
+                acoesBanner(
+                    botao('exportar-emergencia', 'Exportar cópia de emergência', () => {
+                        const pacote = salvamento.gerarExportacaoEmergencia();
+                        if (pacote) baixarArquivoBinario(pacote.bytes, pacote.nomeArquivo, 'application/json');
+                    }, signal, 'primario')
+                ),
+            ], { role: 'alert' });
             return;
         }
 
@@ -1064,39 +830,24 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
     renderizar(salvamento.obterEstado());
 }
 
-/** Indica se a superfície do Studio está montada no momento. */
+/** Indica se a superfície do Studio está montada. */
 export function estaStudioMontado() {
     return montagemAtual !== null;
 }
 
-/** Devolve o controlador de escuta privada da montagem atual do Studio, se aberto. */
-export function obterEscutaStudio() {
-    return montagemAtual ? montagemAtual.escuta : null;
-}
-
-/** Devolve o controlador de salvamento da montagem atual do Studio, se aberto. */
-export function obterSalvamentoStudio() {
-    return montagemAtual ? montagemAtual.salvamento : null;
-}
-
-/** Devolve o repositório transacional da montagem atual do Studio, se aberto. */
-export function obterRepositorioStudio() {
-    return montagemAtual ? montagemAtual.repositorio : null;
-}
-
 /**
- * Registra uma edição no documento ativo do Studio, atualizando estado de salvamento e autosave.
+ * Registra uma edição no documento ativo (salvamento e autosave).
  * @param {import('./projeto.mjs').ProjetoStudioV1} novoProjeto
  * @param {{ autosave?: boolean }} [opcoes={}]
  * @returns {boolean}
  */
-export function registrarAlteracaoDocumentoStudio(novoProjeto, opcoes = {}) {
+function registrarAlteracaoDocumentoStudio(novoProjeto, opcoes = {}) {
     if (!montagemAtual) return false;
     return montagemAtual.salvamento.registrarAlteracao(novoProjeto, opcoes);
 }
 
 /**
- * Carrega um documento em modo protegido no Studio (preservando os bytes originais intactos).
+ * Carrega um documento em modo protegido (bytes originais intactos).
  * @param {Uint8Array | ArrayBuffer | string | unknown} entrada
  * @param {{
  *   nomeArquivo?: string | null,
@@ -1106,7 +857,7 @@ export function registrarAlteracaoDocumentoStudio(novoProjeto, opcoes = {}) {
  * }} [opcoes={}]
  * @returns {import('./projeto.mjs').ResultadoLeituraProtegida}
  */
-export function carregarDocumentoNoStudio(entrada, opcoes = {}) {
+function carregarDocumentoNoStudio(entrada, opcoes = {}) {
     const leitura = carregarDocumentoProtegido(entrada, {
         registro: opcoes.registro,
         versaoAlvo: opcoes.versaoAlvo,
@@ -1131,24 +882,13 @@ export function carregarDocumentoNoStudio(entrada, opcoes = {}) {
     return leitura;
 }
 
-/** Devolve o resultado da leitura protegida do documento atual no Studio, se houver. */
-export function obterDocumentoStudio() {
-    return montagemAtual ? montagemAtual.documentoAtual : null;
-}
-
-/** Devolve o diagnóstico de abertura parcial / prontidão de render do documento atual, se houver. */
-export function obterDiagnosticoStudio() {
-    return montagemAtual ? montagemAtual.diagnosticoAtual : null;
-}
-
 /**
- * Abre um projeto persistido do repositório no Studio com diagnóstico de mídia ausente
- * e lista de revisões anteriores disponíveis para recuperação.
+ * Abre um projeto persistido com diagnóstico de mídia ausente e revisões anteriores.
  * @param {string} projectId
  * @param {{ revisao?: number }} [opcoes={}]
  * @returns {Promise<import('./recuperacao.js').ResultadoAberturaComDiagnostico | null>}
  */
-export async function abrirProjetoDoRepositorioNoStudio(projectId, opcoes = {}) {
+async function abrirProjetoDoRepositorioNoStudio(projectId, opcoes = {}) {
     if (!montagemAtual) return null;
     const diag = await abrirProjetoComDiagnostico(montagemAtual.repositorio, projectId, {
         revisao: opcoes.revisao,
@@ -1173,10 +913,10 @@ export async function abrirProjetoDoRepositorioNoStudio(projectId, opcoes = {}) 
 }
 
 /**
- * Cancela/fecha a inspeção do documento atual sem alterar os bytes originais.
+ * Fecha o documento atual sem alterar os bytes originais.
  * @returns {boolean}
  */
-export function cancelarDocumentoStudio() {
+function cancelarDocumentoStudio() {
     if (!montagemAtual || !montagemAtual.documentoAtual) return false;
     montagemAtual.documentoAtual = null;
     montagemAtual.diagnosticoAtual = null;
@@ -1191,21 +931,11 @@ export function cancelarDocumentoStudio() {
 }
 
 /**
- * Devolve uma cópia intacta dos bytes originais do documento atualmente aberto no Studio.
- * @returns {Uint8Array | null}
- */
-export function exportarOriginalDocumentoStudio() {
-    if (!montagemAtual || !montagemAtual.documentoAtual) return null;
-    return exportarBytesProtegidos(montagemAtual.documentoAtual);
-}
-
-/**
- * Registra uma função de limpeza a ser executada quando o Studio desmontar (usado por módulos como escuta privada).
- * Se o Studio não estiver montado, retorna no-op.
+ * Registra uma limpeza para quando o Studio desmontar (no-op se não estiver montado).
  * @param {() => void} fn
  * @returns {() => void}
  */
-export function registrarDescartavelStudio(fn) {
+function registrarDescartavelStudio(fn) {
     if (!montagemAtual || typeof fn !== 'function') return () => {};
     const conjunto = montagemAtual.descartaveis;
     conjunto.add(fn);
@@ -1215,8 +945,7 @@ export function registrarDescartavelStudio(fn) {
 }
 
 /**
- * Abre e monta a superfície do Studio preservando o estado da biblioteca.
- * Idempotente: se já estiver aberto, apenas mantém o foco no Studio sem duplicar listeners.
+ * Abre e monta a superfície do Studio preservando o estado da biblioteca. Idempotente.
  * @param {{
  *   origem?: HTMLElement | null,
  *   onFechar?: (() => void) | null,
@@ -1294,7 +1023,7 @@ export function abrirStudio(opcoes = {}) {
     const escuta = criarEscutaPrivada();
     ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal);
 
-    // Transporte da prévia: um por montagem, sobre a escuta privada e o PCM do registro de mídias.
+    // Transporte da prévia: um por montagem, sobre a escuta privada e o PCM do registro.
     const taxaAtual = () => salvamento.obterProjetoAtual()?.sampleRate ?? 48000;
     // Solo é monitoração: fica fora do documento e entra no plano da escuta via `obterSolo`.
     const solo = new Set();
@@ -1321,7 +1050,7 @@ export function abrirStudio(opcoes = {}) {
         if (snap.mensagem) montagemAtual?.timeline?.mostrarMensagem(snap.mensagem, true);
     });
 
-    // Render (ST11): diálogo dentro do host; usa o projeto vivo e a seleção da régua.
+    // Diálogo de render: usa o projeto vivo e a seleção da régua.
     /** @type {Promise<any> | null} */
     let integracaoPublicacao = null;
     const dialogoRender = montarDialogoRender({
@@ -1341,8 +1070,7 @@ export function abrirStudio(opcoes = {}) {
         aoMensagem: (texto, erro) => montagemAtual?.timeline?.mostrarMensagem(texto, erro),
     });
 
-    // Edição: cada comando confirmado vira uma alteração do documento (autosave da ST04b).
-    // Editar durante a prévia a pausa; ela recompila o plano ao tocar de novo.
+    // Cada comando confirmado vira uma alteração do documento (com autosave); editar pausa a prévia.
     const sessao = criarSessaoEdicao({
         obterDocumento: () => salvamento.obterProjetoAtual(),
         registrar: (documento) => {
@@ -1367,8 +1095,7 @@ export function abrirStudio(opcoes = {}) {
 
     host.hidden = false;
 
-    // Espaço alterna tocar/pausar. Listener no host (não no document); botões, campos e resumos
-    // mantêm o próprio uso da tecla, exceto os clipes da timeline.
+    // Espaço alterna tocar/pausar; botões, campos e resumos mantêm o uso próprio da tecla (exceto clipes).
     host.addEventListener('keydown', (event) => {
         if (event.key !== ' ' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
         const alvo = /** @type {any} */ (event.target);
@@ -1381,7 +1108,7 @@ export function abrirStudio(opcoes = {}) {
         void montagemAtual.reproducao.alternar();
     }, { signal });
 
-    // Desfazer/refazer: listener no host do Studio (não no document); campos de texto mantêm o desfazer nativo.
+    // Desfazer/refazer; campos de texto mantêm o desfazer nativo.
     host.addEventListener('keydown', (event) => {
         const acao = interpretarAtalhoHistorico(event);
         if (!acao || event.defaultPrevented || alvoEditavel(/** @type {any} */ (event.target))) return;
@@ -1488,9 +1215,8 @@ export function abrirStudio(opcoes = {}) {
 }
 
 /**
- * Fecha e desmonta a superfície do Studio, removendo listeners e restaurando o foco de origem.
- * Quando há alterações não salvas e `forcar` não é `true`, exibe a confirmação de saída e retorna `false`.
- * Idempotente: chamar com o Studio já fechado não tem efeito.
+ * Fecha e desmonta a superfície, restaurando o foco de origem. Com alterações não salvas e sem
+ * `forcar`, mostra a confirmação de saída e retorna `false`. Idempotente.
  * @param {{ forcar?: boolean }} [opcoes={}]
  * @returns {boolean}
  */
@@ -1543,7 +1269,7 @@ export function fecharStudio(opcoes = {}) {
         try {
             atual.onFechar();
         } catch {
-            // Callback de fechamento não deve quebrar a restauração da biblioteca.
+            // callback de fechamento não quebra a restauração
         }
     }
 
