@@ -49,6 +49,7 @@ export const CODIGOS_ERRO_REPOSITORIO = Object.freeze({
     FALHA_ESCRITA: /** @type {const} */ ('FALHA_ESCRITA'),
     FALHA_LEITURA: /** @type {const} */ ('FALHA_LEITURA'),
     ENTRADA_INVALIDA: /** @type {const} */ ('ENTRADA_INVALIDA'),
+    REGISTRO_EXISTENTE: /** @type {const} */ ('REGISTRO_EXISTENTE'),
 });
 
 /** @typedef {'projects' | 'revisions' | 'media' | 'derived' | 'publications'} NomeStoreStudio */
@@ -121,6 +122,10 @@ export const CODIGOS_ERRO_REPOSITORIO = Object.freeze({
  * @property {Blob | null} [blob]
  * @property {Record<string, unknown>} [manifesto]
  * @property {string} [criadaEm]
+ * @property {string} [tipo] `'versao'` (WAV publicado) ou `'integracao'` (pendência de integração), ver `publicacao.js`.
+ * @property {string} [publicacaoId]
+ * @property {number} [versao]
+ * @property {string} [estado]
  */
 
 /**
@@ -1229,6 +1234,66 @@ export function criarRepositorioStudio(opcoes = {}) {
     }
 
     /**
+     * Cria um registro em `publications` somente se o ID ainda não existir (versões imutáveis).
+     * Verificação e escrita ocorrem na mesma transação; um registro existente nunca é sobrescrito.
+     * @param {RegistroPublicacaoRepositorio} entrada
+     * @param {{ signal?: AbortSignal }} [opcoesPub={}]
+     * @returns {Promise<RegistroPublicacaoRepositorio>}
+     */
+    async function criarPublicacaoImutavel(entrada, opcoesPub = {}) {
+        verificarAborto(opcoesPub.signal);
+        if (!entrada || typeof entrada.id !== 'string' || !entrada.id.trim()) {
+            throw new ErroRepositorioStudio(
+                CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA,
+                'Publicação requer id não vazio.'
+            );
+        }
+        /** @type {RegistroPublicacaoRepositorio} */
+        const registro = {
+            ...clonarRegistro(entrada),
+            id: entrada.id.trim(),
+            criadaEm: entrada.criadaEm ?? agora(),
+        };
+        await backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readwrite', async (tx) => {
+            const existente = await tx.get(STORES_STUDIO.PUBLICATIONS, registro.id);
+            if (existente) {
+                throw new ErroRepositorioStudio(
+                    CODIGOS_ERRO_REPOSITORIO.REGISTRO_EXISTENTE,
+                    `Já existe um registro de publicação com id "${registro.id}".`
+                );
+            }
+            await tx.put(STORES_STUDIO.PUBLICATIONS, registro);
+        });
+        return clonarRegistro(registro);
+    }
+
+    /**
+     * Lê-modifica-escreve atômico de um registro de `publications` (ex.: transição de estado de integração).
+     * O atualizador recebe uma cópia do registro atual (ou `null`) e devolve o novo registro, ou `null` para
+     * não escrever nada.
+     * @param {string} id
+     * @param {(atual: RegistroPublicacaoRepositorio | null) => RegistroPublicacaoRepositorio | null} atualizador
+     * @param {{ signal?: AbortSignal }} [opcoesPub={}]
+     * @returns {Promise<{ registro: RegistroPublicacaoRepositorio | null, alterado: boolean }>}
+     */
+    async function atualizarPublicacao(id, atualizador, opcoesPub = {}) {
+        verificarAborto(opcoesPub.signal);
+        if (typeof id !== 'string' || !id.trim()) {
+            throw new ErroRepositorioStudio(CODIGOS_ERRO_REPOSITORIO.ENTRADA_INVALIDA, 'Publicação requer id não vazio.');
+        }
+        return backend.executarTransacao([STORES_STUDIO.PUBLICATIONS], 'readwrite', async (tx) => {
+            const atual = /** @type {RegistroPublicacaoRepositorio | undefined} */ (await tx.get(STORES_STUDIO.PUBLICATIONS, id));
+            const proximo = atualizador(atual ? clonarRegistro(atual) : null);
+            if (!proximo) {
+                return { registro: atual ? clonarRegistro(atual) : null, alterado: false };
+            }
+            const gravar = { ...clonarRegistro(proximo), id };
+            await tx.put(STORES_STUDIO.PUBLICATIONS, gravar);
+            return { registro: clonarRegistro(gravar), alterado: true };
+        });
+    }
+
+    /**
      * Obtém uma publicação pelo ID.
      * @param {string} id
      * @returns {Promise<RegistroPublicacaoRepositorio | null>}
@@ -1775,6 +1840,8 @@ export function criarRepositorioStudio(opcoes = {}) {
         listarDerivados,
         removerDerivado,
         salvarPublicacao,
+        criarPublicacaoImutavel,
+        atualizarPublicacao,
         obterPublicacao,
         listarPublicacoes,
         fechar,
