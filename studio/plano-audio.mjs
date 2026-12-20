@@ -233,3 +233,39 @@ function recusa(codigo, mensagem) {
 export function pistaPrecisaPanner(pista) {
     return pista.pan !== 0 || pista.canais === 1;
 }
+
+/**
+ * Isola um alvo do plano para render de stems: a mix inteira, uma pista ou um grupo (com todas as pistas
+ * descendentes). Origem, duração e roteamento (ganho/pan da pista e grupos ancestrais) permanecem os do plano,
+ * então a soma dos stems de pistas disjuntas reproduz a mix. Alvo sem eventos gera plano silencioso.
+ * @param {PlanoAudio} plano
+ * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
+ * @param {{ tipo: 'mix' } | { tipo: 'pista', id: string } | { tipo: 'grupo', id: string }} alvo
+ * @returns {PlanoAudio | PlanoRecusado}
+ */
+export function isolarAlvo(plano, projeto, alvo) {
+    if (alvo.tipo === 'mix') return plano;
+    /** @type {(p: PistaDoPlano) => boolean} */
+    let pertence;
+    if (alvo.tipo === 'pista') {
+        if (!projeto.tracks.some((p) => p.id === alvo.id)) return recusa(CODIGOS_PLANO.PISTA_AUSENTE, `Pista ${alvo.id} não existe.`);
+        pertence = (p) => p.id === alvo.id;
+    } else if (alvo.tipo === 'grupo') {
+        if (!projeto.groups.some((g) => g.id === alvo.id)) return recusa(CODIGOS_PLANO.PISTA_AUSENTE, `Grupo ${alvo.id} não existe.`);
+        pertence = (p) => p.grupos.some((g) => g.id === alvo.id);
+    } else {
+        return recusa(CODIGOS_PLANO.MODO_INVALIDO, 'Alvo de render desconhecido.');
+    }
+    const pistas = plano.pistas.filter(pertence);
+    const ids = new Set(pistas.map((p) => p.id));
+    const eventos = plano.eventos.filter((e) => ids.has(e.trackId));
+    const fontesPin = [...new Set(eventos.map((e) => e.sourceId))];
+    const porFonte = plano.recursos.porFonte.filter((f) => fontesPin.includes(f.sourceId));
+    return {
+        ...plano,
+        eventos,
+        pistas,
+        omitidos: plano.omitidos.filter((o) => ids.has(o.trackId)),
+        recursos: { fontesPin, porFonte, bytesPcmEstimados: porFonte.reduce((s, f) => s + (f.bytes ?? 0), 0) },
+    };
+}

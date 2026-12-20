@@ -211,6 +211,40 @@ export function estimarOrcamentoReproducao(entrada) {
 }
 
 /**
+ * Orçamento de render offline: PCM pinado + cópias das fontes em `AudioBuffer` + buffer float de saída
+ * (`quadrosSaida * canaisSaida * 4`) + bytes do WAV. Avaliar antes de criar o contexto offline.
+ * @param {{
+ *   bytesPcmPinados: number,
+ *   fontes: ReadonlyArray<{ quadros: number, canais: number }>,
+ *   quadrosSaida: number,
+ *   canaisSaida: number,
+ *   bytesWav: number,
+ *   limiteBytesTrabalho?: number,
+ * }} entrada
+ * @returns {{ ok: true, bytesTotal: number, bytesSaidaFloat: number, bytesBuffersAudio: number, limite: number }
+ *   | { ok: false, codigo: 'ORCAMENTO_EXCEDIDO', bytesTotal: number | null, limite: number, mensagem: string }}
+ */
+export function estimarOrcamentoRender(entrada) {
+    const limite = entrada.limiteBytesTrabalho ?? LIMITE_BYTES_TRABALHO_PCM;
+    const base = estimarOrcamentoReproducao({ bytesPcmPinados: entrada.bytesPcmPinados, fontes: entrada.fontes, limiteBytesTrabalho: Number.MAX_SAFE_INTEGER });
+    const saida = estimarBytesPcm(entrada.quadrosSaida, entrada.canaisSaida);
+    if (!base.ok || saida === null) {
+        return { ok: false, codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO, bytesTotal: null, limite, mensagem: 'Não foi possível estimar a memória do render (metadados inválidos).' };
+    }
+    const bytesTotal = base.bytesTotal + saida + entrada.bytesWav;
+    if (!Number.isSafeInteger(bytesTotal) || bytesTotal > limite) {
+        return {
+            ok: false,
+            codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
+            bytesTotal,
+            limite,
+            mensagem: `O render exige cerca de ${bytesTotal} bytes (PCM ${entrada.bytesPcmPinados}, buffers de áudio ${base.bytesBuffersAudio}, saída ${saida}, WAV ${entrada.bytesWav}), acima do teto de ${limite} bytes.`,
+        };
+    }
+    return { ok: true, bytesTotal, bytesSaidaFloat: saida, bytesBuffersAudio: base.bytesBuffersAudio, limite };
+}
+
+/**
  * Estima o orçamento completo de uma operação de decode/conversão ANTES de alocar PCM.
  * Bloqueia explicitamente quando:
  * - formato não é admitido na V1;
