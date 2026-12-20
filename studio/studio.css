@@ -706,3 +706,37 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* Forma de onda (ST05b): canvas quando pronta; placeholder listrado nos demais estados. */
+.studio .studio__tl-onda {
+    width: 100%;
+    height: 36px;
+    flex: 0 0 auto;
+}
+
+.studio .studio__tl-onda[data-estado="na-fila"],
+.studio .studio__tl-onda[data-estado="analisando"],
+.studio .studio__tl-onda[data-estado="ausente"] {
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 6px);
+    opacity: 0.6;
+}
+
+.studio .studio__tl-onda[data-estado="analisando"] {
+    animation: studio-onda-pulso 1.2s ease-in-out infinite;
+}
+
+.studio .studio__tl-onda[data-estado="bloqueado"],
+.studio .studio__tl-onda[data-estado="indisponivel"],
+.studio .studio__tl-onda[data-estado="erro"] {
+    background: repeating-linear-gradient(45deg, rgba(224, 160, 48, 0.25) 0 4px, transparent 4px 8px);
+}
+
+@keyframes studio-onda-pulso {
+    50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .studio .studio__tl-onda[data-estado="analisando"] {
+        animation: none;
+    }
+}

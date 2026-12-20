@@ -28,6 +28,7 @@ import {
     definirZoomAncorado,
 } from './geometria.mjs';
 import { fimDoIntervalo } from './tempo.mjs';
+import { resumirColunas } from './picos.mjs';
 
 const LARGURA_PADRAO_PX = 800;
 const FATOR_ZOOM_PASSO = 1.5;
@@ -43,6 +44,7 @@ const ATRASO_PERSISTENCIA_MS = 250;
  * @property {Projeto} projeto Documento em quadros (somente leitura aqui).
  * @property {AbortSignal} signal Desmonta a timeline e seus listeners ao abortar.
  * @property {Armazenamento | null} [armazenamento] Padrão: `localStorage`, se acessível.
+ * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos (ST05b); sem ele, só placeholder.
  */
 
 /** @returns {Armazenamento | null} */
@@ -114,6 +116,8 @@ export function montarTimeline(opcoes) {
     let observador = null;
     let rafId = 0;
     let rafUsaTimeout = false;
+
+    const picos = opcoes.picos ?? null;
 
     host.textContent = '';
     const raiz = el('section', 'studio__timeline');
@@ -308,12 +312,70 @@ export function montarTimeline(opcoes) {
         }
     }
 
+    /** @param {import('./projeto.mjs').FonteProjeto} f */
+    function pedidoDaFonte(f) {
+        return {
+            hash: f.hash,
+            sampleRate: projeto.sampleRate,
+            originalFrames: f.originalFrames,
+            originalSampleRate: f.originalSampleRate,
+            channels: f.channels,
+            projectFrames: f.projectFrames,
+        };
+    }
+
+    const MENSAGENS_ONDA = {
+        'na-fila': 'Forma de onda na fila de análise.',
+        analisando: 'Analisando a forma de onda…',
+        bloqueado: 'Forma de onda indisponível: fonte acima das guardas de memória.',
+        indisponivel: 'Forma de onda indisponível: mídia não carregada.',
+        erro: 'Falha ao analisar a forma de onda.',
+        ausente: 'Forma de onda ainda não analisada.',
+    };
+
+    /**
+     * Desenha a forma de onda a partir da pirâmide (sem reanalisar) ou marca o placeholder.
+     * @param {HTMLCanvasElement} canvas
+     * @param {import('./projeto.mjs').ClipeProjeto} c
+     * @param {{ x: number, largura: number }} ret
+     * @param {import('./picos.js').EstadoPicos} est
+     */
+    function desenharOnda(canvas, c, ret, est) {
+        canvas.dataset.estado = est.estado;
+        if (est.estado !== 'pronto' || !est.piramide) {
+            canvas.title = est.motivo ?? /** @type {Record<string, string>} */ (MENSAGENS_ONDA)[est.estado] ?? '';
+            return;
+        }
+        const colunas = Math.max(1, Math.min(larguraPx, Math.round(ret.largura - 10)));
+        const altura = 36;
+        canvas.width = colunas;
+        canvas.height = altura;
+        canvas.title = 'Forma de onda';
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const quadroNaColuna0 = vista.inicioFrame + (ret.x + 5) * vista.quadrosPorPixel;
+        const resumo = resumirColunas(est.piramide, c.sourceOffsetFrame + (quadroNaColuna0 - c.startFrame), vista.quadrosPorPixel, colunas);
+        const meio = altura / 2;
+        ctx.fillStyle = 'rgba(190, 225, 255, 0.9)';
+        for (let i = 0; i < colunas; i += 1) {
+            const mx = resumo.max[i];
+            const mn = resumo.min[i];
+            if (Number.isNaN(mx)) continue;
+            const topo = meio - Math.min(1, Math.max(-1, mx)) * meio;
+            const base = meio - Math.min(1, Math.max(-1, mn)) * meio;
+            ctx.fillRect(i, topo, 1, Math.max(1, base - topo));
+        }
+    }
+
     function renderizarClipes() {
         const janela = janelaVisivel(vista, larguraPx);
         const ativo = document.activeElement;
         const idFocado = ativo instanceof HTMLElement && raiz.contains(ativo) ? ativo.dataset.clipeId ?? null : null;
         /** @type {HTMLElement | null} */
         let primeiroVisivel = null;
+        /** @type {import('./picos.js').PedidoPicos[]} */
+        const pedidosPicos = [];
+        const hashesPedidos = new Set();
         const faixas = pistas.querySelectorAll('.studio__tl-faixa');
         faixas.forEach((faixa) => {
             const faixaEl = /** @type {HTMLElement} */ (faixa);
@@ -337,14 +399,26 @@ export function montarTimeline(opcoes) {
                 b.setAttribute('aria-pressed', c.id === selecionado ? 'true' : 'false');
                 b.tabIndex = -1;
                 if (c.id === selecionado) b.classList.add('studio__tl-clipe--selecionado');
-                const onda = el('span', 'studio__tl-onda');
+                const onda = /** @type {HTMLCanvasElement} */ (el('canvas', 'studio__tl-onda'));
                 onda.setAttribute('aria-hidden', 'true');
-                onda.title = 'Forma de onda: disponível na ficha ST05b';
+                if (picos && fonte && fonte.availability === 'disponivel') {
+                    const pedido = pedidoDaFonte(fonte);
+                    if (!hashesPedidos.has(fonte.hash)) {
+                        hashesPedidos.add(fonte.hash);
+                        pedidosPicos.push(pedido);
+                    }
+                    desenharOnda(onda, c, ret, picos.obterEstado(pedido));
+                } else {
+                    onda.dataset.estado = 'indisponivel';
+                    onda.title = 'Forma de onda indisponível: fonte ausente.';
+                }
                 b.append(el('span', 'studio__tl-clipe-nome', nomeFonte(c.sourceId)), onda);
                 faixaEl.appendChild(b);
                 if (!primeiroVisivel) primeiroVisivel = b;
             }
         });
+        // Só fontes de clipes visíveis entram na fila de análise (uma por vez, sem repetir).
+        picos?.definirVisiveis(pedidosPicos);
         // Roving tabindex: selecionado, senão o primeiro visível.
         const alvo = pistas.querySelector('.studio__tl-clipe--selecionado') ?? primeiroVisivel;
         if (alvo) /** @type {HTMLElement} */ (alvo).tabIndex = 0;
@@ -645,6 +719,8 @@ export function montarTimeline(opcoes) {
         agendarPersistencia();
     }, { signal });
 
+    const cancelarPicos = picos ? picos.aoMudar(() => agendarRender()) : null;
+
     if (typeof ResizeObserver === 'function') {
         observador = new ResizeObserver(() => {
             const antes = larguraPx;
@@ -667,6 +743,7 @@ export function montarTimeline(opcoes) {
         }
         observador?.disconnect();
         observador = null;
+        cancelarPicos?.();
         host.textContent = '';
     }
     signal.addEventListener('abort', destruir, { once: true });

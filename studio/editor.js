@@ -27,6 +27,8 @@ import {
 } from './salvamento.js';
 import { criarRegistroMidias } from './midias.js';
 import { montarTimeline } from './timeline.js';
+import { criarServicoPicos } from './picos.js';
+import { criarDecodificadorStudio } from './decodificacao.js';
 import {
     abrirProjetoComDiagnostico,
     gerarBackupProjeto,
@@ -70,6 +72,7 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {string | null} nomeArquivoAtual
  * @property {() => void} atualizarPainelDocumento
  * @property {ReturnType<typeof montarTimeline> | null} timeline
+ * @property {ReturnType<typeof criarServicoPicos>} picos
  * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
  */
@@ -338,7 +341,7 @@ function atualizarTimeline(slot, corpo, signal) {
     const controle = new AbortController();
     signal.addEventListener('abort', () => controle.abort(), { once: true });
     montagemAtual.timelineAbort = controle;
-    montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal });
+    montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal, picos: montagemAtual.picos });
 }
 
 /**
@@ -1251,6 +1254,10 @@ export function abrirStudio(opcoes = {}) {
         registroMidias,
     });
 
+    const picos = criarServicoPicos({
+        registroMidias,
+        decodificador: criarDecodificadorStudio({ registroMidias }),
+    });
     const escuta = criarEscutaPrivada();
     ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal);
 
@@ -1308,6 +1315,7 @@ export function abrirStudio(opcoes = {}) {
         nomeArquivoAtual: null,
         timeline: null,
         timelineAbort: null,
+        picos,
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
             renderizarPainelDocumento(
@@ -1333,6 +1341,7 @@ export function abrirStudio(opcoes = {}) {
 
     registrarDescartavelStudio(() => {
         desmontarTimeline();
+        picos.destruir();
     });
     registrarDescartavelStudio(() => {
         salvamento.fechar();
