@@ -1,0 +1,1090 @@
+#!/usr/bin/env node
+// Roteiro reprodutível de validação real do Jukebox Studio (ST14b).
+// Sobe um servidor HTTP estático efêmero na raiz do Jukebox (sem server.js) e executa a matriz
+// no Chromium real via Playwright (e tenta WebKit se instalado), usando apenas fixtures sintéticas.
+
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const RAIZ_JUKEBOX = path.resolve(__dirname, '..');
+
+const MIME_POR_EXT = Object.freeze({
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.woff2': 'font/woff2',
+    '.woff': 'font/woff',
+    '.ttf': 'font/ttf',
+    '.wav': 'audio/wav',
+    '.mp3': 'audio/mpeg',
+    '.ico': 'image/x-icon',
+});
+
+function iniciarServidorEstatico(raiz) {
+    return new Promise((resolve, reject) => {
+        const server = http.createServer(async (req, res) => {
+            try {
+                const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+                let rel = decodeURIComponent(urlObj.pathname);
+                if (rel === '/' || rel === '') rel = '/index.html';
+                const alvo = path.resolve(raiz, '.' + rel);
+                if (!alvo.startsWith(raiz + path.sep) && alvo !== raiz) {
+                    res.writeHead(403);
+                    res.end('Forbidden');
+                    return;
+                }
+                const stat = await fs.stat(alvo);
+                const arquivo = stat.isDirectory() ? path.join(alvo, 'index.html') : alvo;
+                const ext = path.extname(arquivo).toLowerCase();
+                const dados = await fs.readFile(arquivo);
+                res.writeHead(200, {
+                    'Content-Type': MIME_POR_EXT[ext] || 'application/octet-stream',
+                    'Cache-Control': 'no-store',
+                });
+                res.end(dados);
+            } catch (erro) {
+                const code = erro && erro.code === 'ENOENT' ? 404 : 500;
+                res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' });
+                res.end(code === 404 ? 'Not Found' : String(erro?.message || erro));
+            }
+        });
+        server.on('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+            const addr = server.address();
+            const port = typeof addr === 'object' && addr ? addr.port : 0;
+            resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
+        });
+    });
+}
+
+function carregarPlaywright() {
+    const req = createRequire(new URL('../../Mesa/package.json', import.meta.url));
+    return req('playwright');
+}
+
+function coletarAmbiente() {
+    const cpus = os.cpus() || [];
+    return {
+        so: `${os.platform()} ${os.release()} (${os.arch()})`,
+        kernel: typeof os.version === 'function' ? os.version() : '',
+        node: process.version,
+        cpu: cpus[0] ? `${cpus[0].model} (${cpus.length} núcleos)` : `${cpus.length} núcleos`,
+        ramTotalGiB: Number((os.totalmem() / (1024 ** 3)).toFixed(2)),
+        ramLivreGiB: Number((os.freemem() / (1024 ** 3)).toFixed(2)),
+        executadoEm: new Date().toISOString(),
+    };
+}
+
+function assert(cond, msg) {
+    if (!cond) throw new Error(`Falha de asserção: ${msg}`);
+}
+
+async function executarSuiteChromium(pw, baseUrl) {
+    const browser = await pw.chromium.launch({
+        headless: true,
+        args: ['--autoplay-policy=no-user-gesture-required'],
+    });
+    const chromiumVersion = browser.version();
+    const resultados = [];
+    const errosPagina = [];
+
+    const registrar = (id, nome, ok, duracaoMs, detalhes) => {
+        resultados.push({ id, nome, ok, duracaoMs: Math.round(duracaoMs), detalhes });
+        const status = ok ? 'OK' : 'FALHA';
+        console.log(`[${status}] ${id} — ${nome} (${Math.round(duracaoMs)} ms)`);
+    };
+
+    try {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        page.on('pageerror', (err) => errosPagina.push(`pageerror: ${err.message}`));
+
+        // =========================================================================
+        // CASO 1: Superfície, 10 ciclos abrir/fechar e atalhos (ST01a) em / e /?casca=1
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const metricasModos = {};
+            for (const modo of ['padrao', 'casca']) {
+                const url = modo === 'casca' ? `${baseUrl}/?casca=1` : `${baseUrl}/`;
+                await page.goto(url, { waitUntil: 'domcontentloaded' });
+                await page.waitForSelector('#open-studio-button', { state: 'attached' });
+
+                const bootCheck = await page.evaluate(async () => {
+                    const host = document.getElementById('studio-host');
+                    const bancos = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
+                    return {
+                        superficieInicial: document.documentElement.dataset.superficie || null,
+                        hostOculto: Boolean(host?.hidden),
+                        bancoStudioCriadoNoBoot: bancos.some((b) => b?.name === 'jukebox-studio-v1'),
+                        nosIniciais: document.querySelectorAll('*').length,
+                    };
+                });
+                assert(bootCheck.hostOculto, `[${modo}] #studio-host deveria iniciar oculto`);
+                assert(!bootCheck.bancoStudioCriadoNoBoot, `[${modo}] banco jukebox-studio-v1 não deve ser criado no boot`);
+
+                const temposCiclo = [];
+                for (let i = 0; i < 10; i += 1) {
+                    const ci0 = performance.now();
+                    await page.evaluate(() => document.getElementById('open-studio-button')?.click());
+                    await page.waitForFunction(
+                        () => document.documentElement.dataset.superficie === 'studio' && !document.getElementById('studio-host')?.hidden,
+                        null,
+                        { timeout: 10000 }
+                    );
+                    await page.keyboard.press('Escape');
+                    await page.waitForFunction(
+                        () => document.documentElement.dataset.superficie !== 'studio' && Boolean(document.getElementById('studio-host')?.hidden),
+                        null,
+                        { timeout: 10000 }
+                    );
+                    temposCiclo.push(Math.round(performance.now() - ci0));
+                }
+
+                // Reabrir para testar atalhos 1–9, Ctrl+K e Escape
+                await page.evaluate(() => document.getElementById('open-studio-button')?.click());
+                await page.waitForFunction(() => document.documentElement.dataset.superficie === 'studio');
+
+                // Preparar espião para confirmar que nenhum SFX toca e busca rápida não abre
+                for (const tecla of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) {
+                    await page.keyboard.press(tecla);
+                }
+                await page.keyboard.press('Control+k');
+
+                const estadoComStudioAberto = await page.evaluate(async () => {
+                    const { getAllSongStates } = await import('/song-state.mjs');
+                    const tocando = getAllSongStates().filter((s) => s?.status === 'playing').length;
+                    const quickSearch = document.getElementById('quick-search-overlay') || document.getElementById('quick-search-modal');
+                    const quickSearchVisivel = Boolean(
+                        quickSearch && !quickSearch.hidden && getComputedStyle(quickSearch).display !== 'none' && quickSearch.classList.contains('active')
+                    );
+                    return {
+                        superficie: document.documentElement.dataset.superficie,
+                        tocando,
+                        quickSearchVisivel,
+                    };
+                });
+                assert(estadoComStudioAberto.superficie === 'studio', `[${modo}] Studio deve permanecer aberto após 1–9 e Ctrl+K`);
+                assert(estadoComStudioAberto.tocando === 0, `[${modo}] Nenhum SFX/faixa deve disparar com 1–9 dentro do Studio`);
+                assert(!estadoComStudioAberto.quickSearchVisivel, `[${modo}] Ctrl+K não deve abrir busca rápida sobre o Studio`);
+
+                await page.keyboard.press('Escape');
+                await page.waitForFunction(() => document.documentElement.dataset.superficie !== 'studio');
+
+                const posCheck = await page.evaluate(() => {
+                    const host = document.getElementById('studio-host');
+                    const mem = /** @type {any} */ (performance).memory;
+                    return {
+                        hostOculto: Boolean(host?.hidden),
+                        hostFilhos: host ? host.childElementCount : -1,
+                        nosFinais: document.querySelectorAll('*').length,
+                        jsHeapUsedMiB: mem ? Number((mem.usedJSHeapSize / (1024 ** 2)).toFixed(2)) : null,
+                    };
+                });
+                assert(posCheck.hostOculto, `[${modo}] #studio-host deve voltar a hidden após Escape`);
+                assert(posCheck.hostFilhos === 0, `[${modo}] #studio-host deve desmontar filhos ao fechar`);
+
+                metricasModos[modo] = {
+                    bootCheck,
+                    ciclos10Ms: temposCiclo,
+                    mediaCicloMs: Number((temposCiclo.reduce((a, b) => a + b, 0) / temposCiclo.length).toFixed(1)),
+                    nosAntes: bootCheck.nosIniciais,
+                    nosDepois: posCheck.nosFinais,
+                    jsHeapUsedMiB: posCheck.jsHeapUsedMiB,
+                };
+            }
+            registrar('ST01a', 'Superfície, 10 ciclos abrir/fechar e atalhos (/ e /?casca=1)', true, performance.now() - t0, metricasModos);
+        }
+
+        // Voltar para / limpo para os próximos casos
+        await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+
+        // =========================================================================
+        // CASO 2: Escuta privada e isolamento de mixing/audio-context.js (ST01b)
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const res = await page.evaluate(async () => {
+                const { criarEscutaPrivada } = await import('/studio/escuta.js');
+                const audioCtxModulo = await import('/mixing/audio-context.js');
+                const ctxMestreAntes = typeof audioCtxModulo.getAudioContext === 'function' ? audioCtxModulo.getAudioContext() : null;
+
+                // 2a: contexto criado sob demanda, sem tocar no mestre
+                const escuta = criarEscutaPrivada({ detectarSessaoAtiva: () => ({ ativa: false, faixasTocando: 0 }) });
+                const snapInicial = escuta.obterEstado();
+                const inicio = await escuta.iniciar();
+                const snapPronta = escuta.obterEstado();
+                const ctxPrivado = escuta.obterContexto();
+                const ctxMestreDepois = typeof audioCtxModulo.getAudioContext === 'function' ? audioCtxModulo.getAudioContext() : null;
+                const taxaAudioContext = ctxPrivado ? ctxPrivado.sampleRate : null;
+                const estadoAudioContext = ctxPrivado ? ctxPrivado.state : null;
+                const mesmaInstanciaQueMestre = Boolean(ctxPrivado && ctxMestreDepois && ctxPrivado === ctxMestreDepois);
+                await escuta.fechar();
+                const snapFechada = escuta.obterEstado();
+
+                // 2b: sessão ativa exige confirmação explícita
+                const escutaSessao = criarEscutaPrivada({ detectarSessaoAtiva: () => ({ ativa: true, faixasTocando: 2 }) });
+                const tentativaSemConfirmar = await escutaSessao.iniciar();
+                const tentativaConfirmada = await escutaSessao.iniciar({ permitirSimultaneo: true });
+                await escutaSessao.fechar();
+
+                return {
+                    snapInicial,
+                    inicioOk: inicio.ok,
+                    snapPronta,
+                    taxaAudioContext,
+                    estadoAudioContext,
+                    ctxMestreAntesExiste: Boolean(ctxMestreAntes),
+                    ctxMestreDepoisExiste: Boolean(ctxMestreDepois),
+                    mesmaInstanciaQueMestre,
+                    snapFechada,
+                    sessaoSemConfirmar: { ok: tentativaSemConfirmar.ok, motivo: tentativaSemConfirmar.motivo },
+                    sessaoConfirmada: { ok: tentativaConfirmada.ok },
+                };
+            });
+            assert(!res.snapInicial.temContexto && res.snapInicial.estado === 'ociosa', 'Escuta deve iniciar ociosa sem AudioContext');
+            assert(res.inicioOk && res.snapPronta.temContexto, 'Escuta privada deve criar AudioContext sob demanda');
+            assert(!res.mesmaInstanciaQueMestre, 'AudioContext privado não pode ser o mesmo de mixing/audio-context.js');
+            assert(res.ctxMestreAntesExiste === res.ctxMestreDepoisExiste, 'Escuta privada não deve inicializar o AudioContext mestre da sessão');
+            assert(res.snapFechada.fechada && !res.snapFechada.temContexto, 'fechar() deve encerrar o contexto privado');
+            assert(!res.sessaoSemConfirmar.ok && res.sessaoConfirmada.ok, 'Sessão ativa deve exigir confirmação explícita');
+            registrar('ST01b', 'Escuta privada sob demanda e isolamento do barramento mestre', true, performance.now() - t0, res);
+        }
+
+        // =========================================================================
+        // CASO 3: Fixture comum 8 compassos / 120 BPM / 48 kHz / 16 s (768.000 quadros)
+        //         + origem 44,1 kHz mono/estéreo + render mix e stems WAV (ST02/ST03/ST07/ST11)
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const res = await page.evaluate(async () => {
+                const { codificarWavPcm16 } = await import('/studio/wav.mjs');
+                const { lerCabecalhoWav } = await import('/studio/publicacao.js');
+                const { criarProjeto, criarFonte, criarPista, criarClipe } = await import('/studio/projeto.mjs');
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarDecodificadorStudio } = await import('/studio/decodificacao.js');
+                const { criarRenderizador, alvosDeStemsPorPista } = await import('/studio/renderizador.js');
+                const { estimarOrcamentoRender } = await import('/studio/recursos.mjs');
+
+                // Fixture A: 48 kHz estéreo, 16 s = 768.000 quadros, silêncio inicial de 0,5 s (24.000 quadros)
+                const sr48 = 48000;
+                const frames16s = 768000;
+                const impulsos48 = [24000, 72000, 120000, 240000, 480000, 720000];
+                const chL48 = new Float32Array(frames16s);
+                const chR48 = new Float32Array(frames16s);
+                for (const idx of impulsos48) {
+                    chL48[idx] = 0.5;
+                    chR48[idx] = 0.25;
+                }
+                const wav48 = codificarWavPcm16({ canais: [chL48, chR48], sampleRate: sr48 });
+                if (!wav48.ok) throw new Error('Falha ao codificar fixture 48 kHz');
+
+                // Fixture B: 44,1 kHz mono, 2 s = 88.200 quadros, impulsos em 0,5 s (22050) e 1,0 s (44100)
+                const sr44 = 44100;
+                const frames2s44 = 88200;
+                const chM44 = new Float32Array(frames2s44);
+                chM44[22050] = 0.4;
+                chM44[44100] = 0.4;
+                const wav44Mono = codificarWavPcm16({ canais: [chM44], sampleRate: sr44 });
+                if (!wav44Mono.ok) throw new Error('Falha ao codificar fixture 44,1 kHz mono');
+
+                // Fixture C: 44,1 kHz estéreo, 2 s = 88.200 quadros
+                const chL44 = new Float32Array(frames2s44);
+                const chR44 = new Float32Array(frames2s44);
+                chL44[22050] = 0.3;
+                chR44[44100] = 0.3;
+                const wav44Estereo = codificarWavPcm16({ canais: [chL44, chR44], sampleRate: sr44 });
+                if (!wav44Estereo.ok) throw new Error('Falha ao codificar fixture 44,1 kHz estéreo');
+
+                const registro = criarRegistroMidias();
+                const reg48 = await registro.registrarMidia({ bytes: wav48.bytes, nome: 'casa-vazia-48k.wav', mimeType: 'audio/wav' });
+                const reg44M = await registro.registrarMidia({ bytes: wav44Mono.bytes, nome: 'origem-44k-mono.wav', mimeType: 'audio/wav' });
+                const reg44E = await registro.registrarMidia({ bytes: wav44Estereo.bytes, nome: 'origem-44k-estereo.wav', mimeType: 'audio/wav' });
+
+                const decodificador = criarDecodificadorStudio({ registroMidias: registro });
+
+                const tDec48 = performance.now();
+                const prep48 = await decodificador.prepararFonte({ hash: reg48.entrada.hash, sampleRateAlvo: 48000 });
+                const msDec48 = performance.now() - tDec48;
+
+                const tDec44M = performance.now();
+                const prep44M = await decodificador.prepararFonte({ hash: reg44M.entrada.hash, sampleRateAlvo: 48000 });
+                const msDec44M = performance.now() - tDec44M;
+
+                const tDec44E = performance.now();
+                const prep44E = await decodificador.prepararFonte({ hash: reg44E.entrada.hash, sampleRateAlvo: 48000 });
+                const msDec44E = performance.now() - tDec44E;
+
+                // Encontrar pico em janela ±16 quadros após resampling 44,1 -> 48 kHz
+                const acharPicoEmJanela = (arr, centro, raio = 16) => {
+                    let melhorIdx = centro;
+                    let melhorVal = 0;
+                    const ini = Math.max(0, centro - raio);
+                    const fim = Math.min(arr.length - 1, centro + raio);
+                    for (let i = ini; i <= fim; i += 1) {
+                        const v = Math.abs(arr[i]);
+                        if (v > melhorVal) { melhorVal = v; melhorIdx = i; }
+                    }
+                    return { idx: melhorIdx, val: melhorVal, desvio: melhorIdx - centro };
+                };
+
+                const pico44M_1 = acharPicoEmJanela(prep44M.variante.canais[0], 24000);
+                const pico44M_2 = acharPicoEmJanela(prep44M.variante.canais[0], 48000);
+
+                // Montar projeto 48 kHz com 2 pistas: Pista 1 (16 s) + Pista 2 (44,1 kHz mono em 0..96000)
+                const fonte1 = criarFonte({
+                    id: 'src_48k', name: 'casa-vazia-48k.wav', hash: reg48.entrada.hash, mimeType: 'audio/wav',
+                    originalSampleRate: 48000, channels: 2, originalFrames: frames16s, projectFrames: frames16s,
+                });
+                const fonte2 = criarFonte({
+                    id: 'src_44m', name: 'origem-44k-mono.wav', hash: reg44M.entrada.hash, mimeType: 'audio/wav',
+                    originalSampleRate: 44100, channels: 1, originalFrames: frames2s44, projectFrames: prep44M.variante.convertedFrames,
+                });
+                const pista1 = criarPista({ id: 'trk_1', name: 'Piano 48k' });
+                const pista2 = criarPista({ id: 'trk_2', name: 'Percussao 44k' });
+                const clipe1 = criarClipe({ id: 'clp_1', trackId: pista1.id, sourceId: fonte1.id, startFrame: 0, sourceOffsetFrames: 0, durationFrames: frames16s });
+                const clipe2 = criarClipe({ id: 'clp_2', trackId: pista2.id, sourceId: fonte2.id, startFrame: 0, sourceOffsetFrames: 0, durationFrames: prep44M.variante.convertedFrames });
+                const projeto = criarProjeto({
+                    id: 'prj_validacao_16s', name: 'Casa vazia', sampleRate: 48000,
+                    sources: [fonte1, fonte2], tracks: [pista1, pista2], clips: [clipe1, clipe2],
+                });
+
+                const fontesPcm = {
+                    obterPcm: (f) => registro.obterDerivadoPcm({ hash: f.hash, sampleRate: 48000 }),
+                    pinar: (f, dono) => registro.pinarDerivadoPcm({ hash: f.hash, sampleRate: 48000 }, dono),
+                    despinar: (f, dono) => registro.despinarDerivadoPcm({ hash: f.hash, sampleRate: 48000 }, dono),
+                    bytesPinados: () => registro.obterResumoCachePcm().bytesPinados,
+                    limiteBytes: registro.obterLimiteBytesTrabalhoPcm(),
+                };
+                const renderizador = criarRenderizador({ fontesPcm });
+
+                const orcamento = estimarOrcamentoRender({
+                    bytesPcmPinados: prep48.variante.bytesPcm + prep44M.variante.bytesPcm,
+                    fontes: [
+                        { quadros: frames16s, canais: 2 },
+                        { quadros: prep44M.variante.convertedFrames, canais: 1 },
+                    ],
+                    quadrosSaida: frames16s,
+                    canaisSaida: 2,
+                    bytesWav: 44 + frames16s * 2 * 2,
+                });
+
+                const tRenderMix = performance.now();
+                const resMix = await renderizador.renderizar({ projeto, inicioFrame: 0, fimFrame: frames16s, alvo: { tipo: 'mix' } });
+                const msRenderMix = performance.now() - tRenderMix;
+                if (!resMix.ok) throw new Error(`Render mix falhou: ${resMix.codigo} ${resMix.mensagem}`);
+                const wavMix = resMix.gerarWav();
+                if (!wavMix.ok) throw new Error(`WAV mix falhou: ${wavMix.codigo}`);
+                const cabMix = lerCabecalhoWav(wavMix.bytes);
+
+                // Conferir silêncio inicial (0..23950, margem para filtro de resampling do 44,1k em 24000)
+                let maxSilencioInicial = 0;
+                for (let i = 0; i < 23900; i += 1) {
+                    const m = Math.max(Math.abs(resMix.canais[0][i]), Math.abs(resMix.canais[1][i]));
+                    if (m > maxSilencioInicial) maxSilencioInicial = m;
+                }
+                const somaImpulso24kL = resMix.canais[0][24000];
+                const impulso720kL = resMix.canais[0][720000];
+                const impulso720kR = resMix.canais[1][720000];
+
+                // Stems por pista (um por vez via callback aoConcluir)
+                const tStems = performance.now();
+                const alvos = alvosDeStemsPorPista(projeto, 0, frames16s);
+                const stemsQuadros = [];
+                const resStems = await renderizador.renderizarStems(
+                    { projeto, inicioFrame: 0, fimFrame: frames16s, alvos },
+                    (rStem) => {
+                        const wavStem = rStem.gerarWav();
+                        if (!wavStem.ok) throw new Error(`WAV stem falhou: ${wavStem.codigo}`);
+                        const cabStem = lerCabecalhoWav(wavStem.bytes);
+                        if (!cabStem.ok) throw new Error(`Cabeçalho WAV stem inválido`);
+                        stemsQuadros.push(cabStem.quadros);
+                    }
+                );
+                const msStems = performance.now() - tStems;
+
+                const mem = /** @type {any} */ (performance).memory;
+                return {
+                    fixture48Bytes: wav48.bytes.byteLength,
+                    fixture44MonoBytes: wav44Mono.bytes.byteLength,
+                    fixture44EstereoBytes: wav44Estereo.bytes.byteLength,
+                    dec48Ms: Math.round(msDec48),
+                    dec44MonoMs: Math.round(msDec44M),
+                    dec44EstereoMs: Math.round(msDec44E),
+                    meta44Mono: {
+                        originalSampleRate: prep44M.variante.originalSampleRate,
+                        sampleRateProjeto: prep44M.variante.sampleRate,
+                        originalFrames: prep44M.variante.originalFrames,
+                        convertedFrames: prep44M.variante.convertedFrames,
+                        pico1: pico44M_1,
+                        pico2: pico44M_2,
+                    },
+                    meta44Estereo: {
+                        originalSampleRate: prep44E.variante.originalSampleRate,
+                        sampleRateProjeto: prep44E.variante.sampleRate,
+                        channels: prep44E.variante.channels,
+                        convertedFrames: prep44E.variante.convertedFrames,
+                    },
+                    orcamentoPcmMiB: orcamento.bytesTotal != null ? Number((orcamento.bytesTotal / (1024 ** 2)).toFixed(2)) : null,
+                    renderMixMs: Math.round(msRenderMix),
+                    wavMixBytes: wavMix.bytes.byteLength,
+                    cabMix,
+                    maxSilencioInicial,
+                    somaImpulso24kL: Number(somaImpulso24kL.toFixed(4)),
+                    impulso720kL: Number(impulso720kL.toFixed(4)),
+                    impulso720kR: Number(impulso720kR.toFixed(4)),
+                    stemsOk: resStems.ok,
+                    stemsQuantidade: resStems.ok ? resStems.resumos.length : 0,
+                    stemsQuadros,
+                    renderStemsMs: Math.round(msStems),
+                    jsHeapUsedMiB: mem ? Number((mem.usedJSHeapSize / (1024 ** 2)).toFixed(2)) : null,
+                };
+            });
+            assert(res.cabMix.ok && res.cabMix.quadros === 768000 && res.cabMix.sampleRate === 48000 && res.cabMix.canais === 2, 'Cabeçalho WAV 48k/768000 inválido');
+            assert(res.meta44Mono.originalSampleRate === 44100 && res.meta44Mono.sampleRateProjeto === 48000, 'Metadado 44,1 kHz não deve ser confundido com taxa do projeto 48 kHz');
+            assert(res.meta44Mono.convertedFrames === 96000, `Conversão 44,1->48 kHz deveria gerar 96000 quadros, obteve ${res.meta44Mono.convertedFrames}`);
+            assert(Math.abs(res.meta44Mono.pico1.desvio) <= 2 && Math.abs(res.meta44Mono.pico2.desvio) <= 2, 'Deriva excessiva na conversão 44,1->48 kHz');
+            assert(res.maxSilencioInicial < 1e-4, `Silêncio inicial violado: ${res.maxSilencioInicial}`);
+            assert(res.somaImpulso24kL > 0.7 && res.impulso720kL > 0.45 && res.impulso720kR > 0.2, 'Soma/posição de impulsos não preservada');
+            assert(res.stemsOk && res.stemsQuantidade === 2 && res.stemsQuadros.every((q) => q === 768000), 'Stems devem ter exatamente 768.000 quadros');
+            registrar('ST02/03/07/11', 'Fixture 48 kHz 16 s (768.000 quadros) + 44,1 kHz mono/estéreo + mix/stems WAV', true, performance.now() - t0, res);
+        }
+
+        // =========================================================================
+        // CASO 4: Efeitos reais no OfflineAudioContext (ST10a/b): lowpass, highpass, echo + cauda
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const res = await page.evaluate(async () => {
+                const { codificarWavPcm16 } = await import('/studio/wav.mjs');
+                const { criarProjeto, criarFonte, criarPista, criarClipe } = await import('/studio/projeto.mjs');
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarDecodificadorStudio } = await import('/studio/decodificacao.js');
+                const { criarRenderizador, POLITICAS_CAUDA } = await import('/studio/renderizador.js');
+
+                const sr = 48000;
+                const frames = 48000; // 1 s
+                // Sinal 1: seno grave (200 Hz) + seno agudo (8000 Hz)
+                const tom = new Float32Array(frames);
+                for (let i = 0; i < frames; i += 1) {
+                    tom[i] = 0.3 * Math.sin((2 * Math.PI * 200 * i) / sr) + 0.3 * Math.sin((2 * Math.PI * 8000 * i) / sr);
+                }
+                const wavTom = codificarWavPcm16({ canais: [tom, tom], sampleRate: sr });
+                // Sinal 2: impulso único em 0,75 s (quadro 36000) para testar eco e cauda além de 1,0 s
+                const imp = new Float32Array(frames);
+                imp[36000] = 0.8;
+                const wavImp = codificarWavPcm16({ canais: [imp, imp], sampleRate: sr });
+
+                const registro = criarRegistroMidias();
+                const rTom = await registro.registrarMidia({ bytes: wavTom.bytes, nome: 'tom-200-8000.wav', mimeType: 'audio/wav' });
+                const rImp = await registro.registrarMidia({ bytes: wavImp.bytes, nome: 'impulso-echo.wav', mimeType: 'audio/wav' });
+                const dec = criarDecodificadorStudio({ registroMidias: registro });
+                await dec.prepararFonte({ hash: rTom.entrada.hash, sampleRateAlvo: sr });
+                await dec.prepararFonte({ hash: rImp.entrada.hash, sampleRateAlvo: sr });
+
+                const fontesPcm = {
+                    obterPcm: (f) => registro.obterDerivadoPcm({ hash: f.hash, sampleRate: sr }),
+                    pinar: (f, dono) => registro.pinarDerivadoPcm({ hash: f.hash, sampleRate: sr }, dono),
+                    despinar: (f, dono) => registro.despinarDerivadoPcm({ hash: f.hash, sampleRate: sr }, dono),
+                    bytesPinados: () => registro.obterResumoCachePcm().bytesPinados,
+                    limiteBytes: registro.obterLimiteBytesTrabalhoPcm(),
+                };
+                const renderizador = criarRenderizador({ fontesPcm });
+
+                const energiaFreq = (arr, freq) => {
+                    let re = 0; let im = 0;
+                    const n = arr.length;
+                    const w = (2 * Math.PI * freq) / sr;
+                    for (let i = 4800; i < n; i += 1) {
+                        re += arr[i] * Math.cos(w * i);
+                        im -= arr[i] * Math.sin(w * i);
+                    }
+                    return (2 * Math.hypot(re, im)) / (n - 4800);
+                };
+
+                const renderComEfeitos = async (hash, efeitos, politicaCauda = POLITICAS_CAUDA.CORTE_EXATO) => {
+                    const fonte = criarFonte({
+                        id: 'src_fx', name: 'fx.wav', hash, mimeType: 'audio/wav',
+                        originalSampleRate: sr, channels: 2, originalFrames: frames, projectFrames: frames,
+                    });
+                    const pista = criarPista({ id: 'trk_fx', name: 'FX', effects: efeitos });
+                    const clipe = criarClipe({ id: 'clp_fx', trackId: pista.id, sourceId: fonte.id, startFrame: 0, sourceOffsetFrames: 0, durationFrames: frames });
+                    const projeto = criarProjeto({ id: 'prj_fx', name: 'FX', sampleRate: sr, sources: [fonte], tracks: [pista], clips: [clipe] });
+                    const r = await renderizador.renderizar({ projeto, inicioFrame: 0, fimFrame: frames, alvo: { tipo: 'mix' }, politicaCauda });
+                    if (!r.ok) throw new Error(`Render FX falhou: ${r.codigo} ${r.mensagem}`);
+                    return r;
+                };
+
+                const dry = await renderComEfeitos(rTom.entrada.hash, []);
+                const lp = await renderComEfeitos(rTom.entrada.hash, [{ id: 'fx_lp', tipo: 'lowpass', bypass: false, parametros: { frequency: 1000, Q: 0.7 } }]);
+                const hp = await renderComEfeitos(rTom.entrada.hash, [{ id: 'fx_hp', tipo: 'highpass', bypass: false, parametros: { frequency: 3000, Q: 0.7 } }]);
+
+                const echoEfeito = [{ id: 'fx_echo', tipo: 'echo', bypass: false, parametros: { delayTime: 0.25, feedback: 0.5, wet: 0.5, dry: 0.9, lowpass: 5200, stereoWidth: 0.5 } }];
+                const echoCorte = await renderComEfeitos(rImp.entrada.hash, echoEfeito, POLITICAS_CAUDA.CORTE_EXATO);
+                const echoCauda = await renderComEfeitos(rImp.entrada.hash, echoEfeito, POLITICAS_CAUDA.PRESERVAR_CAUDA);
+
+                // Medir pico da cauda após o quadro 48000 (1,0 s): eco de 0,75 s + 0,25 s = 1,0 s (48000) e 1,25 s (60000)
+                let picoCauda = 0;
+                for (let i = 48000; i < echoCauda.canais[0].length; i += 1) {
+                    const m = Math.max(Math.abs(echoCauda.canais[0][i]), Math.abs(echoCauda.canais[1][i]));
+                    if (m > picoCauda) picoCauda = m;
+                }
+
+                const magDry200 = energiaFreq(dry.canais[0], 200);
+                const magDry8000 = energiaFreq(dry.canais[0], 8000);
+                const magLp200 = energiaFreq(lp.canais[0], 200);
+                const magLp8000 = energiaFreq(lp.canais[0], 8000);
+                const magHp200 = energiaFreq(hp.canais[0], 200);
+                const magHp8000 = energiaFreq(hp.canais[0], 8000);
+
+                return {
+                    dry: { amp200Hz: Number(magDry200.toFixed(4)), amp8000Hz: Number(magDry8000.toFixed(4)) },
+                    lowpass1k: { amp200Hz: Number(magLp200.toFixed(4)), amp8000Hz: Number(magLp8000.toFixed(4)) },
+                    highpass3k: { amp200Hz: Number(magHp200.toFixed(4)), amp8000Hz: Number(magHp8000.toFixed(4)) },
+                    echoCorteFrames: echoCorte.frames,
+                    echoCaudaFrames: echoCauda.frames,
+                    echoCaudaExtraFrames: echoCauda.caudaFrames,
+                    echoCaudaPicoAposSelecao: Number(picoCauda.toFixed(4)),
+                };
+            });
+            assert(res.lowpass1k.amp8000Hz < res.dry.amp8000Hz * 0.1 && res.lowpass1k.amp200Hz > res.dry.amp200Hz * 0.8, 'lowpass não atenuou 8 kHz preservando 200 Hz');
+            assert(res.highpass3k.amp200Hz < res.dry.amp200Hz * 0.1 && res.highpass3k.amp8000Hz > res.dry.amp8000Hz * 0.8, 'highpass não atenuou 200 Hz preservando 8 kHz');
+            assert(res.echoCorteFrames === 48000, 'corte-exato deve cortar exatamente em 48000 quadros');
+            assert(res.echoCaudaFrames > 48000 && res.echoCaudaExtraFrames > 0 && res.echoCaudaPicoAposSelecao > 0.05, 'preservar-cauda deve estender saída e conter energia de eco');
+            registrar('ST10a/b', 'Efeitos reais no OfflineAudioContext (lowpass, highpass, echo + cauda)', true, performance.now() - t0, res);
+        }
+
+        // =========================================================================
+        // CASO 5: Fonte acima do orçamento (ST03b/ST05b) — recusa antes de alocar
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const res = await page.evaluate(async () => {
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarDecodificadorStudio, CODIGOS_ERRO_DECODIFICACAO } = await import('/studio/decodificacao.js');
+                const { LIMITE_BYTES_ARQUIVO_DECODE, LIMITE_BYTES_TRABALHO_PCM, inspecionarMetadadosAudio, estimarOrcamentoDecode } = await import('/studio/recursos.mjs');
+
+                // 5a: Blob WAV de 16 MiB (> 15 MiB)
+                const bytesExcedente = 16 * 1024 * 1024;
+                const cabecalho = new Uint8Array(44);
+                const dv = new DataView(cabecalho.buffer);
+                const setTag = (o, s) => { for (let i = 0; i < 4; i += 1) cabecalho[o + i] = s.charCodeAt(i); };
+                setTag(0, 'RIFF'); dv.setUint32(4, bytesExcedente - 8, true); setTag(8, 'WAVE');
+                setTag(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+                dv.setUint16(22, 2, true); dv.setUint32(24, 48000, true); dv.setUint32(28, 48000 * 4, true);
+                dv.setUint16(32, 4, true); dv.setUint16(34, 16, true);
+                setTag(36, 'data'); dv.setUint32(40, bytesExcedente - 44, true);
+                const corpoZeros = new Uint8Array(bytesExcedente - 44);
+                const blobGrande = new Blob([cabecalho, corpoZeros], { type: 'audio/wav' });
+
+                const registro = criarRegistroMidias();
+                const regGrande = await registro.registrarMidia({ blob: blobGrande, nome: 'trilha-16mib.wav', mimeType: 'audio/wav' });
+
+                // Inspecionar só os primeiros 64 bytes do Blob de 16 MiB (metadados acessíveis sem ler/decodificar o arquivo inteiro)
+                const prefixo64 = new Uint8Array(await blobGrande.slice(0, 64).arrayBuffer());
+                const meta = inspecionarMetadadosAudio(prefixo64, { mimeType: 'audio/wav', nome: 'trilha-16mib.wav' });
+
+                // 5b: Tentar decodificar com teto de trabalho PCM excedido (> 128 MiB) via estimativa + decode
+                const orcamento60min = estimarOrcamentoDecode({
+                    bytesArquivo: 10 * 1024 * 1024,
+                    quadros: 48000 * 3600, // 60 min estéreo a 48 kHz -> ~1,38 GiB PCM
+                    canais: 2,
+                    sampleRate: 48000,
+                    sampleRateAlvo: 48000,
+                    mimeType: 'audio/mpeg',
+                    limiteBytesArquivo: LIMITE_BYTES_ARQUIVO_DECODE,
+                    limiteBytesTrabalho: LIMITE_BYTES_TRABALHO_PCM,
+                });
+
+                // 5c: Registrar entrada com tamanho > limite e provar recusa rápida no decodificador antes de ler/alocar
+                const regMenor = criarRegistroMidias({ limiteBytesLeituraHash: 20 * 1024 * 1024 });
+                const reg16 = await regMenor.registrarMidia({ blob: blobGrande, nome: 'trilha-16mib.wav', mimeType: 'audio/wav' });
+                const dec = criarDecodificadorStudio({ registroMidias: regMenor, limiteBytesArquivo: LIMITE_BYTES_ARQUIVO_DECODE });
+                let erroDecodeCodigo = null;
+                try {
+                    await dec.prepararFonte({ hash: reg16.entrada.hash, sampleRateAlvo: 48000 });
+                } catch (e) {
+                    erroDecodeCodigo = e?.codigo || e?.message || 'erro';
+                }
+
+                return {
+                    limiteArquivoMiB: LIMITE_BYTES_ARQUIVO_DECODE / (1024 ** 2),
+                    limitePcmMiB: LIMITE_BYTES_TRABALHO_PCM / (1024 ** 2),
+                    arquivoTestadoMiB: bytesExcedente / (1024 ** 2),
+                    registroPadraoStatus: regGrande.entrada.status,
+                    registroPadraoMotivo: regGrande.entrada.motivoPendencia,
+                    metadadosAcessiveis: Boolean(meta.declarados?.sampleRate === 48000 && meta.declarados?.channels === 2),
+                    erroDecodeCodigo,
+                    codigoEsperadoDecode: CODIGOS_ERRO_DECODIFICACAO.ARQUIVO_ACIMA_DO_LIMITE,
+                    orcamento60minAdmitido: orcamento60min.admitido,
+                    orcamento60minCodigo: orcamento60min.codigo,
+                };
+            });
+            assert(res.registroPadraoStatus === 'pendente' && res.registroPadraoMotivo === 'LIMITE_LEITURA_HASH_EXCEDIDO', 'Registro padrão deve marcar >15 MiB como pendente');
+            assert(res.metadadosAcessiveis, 'Metadados do cabeçalho devem permanecer acessíveis');
+            assert(res.erroDecodeCodigo === res.codigoEsperadoDecode, `Decode deveria recusar com ARQUIVO_ACIMA_DO_LIMITE, obteve ${res.erroDecodeCodigo}`);
+            assert(!res.orcamento60minAdmitido, 'Orçamento de 60 min PCM (>128 MiB) deve ser recusado antes de alocar');
+            registrar('ST03b/05b', 'Fonte acima do orçamento (15 MiB / 128 MiB) recusada antes de alocar', true, performance.now() - t0, res);
+        }
+
+        // =========================================================================
+        // CASO 6: IndexedDB real (jukebox-studio-v1): revisões 0->1->2, abort real,
+        //         concorrência, reload, mídia ausente e religação por SHA-256 (ST04a/b/c)
+        // =========================================================================
+        let dadosProjetoSalvo = null;
+        {
+            const t0 = performance.now();
+            // Fase 6a: salvar 0->1->2, abortar 2->3 no meio da tx real, concorrência 2->3
+            dadosProjetoSalvo = await page.evaluate(async () => {
+                const { codificarWavPcm16 } = await import('/studio/wav.mjs');
+                const { criarProjeto, criarFonte, criarPista, criarClipe, criarEnvelopeExtensao } = await import('/studio/projeto.mjs');
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarBackendIndexedDB, criarRepositorioStudio, STORES_STUDIO, CODIGOS_ERRO_REPOSITORIO } = await import('/studio/repositorio.js');
+
+                const sr = 48000;
+                const frames = 24000; // 0,5 s
+                const buf = new Float32Array(frames);
+                buf[1200] = 0.6;
+                const wav = codificarWavPcm16({ canais: [buf, buf], sampleRate: sr });
+                if (!wav.ok) throw new Error('Falha WAV caso 6');
+
+                const registro = criarRegistroMidias();
+                const reg = await registro.registrarMidia({ bytes: wav.bytes, nome: 'tema-base.wav', mimeType: 'audio/wav' });
+                const hashOriginal = reg.entrada.hash;
+
+                const backendReal = criarBackendIndexedDB();
+                let abortarProximaGravacao = false;
+                const backendComGancho = {
+                    abrir: () => backendReal.abrir(),
+                    fechar: () => backendReal.fechar(),
+                    executarTransacao: (stores, modo, executor) => backendReal.executarTransacao(stores, modo, async (tx) => {
+                        if (!abortarProximaGravacao || !stores.includes(STORES_STUDIO.REVISIONS)) return executor(tx);
+                        abortarProximaGravacao = false;
+                        const txEnvolvida = {
+                            ...tx,
+                            async put(store, valor) {
+                                const r = await tx.put(store, valor);
+                                if (store === STORES_STUDIO.REVISIONS) {
+                                    tx.abort();
+                                }
+                                return r;
+                            },
+                        };
+                        return executor(txEnvolvida);
+                    }),
+                };
+
+                const repo = criarRepositorioStudio({ armazenamento: backendComGancho });
+                const fonte = criarFonte({
+                    id: 'src_idb', name: 'tema-base.wav', hash: hashOriginal, mimeType: 'audio/wav',
+                    originalSampleRate: sr, channels: 2, originalFrames: frames, projectFrames: frames,
+                });
+                const pista = criarPista({ id: 'trk_idb', name: 'Tema' });
+                const clipe = criarClipe({ id: 'clp_idb', trackId: pista.id, sourceId: fonte.id, startFrame: 0, sourceOffsetFrames: 0, durationFrames: frames });
+                const projeto0 = criarProjeto({
+                    id: 'prj_idb_validacao', name: 'Projeto IDB Rev 0', sampleRate: sr,
+                    sources: [fonte], tracks: [pista], clips: [clipe],
+                    extensions: { 'in.notas': criarEnvelopeExtensao(1, { notas: [60, 64, 67] }) },
+                });
+
+                const s1 = await repo.salvar(projeto0, 0, { registroMidias: registro });
+                const s2 = await repo.salvar({ ...s1.projeto, name: 'Projeto IDB Rev 2' }, 1, { registroMidias: registro });
+
+                // Abort real no meio da transação IDB (após gravar em revisions, antes de atualizar projects)
+                abortarProximaGravacao = true;
+                let abortFalhou = false;
+                try {
+                    await repo.salvar({ ...s2.projeto, name: 'Projeto IDB Abortado' }, 2, { registroMidias: registro });
+                } catch {
+                    abortFalhou = true;
+                }
+                const aposAbort = await repo.abrir('prj_idb_validacao');
+                const revisoesAposAbort = await repo.listarRevisoes('prj_idb_validacao');
+
+                // Duas gravações concorrentes a partir da revisão 2
+                const [cA, cB] = await Promise.allSettled([
+                    repo.salvar({ ...s2.projeto, name: 'Concorrente A' }, 2, { registroMidias: registro }),
+                    repo.salvar({ ...s2.projeto, name: 'Concorrente B' }, 2, { registroMidias: registro }),
+                ]);
+                const vencedores = [cA, cB].filter((r) => r.status === 'fulfilled');
+                const rejeitados = [cA, cB].filter((r) => r.status === 'rejected');
+                const codigoConflito = rejeitados[0]?.status === 'rejected' ? rejeitados[0].reason?.codigo : null;
+
+                repo.fechar();
+                return {
+                    projectId: 'prj_idb_validacao',
+                    hashOriginal,
+                    wavBytesBase64: btoa(String.fromCharCode(...wav.bytes.slice(0, 0))), // não usado; reconstruímos ou passamos array
+                    wavBytesArray: Array.from(wav.bytes),
+                    rev1: s1.revisao,
+                    rev2: s2.revisao,
+                    abortFalhou,
+                    revisaoAposAbort: aposAbort?.ponteiro?.revision ?? null,
+                    nomeAposAbort: aposAbort?.projeto?.name ?? null,
+                    totalRevisoesAposAbort: revisoesAposAbort.length,
+                    vencedores: vencedores.length,
+                    rejeitados: rejeitados.length,
+                    codigoConflito,
+                    codigoEsperadoConflito: CODIGOS_ERRO_REPOSITORIO.CONFLITO_REVISAO,
+                    revisaoFinal: vencedores[0]?.status === 'fulfilled' ? vencedores[0].value.revisao : null,
+                };
+            });
+
+            assert(dadosProjetoSalvo.rev1 === 1 && dadosProjetoSalvo.rev2 === 2, 'Revisões 0->1->2 falharam');
+            assert(
+                dadosProjetoSalvo.abortFalhou && dadosProjetoSalvo.revisaoAposAbort === 2 && dadosProjetoSalvo.totalRevisoesAposAbort === 2,
+                `Abort no meio da tx IDB não manteve ponteiro/revisões íntegros: ${JSON.stringify({
+                    abortFalhou: dadosProjetoSalvo.abortFalhou,
+                    revisaoAposAbort: dadosProjetoSalvo.revisaoAposAbort,
+                    totalRevisoesAposAbort: dadosProjetoSalvo.totalRevisoesAposAbort,
+                    nomeAposAbort: dadosProjetoSalvo.nomeAposAbort,
+                })}`
+            );
+            assert(dadosProjetoSalvo.vencedores === 1 && dadosProjetoSalvo.rejeitados === 1 && dadosProjetoSalvo.codigoConflito === dadosProjetoSalvo.codigoEsperadoConflito, 'Concorrência deveria ter 1 vencedor e 1 CONFLITO_REVISAO');
+
+            // Fase 6b: recarregar página inteira, abrir do IndexedDB real, simular blob ausente e religar por SHA-256
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            const resPosReload = await page.evaluate(async ({ projectId, hashOriginal, wavBytesArray }) => {
+                const { criarRepositorioStudio } = await import('/studio/repositorio.js');
+                const { abrirProjetoComDiagnostico, religarFonteNoProjeto } = await import('/studio/recuperacao.js');
+                const { criarRegistroMidias, CODIGOS_RELIGACAO } = await import('/studio/midias.js');
+
+                const repo = criarRepositorioStudio();
+                const aberto1 = await abrirProjetoComDiagnostico(repo, projectId);
+
+                // Simular blob ausente removendo a mídia do IndexedDB
+                await repo.removerMidia(hashOriginal);
+                const abertoParcial = await abrirProjetoComDiagnostico(repo, projectId);
+
+                // Tentar religar com candidato ERRADO (mesmo nome, 1 byte alterado)
+                const bytesOriginais = new Uint8Array(wavBytesArray);
+                const bytesErrados = new Uint8Array(bytesOriginais);
+                bytesErrados[bytesErrados.length - 1] ^= 0xff;
+                const registro = criarRegistroMidias();
+                const religErrada = await religarFonteNoProjeto({
+                    projeto: abertoParcial.projeto,
+                    sourceId: 'src_idb',
+                    arquivoOuBytes: bytesErrados,
+                    nome: 'tema-base.wav',
+                    mimeType: 'audio/wav',
+                    registroMidias: registro,
+                    repositorio: repo,
+                });
+
+                // Religar com bytes EXATOS (outro nome de arquivo)
+                const religCerta = await religarFonteNoProjeto({
+                    projeto: abertoParcial.projeto,
+                    sourceId: 'src_idb',
+                    arquivoOuBytes: bytesOriginais,
+                    nome: 'copia-renomeada.wav',
+                    mimeType: 'audio/wav',
+                    registroMidias: registro,
+                    repositorio: repo,
+                });
+
+                const abertoRecuperado = await abrirProjetoComDiagnostico(repo, projectId);
+                repo.fechar();
+                return {
+                    revisaoPosReload: aberto1.ponteiro.revision,
+                    aberturaParcialAntes: aberto1.aberturaParcial,
+                    aberturaParcialAposRemocao: abertoParcial.aberturaParcial,
+                    fontesAusentesAposRemocao: abertoParcial.fontesAusentes.length,
+                    renderBloqueadoAposRemocao: abertoParcial.prontidaoRender.bloqueado,
+                    religErradaOk: religErrada.ok,
+                    religErradaCodigo: religErrada.ok ? null : religErrada.codigo,
+                    codigoEsperadoHash: CODIGOS_RELIGACAO.HASH_INCOMPATIVEL,
+                    religCertaOk: religCerta.ok,
+                    prontoAposReligacao: abertoRecuperado.prontidaoRender.pronto && !abertoRecuperado.aberturaParcial,
+                };
+            }, {
+                projectId: dadosProjetoSalvo.projectId,
+                hashOriginal: dadosProjetoSalvo.hashOriginal,
+                wavBytesArray: dadosProjetoSalvo.wavBytesArray,
+            });
+
+            assert(resPosReload.revisaoPosReload === 3 && !resPosReload.aberturaParcialAntes, 'Projeto não reabriu na revisão 3 após reload');
+            assert(resPosReload.aberturaParcialAposRemocao && resPosReload.fontesAusentesAposRemocao === 1 && resPosReload.renderBloqueadoAposRemocao, 'Blob ausente deveria acionar abertura parcial e bloquear render');
+            assert(!resPosReload.religErradaOk && resPosReload.religErradaCodigo === resPosReload.codigoEsperadoHash, 'Religação com hash diferente (mesmo nome) deveria falhar com HASH_INCOMPATIVEL');
+            assert(resPosReload.religCertaOk && resPosReload.prontoAposReligacao, 'Religação com SHA-256 exato deveria recuperar o projeto');
+
+            registrar('ST04a/b/c', 'IndexedDB real: revisões, abort de tx, concorrência, reload e religação SHA-256', true, performance.now() - t0, {
+                revisoes: '0->1->2->3',
+                abortIntegro: dadosProjetoSalvo.revisaoAposAbort === 2,
+                conflitoConcorrencia: dadosProjetoSalvo.codigoConflito,
+                ...resPosReload,
+            });
+        }
+
+        // =========================================================================
+        // CASO 7: Publicação WAV na biblioteca e reinício sem Studio aberto (ST12a/b)
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const pubAntes = await page.evaluate(async () => {
+                const { codificarWavPcm16 } = await import('/studio/wav.mjs');
+                const { criarProjeto, criarFonte, criarPista, criarClipe } = await import('/studio/projeto.mjs');
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarDecodificadorStudio } = await import('/studio/decodificacao.js');
+                const { criarRenderizador } = await import('/studio/renderizador.js');
+                const { obterCatalogoPublicado } = await import('/studio/catalogo-boot.js');
+
+                const sr = 48000;
+                const frames = 24000;
+                const buf = new Float32Array(frames);
+                for (let i = 0; i < frames; i += 1) buf[i] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / sr);
+                const wav = codificarWavPcm16({ canais: [buf, buf], sampleRate: sr });
+                if (!wav.ok) throw new Error('Falha WAV publicação');
+
+                const registro = criarRegistroMidias();
+                const reg = await registro.registrarMidia({ bytes: wav.bytes, nome: 'pub-base.wav', mimeType: 'audio/wav' });
+                const dec = criarDecodificadorStudio({ registroMidias: registro });
+                await dec.prepararFonte({ hash: reg.entrada.hash, sampleRateAlvo: sr });
+
+                const fonte = criarFonte({
+                    id: 'src_pub', name: 'pub-base.wav', hash: reg.entrada.hash, mimeType: 'audio/wav',
+                    originalSampleRate: sr, channels: 2, originalFrames: frames, projectFrames: frames,
+                });
+                const pista = criarPista({ id: 'trk_pub', name: 'Pub' });
+                const clipe = criarClipe({ id: 'clp_pub', trackId: pista.id, sourceId: fonte.id, startFrame: 0, sourceOffsetFrames: 0, durationFrames: frames });
+                const projeto = criarProjeto({ id: 'prj_pub', name: 'Pub', sampleRate: sr, sources: [fonte], tracks: [pista], clips: [clipe] });
+
+                const fontesPcm = {
+                    obterPcm: (f) => registro.obterDerivadoPcm({ hash: f.hash, sampleRate: sr }),
+                    pinar: (f, dono) => registro.pinarDerivadoPcm({ hash: f.hash, sampleRate: sr }, dono),
+                    despinar: (f, dono) => registro.despinarDerivadoPcm({ hash: f.hash, sampleRate: sr }, dono),
+                    bytesPinados: () => registro.obterResumoCachePcm().bytesPinados,
+                    limiteBytes: registro.obterLimiteBytesTrabalhoPcm(),
+                };
+                const renderizador = criarRenderizador({ fontesPcm });
+                const render = await renderizador.renderizar({ projeto, inicioFrame: 0, fimFrame: frames, alvo: { tipo: 'mix' } });
+                if (!render.ok) throw new Error('Render para publicação falhou');
+
+                const { integracao } = await obterCatalogoPublicado();
+                const res = await integracao.publicarEIntegrar({
+                    render,
+                    projectId: projeto.id,
+                    projectRevision: 1,
+                    nome: 'Tema Validacao Studio',
+                    destino: 'faixa',
+                });
+                return {
+                    ok: res.ok,
+                    integrada: res.integrada,
+                    publicacaoId: res.manifesto?.publicacaoId ?? null,
+                    versao: res.manifesto?.versao ?? null,
+                    bytes: res.manifesto?.bytes ?? null,
+                };
+            });
+            assert(pubAntes.ok && pubAntes.integrada && pubAntes.publicacaoId, 'Publicação e integração na biblioteca falhou');
+
+            // Recarregar página inteira SEM abrir o Studio e SEM server.js
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            const pubDepois = await page.evaluate(async ({ publicacaoId }) => {
+                const { iniciarCatalogoPublicado } = await import('/studio/catalogo-boot.js');
+                const { getAllSongStates } = await import('/song-state.mjs');
+                const { lerCabecalhoWav } = await import('/studio/publicacao.js');
+
+                const boot = await iniciarCatalogoPublicado();
+                if (boot.ignorado) return { ignorado: true };
+                const midias = await boot.catalogo.midias;
+                const faixa = getAllSongStates().find((s) => s?.publicacao?.publicacaoId === publicacaoId) || null;
+                const resolvida = await boot.servico.resolver({ publicacaoId, versao: 1, comUrl: false, verificarHash: true });
+                let cab = null;
+                if (resolvida.ok && resolvida.blob) {
+                    cab = lerCabecalhoWav(new Uint8Array(await resolvida.blob.arrayBuffer()));
+                }
+                return {
+                    ignorado: false,
+                    studioAberto: document.documentElement.dataset.superficie === 'studio',
+                    registradas: boot.catalogo.registradas,
+                    midiasProntas: midias.prontas,
+                    faixaEncontradaNoPlayer: Boolean(faixa),
+                    faixaPronta: Boolean(faixa?.publicacao?.pronta),
+                    hashVerificadoOk: resolvida.ok,
+                    cabecalhoWav: cab,
+                };
+            }, { publicacaoId: pubAntes.publicacaoId });
+
+            assert(!pubDepois.ignorado && !pubDepois.studioAberto, 'Catálogo publicado deve carregar após reinício com Studio fechado');
+            assert(pubDepois.faixaEncontradaNoPlayer && pubDepois.faixaPronta, 'Faixa publicada deve estar pronta no player após reload');
+            assert(pubDepois.hashVerificadoOk && pubDepois.cabecalhoWav?.ok && pubDepois.cabecalhoWav.quadros === 24000, 'WAV publicado deve passar verificação de hash e cabeçalho');
+            registrar('ST12a/b', 'Publicação WAV na biblioteca e reinício sem Studio aberto (100% estático)', true, performance.now() - t0, {
+                antes: pubAntes,
+                depoisReload: pubDepois,
+            });
+        }
+
+        // =========================================================================
+        // CASO 8: Pacote .jukebox-studio em outro perfil isolado + ZIP inválido/traversal (ST14a)
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            // Exportar do perfil 1 (onde prj_idb_validacao está salvo com mídia e extensão opaca)
+            const exp = await page.evaluate(async ({ projectId }) => {
+                const { criarRepositorioStudio } = await import('/studio/repositorio.js');
+                const { exportarPacoteProjeto } = await import('/studio/pacote.js');
+                const repo = criarRepositorioStudio();
+                const res = await exportarPacoteProjeto({ repositorio: repo, projectId });
+                repo.fechar();
+                if (!res.ok) return { ok: false, codigo: res.codigo, mensagem: res.mensagem };
+                return {
+                    ok: true,
+                    nomeArquivo: res.nomeArquivo,
+                    resumo: res.resumo,
+                    bytesArray: Array.from(res.bytes),
+                };
+            }, { projectId: dadosProjetoSalvo.projectId });
+            assert(exp.ok && exp.bytesArray.length > 0, `Exportação de pacote falhou: ${exp.mensagem || exp.codigo}`);
+
+            // Abrir um SEGUNDO BrowserContext completamente isolado ("outro perfil" com IndexedDB vazio)
+            const outroPerfil = await browser.newContext();
+            const outraPage = await outroPerfil.newPage();
+            outraPage.on('pageerror', (err) => errosPagina.push(`pageerror(perfil2): ${err.message}`));
+            await outraPage.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+
+            const imp = await outraPage.evaluate(async ({ bytesArray, projectId }) => {
+                const { criarRepositorioStudio } = await import('/studio/repositorio.js');
+                const { importarPacoteProjeto, CODIGOS_PACOTE } = await import('/studio/pacote.js');
+                const { abrirProjetoComDiagnostico } = await import('/studio/recuperacao.js');
+                const { criarZip } = await import('/studio/zip.mjs');
+
+                const repo = criarRepositorioStudio();
+
+                // 8a: rejeitar ZIP corrompido sem criar projeto parcial
+                const bytesCorrompidos = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xde, 0xad, 0xbe, 0xef]);
+                const resCorrompido = await importarPacoteProjeto({ bytes: bytesCorrompidos, repositorio: repo });
+                const projetosAposCorrompido = await repo.listar();
+
+                // 8b: rejeitar ZIP com path traversal (../evil.txt) sem criar projeto parcial
+                const enc = new TextEncoder();
+                const zipBase = criarZip([{ caminho: 'manifest.json', dados: enc.encode('{}') }]);
+                // Substituir 'manifest.json' por '../evil.json\x00' mantendo mesmo comprimento (13 bytes)
+                const zipTraversal = new Uint8Array(zipBase);
+                const alvoStr = 'manifest.json';
+                const evilStr = '../evil12.txt';
+                for (let i = 0; i <= zipTraversal.length - alvoStr.length; i += 1) {
+                    let bate = true;
+                    for (let j = 0; j < alvoStr.length; j += 1) {
+                        if (zipTraversal[i + j] !== alvoStr.charCodeAt(j)) { bate = false; break; }
+                    }
+                    if (bate) {
+                        for (let j = 0; j < evilStr.length; j += 1) zipTraversal[i + j] = evilStr.charCodeAt(j);
+                    }
+                }
+                const resTraversal = await importarPacoteProjeto({ bytes: zipTraversal, repositorio: repo });
+                const projetosAposTraversal = await repo.listar();
+
+                // 8c: importar o pacote válido no perfil 2 vazio
+                const resValido = await importarPacoteProjeto({ bytes: new Uint8Array(bytesArray), repositorio: repo });
+                const aberto = resValido.ok ? await abrirProjetoComDiagnostico(repo, projectId) : null;
+                repo.fechar();
+
+                return {
+                    corrompidoOk: resCorrompido.ok,
+                    corrompidoCodigo: resCorrompido.ok ? null : resCorrompido.codigo,
+                    projetosAposCorrompido: projetosAposCorrompido.length,
+                    traversalOk: resTraversal.ok,
+                    traversalCodigo: resTraversal.ok ? null : resTraversal.codigo,
+                    projetosAposTraversal: projetosAposTraversal.length,
+                    codigoEsperadoInvalido: CODIGOS_PACOTE.PACOTE_INVALIDO,
+                    validoOk: resValido.ok,
+                    aberturaParcialPerfil2: aberto ? aberto.aberturaParcial : null,
+                    prontoRenderPerfil2: aberto ? aberto.prontidaoRender.pronto : null,
+                    extensaoOpacaPreservada: Boolean(aberto?.projeto?.extensions?.['in.notas']?.data?.notas?.length === 3),
+                };
+            }, { bytesArray: exp.bytesArray, projectId: dadosProjetoSalvo.projectId });
+
+            await outroPerfil.close();
+
+            assert(!imp.corrompidoOk && imp.corrompidoCodigo === imp.codigoEsperadoInvalido && imp.projetosAposCorrompido === 0, 'ZIP corrompido deve ser recusado sem projeto parcial');
+            assert(!imp.traversalOk && imp.traversalCodigo === imp.codigoEsperadoInvalido && imp.projetosAposTraversal === 0, 'ZIP com path traversal deve ser recusado sem projeto parcial');
+            assert(imp.validoOk && imp.aberturaParcialPerfil2 === false && imp.prontoRenderPerfil2 === true && imp.extensaoOpacaPreservada, 'Pacote válido deve abrir íntegro em outro perfil isolado');
+            registrar('ST14a', 'Pacote .jukebox-studio em outro perfil isolado + rejeição ZIP corrompido/traversal', true, performance.now() - t0, {
+                pacoteBytes: exp.resumo.totalBytes,
+                totalMidias: exp.resumo.totalMidias,
+                ...imp,
+            });
+        }
+
+        await context.close();
+        return { chromiumVersion, resultados, errosPagina };
+    } finally {
+        await browser.close();
+    }
+}
+
+async function verificarWebKitPlaywright(pw) {
+    try {
+        const browser = await pw.webkit.launch({ headless: true });
+        const version = browser.version();
+        await browser.close();
+        return { disponivel: true, version };
+    } catch (erro) {
+        return { disponivel: false, motivo: String(erro?.message || erro).split('\n')[0] };
+    }
+}
+
+async function main() {
+    const ambiente = coletarAmbiente();
+    const pw = carregarPlaywright();
+    const { server, baseUrl } = await iniciarServidorEstatico(RAIZ_JUKEBOX);
+
+    console.log('=== Validação real do Jukebox Studio (ST14b) ===');
+    console.log(`Ambiente: ${ambiente.so} | Node ${ambiente.node} | ${ambiente.cpu} | RAM ${ambiente.ramTotalGiB} GiB`);
+    console.log(`Servidor estático efêmero: ${baseUrl} (sem server.js)`);
+
+    try {
+        const webkitInfo = await verificarWebKitPlaywright(pw);
+        const { chromiumVersion, resultados, errosPagina } = await executarSuiteChromium(pw, baseUrl);
+
+        const resumo = {
+            ambiente,
+            navegadores: {
+                chromium: { disponivel: true, version: chromiumVersion, modo: 'headless (sem dispositivo físico de escuta)' },
+                webkitPlaywright: webkitInfo,
+                mesaWebKitGTK: { disponivel: false, motivo: 'Não executado neste roteiro headless; requer app desktop Mesa/WebKitGTK nativo e escuta humana.' },
+            },
+            limitacoesNaoExecutadas: [
+                'Escuta auditiva real em dispositivo de áudio físico (headless Chromium não valida qualidade sonora/cliques/alinhamento perceptivo).',
+                'Validação nativa na Mesa/WebKitGTK (app desktop Tauri/WebKitGTK).',
+                'Sessão contínua de 30 minutos com uso real e observação de memória/estabilidade.',
+            ],
+            errosPagina,
+            totalCasos: resultados.length,
+            aprovados: resultados.filter((r) => r.ok).length,
+            falhas: resultados.filter((r) => !r.ok).length,
+            resultados,
+        };
+
+        console.log('\n--- Resumo JSON ---');
+        console.log(JSON.stringify(resumo, null, 2));
+
+        if (errosPagina.length > 0) {
+            console.error(`\nErros de página detectados (${errosPagina.length}):`, errosPagina);
+            process.exitCode = 1;
+        } else if (resumo.falhas > 0) {
+            process.exitCode = 1;
+        } else {
+            console.log(`\nConcluído: ${resumo.aprovados}/${resumo.totalCasos} verificações aprovadas no Chromium ${chromiumVersion} (headless).`);
+        }
+    } finally {
+        await new Promise((resolve) => server.close(resolve));
+    }
+}
+
+main().catch((erro) => {
+    console.error('Erro fatal na validação do Studio:', erro);
+    process.exitCode = 1;
+});

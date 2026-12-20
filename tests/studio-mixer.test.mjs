@@ -232,6 +232,20 @@ test('contexto sem AnalyserNode continua tocando e simplesmente não mede', () =
     exec.cancelar();
 });
 
+test('destino sem saídas (AudioDestinationNode em OfflineAudioContext) não falha ao criar tap mestre', () => {
+    const doc = fixture();
+    const plano = compilarPlano(doc, { inicioFrame: 0, fimFrame: 1000, modo: 'publicacao' });
+    const { ctx } = ctxFalso({ comAnalisador: true });
+    const destinoSemSaida = {
+        numberOfOutputs: 0,
+        connect() { throw new Error('Failed to execute connect: output index (0) exceeds number of outputs (0)'); },
+        disconnect() {},
+    };
+    const exec = criarExecucaoAudio(ctx, destinoSemSaida);
+    assert.ok(exec.agendarEventos({ plano, bufferDaFonte: () => ({}), instanteDoQuadro: (f) => f / 48000 }) > 0);
+    exec.cancelar();
+});
+
 test('crossfade: dois clipes sobrepostos da mesma pista; escolha de curva; desfazer restaura', () => {
     const doc = fixture();
     assert.equal(planejarCrossfade(['c1'], 'linear').ok, false);

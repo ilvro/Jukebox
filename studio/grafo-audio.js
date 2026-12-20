@@ -123,6 +123,7 @@ export function criarExecucaoAudio(ctx, destino) {
      */
     function criarTap(id, origem) {
         if (taps.has(id) || typeof ctx.createAnalyser !== 'function') return;
+        if (!origem || typeof origem.connect !== 'function' || origem.numberOfOutputs === 0) return;
         const analisador = ctx.createAnalyser();
         analisador.fftSize = TAMANHO_JANELA_MEDICAO;
         origem.connect(analisador);
