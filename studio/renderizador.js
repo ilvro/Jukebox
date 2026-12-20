@@ -5,7 +5,7 @@
 
 import { compilarPlano, isolarAlvo, MODO_PLANO } from './plano-audio.mjs';
 import { criarBufferDaVariante, criarExecucaoAudio, verificarCapacidadesMix } from './grafo-audio.js';
-import { estimarOrcamentoRender } from './recursos.mjs';
+import { calcularMaximoQuadrosRender, estimarOrcamentoRender } from './recursos.mjs';
 import { analisarPicos, calcularTamanhoWav, codificarWavPcm16, CODIGOS_WAV } from './wav.mjs';
 
 export const CANAIS_SAIDA = 2;
@@ -22,7 +22,11 @@ export const CODIGOS_RENDER = Object.freeze({
     CAPACIDADE_AUSENTE: 'CAPACIDADE_AUSENTE',
     FALHA_RENDER: 'FALHA_RENDER',
     CLIPPING_NAO_CONFIRMADO: CODIGOS_WAV.CLIPPING_NAO_CONFIRMADO,
+    CANCELADO: 'CANCELADO',
 });
+
+/** Etapas do render, na ordem em que `aoEtapa` as anuncia (sem percentual: `startRendering` não reporta progresso). */
+export const ETAPAS_RENDER = Object.freeze(['estimando', 'preparando-fontes', 'renderizando', 'analisando']);
 
 /** @typedef {{ tipo: 'mix' } | { tipo: 'pista', id: string } | { tipo: 'grupo', id: string }} AlvoRender */
 
@@ -70,6 +74,87 @@ export function criarRenderizador(opcoes) {
     const falha = (codigo, mensagem, problemas) => ({ ok: false, codigo, mensagem, ...(problemas ? { problemas } : {}) });
 
     /**
+     * Valida seleção, limite RIFF, plano de publicação e alvo, sem tocar em PCM nem criar contexto.
+     * @param {{ projeto: import('./projeto.mjs').ProjetoStudioV1, inicioFrame: number, fimFrame: number, alvo?: AlvoRender, disponibilidade?: Record<string, string> | Map<string, string> }} p
+     * @returns {{ falha: FalhaRender } | { falha?: undefined, alvo: AlvoRender, plano: import('./plano-audio.mjs').PlanoAudio, frames: number, tamanho: { ok: true, bytesDados: number, bytesTotal: number } }}
+     */
+    function prepararPlano(p) {
+        const alvo = p.alvo ?? { tipo: 'mix' };
+        const { projeto, inicioFrame, fimFrame } = p;
+        if (!Number.isSafeInteger(inicioFrame) || !Number.isSafeInteger(fimFrame) || inicioFrame < 0 || fimFrame <= inicioFrame) {
+            return { falha: falha(CODIGOS_RENDER.SELECAO_INVALIDA, 'A seleção precisa ser um intervalo [início, fim) não vazio em quadros.') };
+        }
+        const frames = fimFrame - inicioFrame;
+        const tamanho = calcularTamanhoWav(frames, CANAIS_SAIDA);
+        if (!tamanho.ok) return { falha: falha(tamanho.codigo, tamanho.mensagem) };
+        const bruto = compilarPlano(projeto, { inicioFrame, fimFrame, modo: MODO_PLANO.PUBLICACAO, disponibilidade: p.disponibilidade });
+        if (!bruto.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, bruto.erro.mensagem) };
+        if (bruto.bloqueado) {
+            return { falha: falha(CODIGOS_RENDER.PLANO_BLOQUEADO, `Há ${bruto.problemas.length} clipe(s) sem mídia disponível: ${bruto.problemas[0].mensagem}`, bruto.problemas) };
+        }
+        const plano = isolarAlvo(bruto, projeto, alvo);
+        if (!plano.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, plano.erro.mensagem) };
+        return { alvo, plano, frames, tamanho };
+    }
+
+    /**
+     * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
+     * @param {import('./plano-audio.mjs').PlanoAudio} plano
+     * @param {number} frames
+     * @param {number} bytesWav
+     */
+    function entradaOrcamento(projeto, plano, frames, bytesWav) {
+        const porId = new Map(projeto.sources.map((f) => [f.id, f]));
+        return {
+            bytesPcmPinados: Math.max(fontesPcm.bytesPinados?.() ?? 0, plano.recursos.bytesPcmEstimados),
+            fontes: plano.recursos.fontesPin.map((id) => {
+                const f = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
+                return { quadros: f.projectFrames, canais: f.channels };
+            }),
+            quadrosSaida: frames,
+            canaisSaida: CANAIS_SAIDA,
+            bytesWav,
+            limiteBytesTrabalho: limite,
+        };
+    }
+
+    /**
+     * Estima o render antes de decodificar ou criar contexto. Se não couber, só sugere uma seleção menor
+     * quando a DECODIFICAÇÃO das fontes completas (PCM + cópias em buffer, que não encolhem com a seleção)
+     * ainda cabe junto da saída reduzida; a sugestão é reavaliada pelo mesmo caminho antes de ser oferecida.
+     * @param {Parameters<typeof prepararPlano>[0]} p
+     * @returns {{ ok: true, estimativa: { frames: number, bytesWav: number, bytesSaidaFloat: number, bytesBuffersAudio: number, bytesTotal: number, limite: number }, plano: import('./plano-audio.mjs').PlanoAudio }
+     *   | (FalhaRender & { sugestao?: { inicioFrame: number, fimFrame: number, frames: number } | null, motivoSemSugestao?: string })}
+     */
+    function estimar(p) {
+        const prep = prepararPlano(p);
+        if (prep.falha) return prep.falha;
+        const { plano, frames, tamanho } = prep;
+        const entrada = entradaOrcamento(p.projeto, plano, frames, tamanho.bytesTotal);
+        const orc = estimarOrcamentoRender(entrada);
+        if (orc.ok) {
+            return { ok: true, estimativa: { frames, bytesWav: tamanho.bytesTotal, bytesSaidaFloat: orc.bytesSaidaFloat, bytesBuffersAudio: orc.bytesBuffersAudio, bytesTotal: orc.bytesTotal, limite: orc.limite }, plano };
+        }
+        const teto = calcularMaximoQuadrosRender({ bytesPcmPinados: entrada.bytesPcmPinados, fontes: entrada.fontes, canaisSaida: CANAIS_SAIDA, limiteBytesTrabalho: limite });
+        /** @type {{ inicioFrame: number, fimFrame: number, frames: number } | null} */
+        let sugestao = null;
+        /** @type {string | undefined} */
+        let motivoSemSugestao = teto.ok ? undefined : teto.motivo;
+        if (teto.ok) {
+            const fim = p.inicioFrame + Math.min(frames - 1, teto.maxQuadros);
+            if (fim > p.inicioFrame) {
+                const nova = prepararPlano({ ...p, fimFrame: fim });
+                if (!nova.falha) {
+                    const reav = estimarOrcamentoRender(entradaOrcamento(p.projeto, nova.plano, nova.frames, nova.tamanho.bytesTotal));
+                    if (reav.ok) sugestao = { inicioFrame: p.inicioFrame, fimFrame: fim, frames: nova.frames };
+                }
+            }
+            if (!sugestao) motivoSemSugestao = 'nenhuma-selecao-menor-cabe';
+        }
+        return { ...falha(CODIGOS_RENDER.ORCAMENTO_EXCEDIDO, orc.mensagem), sugestao, ...(motivoSemSugestao ? { motivoSemSugestao } : {}) };
+    }
+
+    /**
      * Renderiza um alvo. Pins e buffers são liberados ao terminar; o resultado guarda só o float de saída.
      * @param {{
      *   projeto: import('./projeto.mjs').ProjetoStudioV1,
@@ -77,29 +162,20 @@ export function criarRenderizador(opcoes) {
      *   fimFrame: number,
      *   alvo?: AlvoRender,
      *   disponibilidade?: Record<string, string> | Map<string, string>,
+     *   signal?: AbortSignal,
+     *   aoEtapa?: (etapa: typeof ETAPAS_RENDER[number]) => void,
      * }} p
      * @returns {Promise<ResultadoRender | FalhaRender>}
      */
     async function renderizar(p) {
-        const alvo = p.alvo ?? { tipo: 'mix' };
-        const { projeto, inicioFrame, fimFrame } = p;
-        if (!Number.isSafeInteger(inicioFrame) || !Number.isSafeInteger(fimFrame) || inicioFrame < 0 || fimFrame <= inicioFrame) {
-            return falha(CODIGOS_RENDER.SELECAO_INVALIDA, 'A seleção precisa ser um intervalo [início, fim) não vazio em quadros.');
-        }
-        const frames = fimFrame - inicioFrame;
-
-        // 1. Limite RIFF de 32 bits ANTES de qualquer alocação ou plano.
-        const tamanho = calcularTamanhoWav(frames, CANAIS_SAIDA);
-        if (!tamanho.ok) return falha(tamanho.codigo, tamanho.mensagem);
-
-        // 2. Plano de publicação: mudo persistido, solo ignorado, mídia indisponível recusa.
-        const bruto = compilarPlano(projeto, { inicioFrame, fimFrame, modo: MODO_PLANO.PUBLICACAO, disponibilidade: p.disponibilidade });
-        if (!bruto.ok) return falha(CODIGOS_RENDER.PLANO_RECUSADO, bruto.erro.mensagem);
-        if (bruto.bloqueado) {
-            return falha(CODIGOS_RENDER.PLANO_BLOQUEADO, `Há ${bruto.problemas.length} clipe(s) sem mídia disponível: ${bruto.problemas[0].mensagem}`, bruto.problemas);
-        }
-        const plano = isolarAlvo(bruto, projeto, alvo);
-        if (!plano.ok) return falha(CODIGOS_RENDER.PLANO_RECUSADO, plano.erro.mensagem);
+        const { projeto, inicioFrame } = p;
+        const cancelado = () => p.signal?.aborted === true;
+        const cancelar = () => falha(CODIGOS_RENDER.CANCELADO, 'Render cancelado.');
+        if (cancelado()) return cancelar();
+        p.aoEtapa?.('estimando');
+        const prep = prepararPlano(p);
+        if (prep.falha) return prep.falha;
+        const { alvo, plano, frames, tamanho } = prep;
 
         // 3. PCM residente com pin por dono (liberado no fim).
         const dono = `render-${++contadorDono}`;
@@ -107,6 +183,7 @@ export function criarRenderizador(opcoes) {
         const pinadas = [];
         const liberar = () => { for (const f of pinadas.splice(0)) { try { fontesPcm.despinar(f, dono); } catch { /* ignora */ } } };
         try {
+            p.aoEtapa?.('preparando-fontes');
             const porId = new Map(projeto.sources.map((f) => [f.id, f]));
             /** @type {Map<string, { canais: Float32Array[], sampleRate: number, convertedFrames: number }>} */
             const variantes = new Map();
@@ -122,19 +199,10 @@ export function criarRenderizador(opcoes) {
             }
 
             // 4. Orçamento (PCM + buffers de áudio + saída float + WAV) antes de criar o contexto.
-            const orcamento = estimarOrcamentoRender({
-                bytesPcmPinados: Math.max(fontesPcm.bytesPinados?.() ?? 0, plano.recursos.bytesPcmEstimados),
-                fontes: plano.recursos.fontesPin.map((id) => {
-                    const f = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
-                    return { quadros: f.projectFrames, canais: f.channels };
-                }),
-                quadrosSaida: frames,
-                canaisSaida: CANAIS_SAIDA,
-                bytesWav: tamanho.bytesTotal,
-                limiteBytesTrabalho: limite,
-            });
+            const orcamento = estimarOrcamentoRender(entradaOrcamento(projeto, plano, frames, tamanho.bytesTotal));
             if (!orcamento.ok) return falha(CODIGOS_RENDER.ORCAMENTO_EXCEDIDO, orcamento.mensagem);
 
+            if (cancelado()) return cancelar();
             if (!fabrica) return falha(CODIGOS_RENDER.OFFLINE_INDISPONIVEL, 'Este navegador não oferece OfflineAudioContext; o render não está disponível.');
 
             // 5. Contexto offline próprio + mesmo grafo da prévia.
@@ -148,8 +216,11 @@ export function criarRenderizador(opcoes) {
                 for (const [id, v] of variantes) buffers.set(id, criarBufferDaVariante(ctx, v));
                 const exec = criarExecucaoAudio(ctx, ctx.destination);
                 exec.agendarEventos({ plano, bufferDaFonte: (id) => buffers.get(id), instanteDoQuadro: (f) => f / plano.sampleRate });
+                p.aoEtapa?.('renderizando');
                 const saida = await ctx.startRendering();
                 exec.cancelar();
+                // Cancelamento durante o render nativo: descarta a saída (o motor não aborta, mas o resultado não existe).
+                if (cancelado()) return cancelar();
                 canais = [saida.getChannelData(0), saida.getChannelData(1)];
                 if (canais[0].length !== frames) return falha(CODIGOS_RENDER.FALHA_RENDER, `O render produziu ${canais[0].length} quadros em vez de ${frames}.`);
             } catch (erro) {
@@ -157,6 +228,7 @@ export function criarRenderizador(opcoes) {
             }
 
             // 6. Pré-análise float e resultado.
+            p.aoEtapa?.('analisando');
             const analise = analisarPicos(canais);
             const sampleRate = plano.sampleRate;
             return {
@@ -200,7 +272,7 @@ export function criarRenderizador(opcoes) {
         return { ok: true, resumos };
     }
 
-    return { renderizar, renderizarStems };
+    return { renderizar, renderizarStems, estimar };
 }
 
 /**

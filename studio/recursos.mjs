@@ -245,6 +245,29 @@ export function estimarOrcamentoRender(entrada) {
 }
 
 /**
+ * Maior seleção de render (em quadros) que cabe quando as fontes ficam inteiras na memória: a decodificação é da
+ * fonte completa, então PCM pinado e cópias em `AudioBuffer` são custo fixo; só a saída float e o WAV crescem
+ * com a seleção. `ok: false` quando nem uma seleção mínima cabe depois do custo fixo.
+ * @param {{
+ *   bytesPcmPinados: number,
+ *   fontes: ReadonlyArray<{ quadros: number, canais: number }>,
+ *   canaisSaida: number,
+ *   limiteBytesTrabalho?: number,
+ * }} entrada
+ * @returns {{ ok: true, maxQuadros: number, bytesFixos: number } | { ok: false, motivo: 'decode-fontes-completas-nao-cabe', bytesFixos: number | null }}
+ */
+export function calcularMaximoQuadrosRender(entrada) {
+    const limite = entrada.limiteBytesTrabalho ?? LIMITE_BYTES_TRABALHO_PCM;
+    const base = estimarOrcamentoReproducao({ bytesPcmPinados: entrada.bytesPcmPinados, fontes: entrada.fontes, limiteBytesTrabalho: Number.MAX_SAFE_INTEGER });
+    if (!base.ok) return { ok: false, motivo: 'decode-fontes-completas-nao-cabe', bytesFixos: null };
+    const cabecalhoWav = 44;
+    const porQuadro = entrada.canaisSaida * BYTES_POR_AMOSTRA_FLOAT32 + entrada.canaisSaida * 2;
+    const maxQuadros = Math.floor((limite - base.bytesTotal - cabecalhoWav) / porQuadro);
+    if (!(maxQuadros >= 1)) return { ok: false, motivo: 'decode-fontes-completas-nao-cabe', bytesFixos: base.bytesTotal };
+    return { ok: true, maxQuadros, bytesFixos: base.bytesTotal };
+}
+
+/**
  * Estima o orçamento completo de uma operação de decode/conversão ANTES de alocar PCM.
  * Bloqueia explicitamente quando:
  * - formato não é admitido na V1;
