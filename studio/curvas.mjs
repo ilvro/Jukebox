@@ -88,3 +88,26 @@ export function ganhoNoQuadro(curva, quadro) {
     }
     return g;
 }
+
+/**
+ * Pontos (quadro, valor) para automação linear por trechos de uma curva ao longo de `[0, duracaoFrames]`
+ * (quadros locais). Fades lineares geram só as fronteiras; outras formas ganham pontos intermediários.
+ * `escala` multiplica todos os valores (ex.: ganho constante de pista e grupos).
+ * @param {CurvaClipe} curva
+ * @param {number} duracaoFrames
+ * @param {number} [escala=1]
+ * @param {number} [passosNaoLineares=16]
+ * @returns {{ frame: number, valor: number }[]}
+ */
+export function pontosDaCurva(curva, duracaoFrames, escala = 1, passosNaoLineares = 16) {
+    const frames = new Set([0, duracaoFrames]);
+    for (const j of [curva.fadeIn, curva.fadeOut]) {
+        if (!j) continue;
+        const passos = j.tipo === 'linear' ? 1 : passosNaoLineares;
+        for (let i = 0; i <= passos; i += 1) {
+            const q = j.inicioFrame + (j.duracaoFrames * i) / passos;
+            if (q > 0 && q < duracaoFrames) frames.add(q);
+        }
+    }
+    return [...frames].sort((a, b) => a - b).map((frame) => ({ frame, valor: ganhoNoQuadro(curva, frame) * escala }));
+}
