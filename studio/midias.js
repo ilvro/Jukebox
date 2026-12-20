@@ -1,34 +1,31 @@
 // @ts-check
-// Registro de mídias imutáveis do Studio: identidade por SHA-256 dos bytes,
-// deduplicação em memória por hash, fila de leitura de um arquivo por vez e guarda de tamanho (ST03a).
+// Registro de mídias imutáveis do Studio: identidade por SHA-256 dos bytes, deduplicação por hash,
+// fila de leitura de um arquivo por vez e guarda de tamanho (ST03a).
 
 import { DISPONIBILIDADE_FONTE } from './projeto.mjs';
 import {
     LIMITE_BYTES_ARQUIVO_DECODE,
     LIMITE_BYTES_TRABALHO_PCM,
-    VERSAO_CONVERSOR_PCM,
     criarCachePcmLru,
     criarChaveDerivadoPcm,
+    lerFourCC,
+    normalizarLimiteBytes,
+    normalizarMimeBasico,
 } from './recursos.mjs';
 
-/**
- * Limite conservador padrão para leitura completa de um arquivo na memória para cálculo de hash.
- * Centralizado a partir de `studio/recursos.mjs` (15 MiB — guarda provisória inicial).
- */
+/** Limite padrão para ler um arquivo inteiro na memória e calcular o hash (guarda provisória de 15 MiB). */
 export const LIMITE_BYTES_LEITURA_HASH_PADRAO = LIMITE_BYTES_ARQUIVO_DECODE;
 
-/** Estados possíveis de uma entrada no registro de mídias do Studio. */
 export const STATUS_MIDIA = Object.freeze({
     DISPONIVEL: /** @type {const} */ ('disponivel'),
     PENDENTE: /** @type {const} */ ('pendente'),
 });
 
-/** Motivos explícitos para uma mídia permanecer pendente de preparação externa. */
+/** Motivos para uma mídia permanecer pendente de preparação externa. */
 export const MOTIVO_PENDENCIA_MIDIA = Object.freeze({
     LIMITE_LEITURA_HASH_EXCEDIDO: /** @type {const} */ ('LIMITE_LEITURA_HASH_EXCEDIDO'),
 });
 
-/** Códigos de erro do módulo de mídias do Studio. */
 export const CODIGOS_ERRO_MIDIA = Object.freeze({
     ABORTADO: /** @type {const} */ ('ABORTADO'),
     ENTRADA_INVALIDA: /** @type {const} */ ('ENTRADA_INVALIDA'),
@@ -36,7 +33,7 @@ export const CODIGOS_ERRO_MIDIA = Object.freeze({
     LEITURA_FALHOU: /** @type {const} */ ('LEITURA_FALHOU'),
 });
 
-/** Códigos explícitos de falha na religação de mídia por hash. */
+/** Falhas na religação de mídia por hash. */
 export const CODIGOS_RELIGACAO = Object.freeze({
     HASH_INCOMPATIVEL: /** @type {const} */ ('HASH_INCOMPATIVEL'),
     LIMITE_LEITURA_HASH_EXCEDIDO: /** @type {const} */ ('LIMITE_LEITURA_HASH_EXCEDIDO'),
@@ -48,7 +45,7 @@ export const CODIGOS_RELIGACAO = Object.freeze({
 /** @typedef {'ABORTADO' | 'ENTRADA_INVALIDA' | 'CRYPTO_INDISPONIVEL' | 'LEITURA_FALHOU'} CodigoErroMidia */
 
 /**
- * Limitação explícita associada a uma mídia (ex.: acima do teto, formato não admitido ou metadados desconhecidos).
+ * Limitação explícita de uma mídia (acima do teto, formato não admitido, metadados desconhecidos).
  * @typedef {Object} LimitacaoMidia
  * @property {string} codigo
  * @property {string} mensagem
@@ -68,7 +65,7 @@ export const CODIGOS_RELIGACAO = Object.freeze({
  */
 
 /**
- * Variante PCM derivada armazenada no cache LRU do registro de mídias.
+ * Variante PCM derivada guardada no cache LRU do registro.
  * @typedef {Object} VariantePcmDerivada
  * @property {string} chave
  * @property {string} hash
@@ -83,8 +80,10 @@ export const CODIGOS_RELIGACAO = Object.freeze({
  * @property {Float32Array[]} canais
  */
 
+/** @typedef {{ hash: string, sampleRate: number, versaoConversor?: string }} ChaveDerivadoPcm */
+
 /**
- * Entrada de mídia disponível em memória, identificada exclusivamente pelo SHA-256 dos bytes.
+ * Mídia em memória, identificada exclusivamente pelo SHA-256 dos bytes.
  * @typedef {Object} EntradaMidiaDisponivel
  * @property {string} id
  * @property {'disponivel'} status
@@ -105,8 +104,8 @@ export const CODIGOS_RELIGACAO = Object.freeze({
  */
 
 /**
- * Entrada de mídia acima do limite de leitura para hash: mantida como pendente
- * de preparação externa, sem ler todos os bytes para a memória e sem inventar hash de metadados.
+ * Mídia acima do limite de leitura para hash: pendente de preparação externa, sem ler os bytes
+ * e sem inventar hash.
  * @typedef {Object} EntradaMidiaPendente
  * @property {string} id
  * @property {'pendente'} status
@@ -130,7 +129,6 @@ export const CODIGOS_RELIGACAO = Object.freeze({
 /** @typedef {EntradaMidiaDisponivel | EntradaMidiaPendente} EntradaMidia */
 
 /**
- * Resultado devolvido ao registrar uma mídia no registro em memória.
  * @typedef {Object} ResultadoRegistroMidia
  * @property {EntradaMidia} entrada
  * @property {boolean} deduplicada
@@ -149,7 +147,6 @@ export const CODIGOS_RELIGACAO = Object.freeze({
  */
 
 /**
- * Opções de criação do registro de mídias em memória.
  * @typedef {Object} OpcoesRegistroMidias
  * @property {number} [limiteBytesLeituraHash]
  * @property {number} [limiteBytesTrabalhoPcm]
@@ -159,15 +156,27 @@ export const CODIGOS_RELIGACAO = Object.freeze({
  */
 
 /**
- * Opções por operação de registro de mídia.
  * @typedef {Object} OpcoesRegistrarMidia
  * @property {AbortSignal} [signal]
  * @property {number} [limiteBytesLeituraHash]
  */
 
 /**
- * Erro tipado do registro de mídias do Studio.
+ * Registro de mídia serializável para o store `media` do repositório (sem referências vivas).
+ * @typedef {Object} EntradaMidiaPersistida
+ * @property {string} hash
+ * @property {Blob} blob
+ * @property {number} tamanhoBytes
+ * @property {string} nome
+ * @property {string} mimeType
+ * @property {string[]} nomesConhecidos
+ * @property {string} criadaEm
+ * @property {import('./recursos.mjs').MetadadosTempoAudio | null} metadadosDeclarados
+ * @property {MetadadosVerificadosMidia | null} metadadosVerificados
+ * @property {LimitacaoMidia | null} limitacao
+ * @property {Record<string, unknown> | null} origem
  */
+
 export class ErroMidiaStudio extends Error {
     /**
      * @param {CodigoErroMidia} codigo
@@ -185,7 +194,6 @@ export class ErroMidiaStudio extends Error {
 }
 
 /**
- * Lança erro de aborto caso o `AbortSignal` já esteja cancelado.
  * @param {AbortSignal | undefined} signal
  * @param {string} [mensagem]
  */
@@ -194,21 +202,6 @@ export function verificarAbortoMidia(signal, mensagem = 'Operação de mídia ca
         throw new ErroMidiaStudio(CODIGOS_ERRO_MIDIA.ABORTADO, mensagem, signal.reason);
     }
 }
-
-/** @type {Readonly<Record<string, string>>} */
-const ALIASES_MIME = Object.freeze({
-    'audio/wave': 'audio/wav',
-    'audio/x-wav': 'audio/wav',
-    'audio/vnd.wave': 'audio/wav',
-    'audio/mp3': 'audio/mpeg',
-    'audio/x-mpeg': 'audio/mpeg',
-    'audio/mpeg3': 'audio/mpeg',
-    'audio/x-mpeg-3': 'audio/mpeg',
-    'audio/x-flac': 'audio/flac',
-    'audio/x-m4a': 'audio/mp4',
-    'audio/m4a': 'audio/mp4',
-    'audio/x-aac': 'audio/aac',
-});
 
 /** @type {Readonly<Record<string, string>>} */
 const MIME_POR_EXTENSAO = Object.freeze({
@@ -226,78 +219,29 @@ const MIME_POR_EXTENSAO = Object.freeze({
 });
 
 /**
- * Normaliza uma string de MIME removendo parâmetros (ex.: `; codecs=...`) e aliases conhecidos.
- * @param {string | null | undefined} mime
- * @returns {string}
- */
-function limparMime(mime) {
-    if (typeof mime !== 'string') return '';
-    const base = mime.split(';')[0].trim().toLowerCase();
-    if (!base) return '';
-    return ALIASES_MIME[base] ?? base;
-}
-
-/**
- * Detecta o MIME de áudio a partir da assinatura binária (magic bytes) quando reconhecível.
- * Nunca mascara WAV como MP3.
+ * MIME de áudio pela assinatura binária (magic bytes), quando reconhecível. Nunca mascara WAV como MP3.
  * @param {Uint8Array | null | undefined} bytes
  * @returns {string | null}
  */
 export function detectarMimePorAssinatura(bytes) {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 4) return null;
 
-    // RIFF....WAVE -> WAV
-    if (
-        bytes.byteLength >= 12 &&
-        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-        bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45
-    ) {
-        return 'audio/wav';
-    }
-
-    // fLaC -> FLAC
-    if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) {
-        return 'audio/flac';
-    }
-
-    // OggS -> Ogg
-    if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
-        return 'audio/ogg';
-    }
-
-    // ID3 -> MP3
-    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    const inicio = lerFourCC(bytes, 0);
+    const temCabecalhoIso = bytes.byteLength >= 12;
+    if (inicio === 'RIFF' && temCabecalhoIso && lerFourCC(bytes, 8) === 'WAVE') return 'audio/wav';
+    if (inicio === 'fLaC') return 'audio/flac';
+    if (inicio === 'OggS') return 'audio/ogg';
+    if (inicio.startsWith('ID3')) return 'audio/mpeg';
+    // Frame sync MPEG: 11 bits em 1, versão != 01, layer != 00
+    if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0 && (bytes[1] & 0x18) !== 0x08 && (bytes[1] & 0x06) !== 0x00) {
         return 'audio/mpeg';
     }
-
-    // Frame sync MPEG (11 bits em 1 + versão MPEG != 01 + layer != 00) -> MP3
-    if (
-        bytes[0] === 0xff &&
-        (bytes[1] & 0xe0) === 0xe0 &&
-        (bytes[1] & 0x18) !== 0x08 &&
-        (bytes[1] & 0x06) !== 0x00
-    ) {
-        return 'audio/mpeg';
-    }
-
-    // ISO BMFF (ftyp) -> MP4/M4A
-    if (
-        bytes.byteLength >= 12 &&
-        bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
-    ) {
-        return 'audio/mp4';
-    }
-
-    // EBML -> WebM
-    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
-        return 'audio/webm';
-    }
-
+    if (temCabecalhoIso && lerFourCC(bytes, 4) === 'ftyp') return 'audio/mp4';
+    if (inicio === '\x1aE\xdf\xa3') return 'audio/webm';
     return null;
 }
 
 /**
- * Infere o MIME de áudio a partir da extensão do nome do arquivo.
  * @param {string | null | undefined} nome
  * @returns {string | null}
  */
@@ -306,13 +250,11 @@ export function detectarMimePorNome(nome) {
     const limpo = nome.split(/[?#]/)[0];
     const ultimoPonto = limpo.lastIndexOf('.');
     if (ultimoPonto < 0 || ultimoPonto === limpo.length - 1) return null;
-    const extensao = limpo.slice(ultimoPonto + 1).toLowerCase();
-    return MIME_POR_EXTENSAO[extensao] ?? null;
+    return MIME_POR_EXTENSAO[limpo.slice(ultimoPonto + 1).toLowerCase()] ?? null;
 }
 
 /**
- * Resolve o MIME real de um áudio combinando assinatura binária, MIME declarado e nome.
- * Quando a assinatura binária é reconhecida (ex.: WAV), ela prevalece sobre declarações incorretas.
+ * MIME real de um áudio: a assinatura binária prevalece sobre MIME declarado e nome incorretos.
  * @param {{ mimeDeclarado?: string | null, nome?: string | null, bytes?: Uint8Array | null }} dados
  * @returns {string}
  */
@@ -320,33 +262,14 @@ export function normalizarMimeAudio({ mimeDeclarado = '', nome = '', bytes = nul
     const porAssinatura = detectarMimePorAssinatura(bytes);
     if (porAssinatura) return porAssinatura;
 
-    const declarado = limparMime(mimeDeclarado);
-    if (declarado && declarado !== 'application/octet-stream') {
-        return declarado;
-    }
+    const declarado = normalizarMimeBasico(mimeDeclarado);
+    if (declarado && declarado !== 'application/octet-stream') return declarado;
 
-    const porNome = detectarMimePorNome(nome);
-    if (porNome) return porNome;
-
-    return declarado || 'application/octet-stream';
+    return detectarMimePorNome(nome) ?? (declarado || 'application/octet-stream');
 }
 
 /**
- * Converte um ArrayBuffer de digest em string hexadecimal minúscula.
- * @param {ArrayBuffer} buffer
- * @returns {string}
- */
-function bufferParaHex(buffer) {
-    const bytes = new Uint8Array(buffer);
-    let hex = '';
-    for (let i = 0; i < bytes.length; i += 1) {
-        hex += bytes[i].toString(16).padStart(2, '0');
-    }
-    return hex;
-}
-
-/**
- * Calcula o hash SHA-256 (hex lowercase) dos bytes fornecidos, respeitando `AbortSignal`.
+ * SHA-256 (hex minúsculo) dos bytes, respeitando `AbortSignal`.
  * @param {Uint8Array | ArrayBuffer} dados
  * @param {{ signal?: AbortSignal }} [opcoes={}]
  * @returns {Promise<string>}
@@ -362,22 +285,16 @@ export async function calcularSha256Bytes(dados, opcoes = {}) {
         );
     }
 
-    const bytes = dados instanceof Uint8Array
-        ? new Uint8Array(dados.buffer, dados.byteOffset, dados.byteLength)
-        : new Uint8Array(dados);
-
-    // Cria cópia contígua de ArrayBuffer para compatibilidade estrita com BufferSource
-    const copiaBuffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(copiaBuffer).set(bytes);
-
-    const digest = await subtle.digest('SHA-256', copiaBuffer);
+    // Cópia contígua de ArrayBuffer: compatibilidade estrita com BufferSource
+    const copia = (dados instanceof Uint8Array ? dados : new Uint8Array(dados)).slice().buffer;
+    const digest = await subtle.digest('SHA-256', copia);
     verificarAbortoMidia(opcoes.signal);
-    return bufferParaHex(digest);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /**
- * Cria uma fila sequencial (1 tarefa por vez) com suporte a cancelamento por `AbortSignal`.
- * Tarefas canceladas antes de iniciar são descartadas sem aguardar a fila.
+ * Fila sequencial (1 tarefa por vez) com cancelamento por `AbortSignal`: tarefas canceladas antes de
+ * iniciar são descartadas sem aguardar a fila.
  */
 export function criarFilaLeitura() {
     /** @type {Promise<void>} */
@@ -392,8 +309,7 @@ export function criarFilaLeitura() {
     function enfileirar(tarefa, signal) {
         verificarAbortoMidia(signal);
 
-        /** @type {Promise<T>} */
-        const promessa = new Promise((resolve, reject) => {
+        return /** @type {Promise<T>} */ (new Promise((resolve, reject) => {
             let iniciada = false;
             let finalizada = false;
 
@@ -402,10 +318,7 @@ export function criarFilaLeitura() {
                 finalizada = true;
                 reject(new ErroMidiaStudio(CODIGOS_ERRO_MIDIA.ABORTADO, 'Leitura cancelada na fila.', signal?.reason));
             };
-
-            if (signal) {
-                signal.addEventListener('abort', aoAbortar, { once: true });
-            }
+            signal?.addEventListener('abort', aoAbortar, { once: true });
 
             cauda = cauda.then(async () => {
                 if (finalizada) return;
@@ -425,14 +338,10 @@ export function criarFilaLeitura() {
                     finalizada = true;
                     reject(erro);
                 } finally {
-                    if (signal) {
-                        signal.removeEventListener('abort', aoAbortar);
-                    }
+                    signal?.removeEventListener('abort', aoAbortar);
                 }
             });
-        });
-
-        return promessa;
+        }));
     }
 
     return Object.freeze({ enfileirar });
@@ -453,7 +362,7 @@ function gerarIdMidiaPadrao(prefixo = 'med') {
 }
 
 /**
- * Clona metadados de origem sem manter referências vivas.
+ * Clone sem referências vivas.
  * @param {Record<string, unknown> | null | undefined} origem
  * @returns {Record<string, unknown> | null}
  */
@@ -467,7 +376,64 @@ function clonarOrigem(origem) {
 }
 
 /**
- * Extrai cópia independente de bytes de um `Uint8Array`, `ArrayBuffer` ou `Blob`.
+ * Cópia rasa de um objeto de metadados (ou `null`).
+ * @template {object} O
+ * @param {O | null | undefined} objeto
+ * @returns {O | null}
+ */
+function copiarObjeto(objeto) {
+    return objeto ? { ...objeto } : null;
+}
+
+/**
+ * Cópia rasa de uma entrada com `nomesConhecidos` independente.
+ * @template {{ nomesConhecidos: string[] }} E
+ * @param {E} entrada
+ * @returns {E}
+ */
+function copiarEntrada(entrada) {
+    return { ...entrada, nomesConhecidos: [...entrada.nomesConhecidos] };
+}
+
+/**
+ * @param {string[]} existentes
+ * @param {Iterable<string>} novos
+ */
+function mesclarNomes(existentes, novos) {
+    for (const nome of novos) {
+        if (!existentes.includes(nome)) existentes.push(nome);
+    }
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {string} mimeType
+ * @returns {Blob}
+ */
+function criarBlobIndependente(bytes, mimeType) {
+    return new Blob([bytes.slice()], { type: mimeType });
+}
+
+/**
+ * @param {Pick<EntradaMidiaDisponivel, 'id' | 'hash' | 'blob' | 'tamanhoBytes' | 'nome' | 'mimeType' | 'criadaEm' | 'nomesConhecidos' | 'origem'>
+ *   & Partial<Pick<EntradaMidiaDisponivel, 'metadadosDeclarados' | 'metadadosVerificados' | 'limitacao'>>} campos
+ * @returns {EntradaMidiaDisponivel}
+ */
+function montarEntradaDisponivel(campos) {
+    return {
+        status: STATUS_MIDIA.DISPONIVEL,
+        disponibilidade: DISPONIBILIDADE_FONTE.DISPONIVEL,
+        preparacaoExternaNecessaria: false,
+        motivoPendencia: null,
+        metadadosDeclarados: null,
+        metadadosVerificados: null,
+        limitacao: null,
+        ...campos,
+    };
+}
+
+/**
+ * Cópia independente dos bytes de um `Uint8Array`, `ArrayBuffer` ou `Blob`.
  * @param {EntradaRegistroMidia} entrada
  * @param {AbortSignal | undefined} signal
  * @returns {Promise<Uint8Array>}
@@ -475,12 +441,8 @@ function clonarOrigem(origem) {
 async function lerBytesIndependentes(entrada, signal) {
     verificarAbortoMidia(signal);
 
-    if (entrada.bytes instanceof Uint8Array) {
-        return new Uint8Array(entrada.bytes);
-    }
-    if (entrada.bytes instanceof ArrayBuffer) {
-        return new Uint8Array(entrada.bytes.slice(0));
-    }
+    if (entrada.bytes instanceof Uint8Array) return new Uint8Array(entrada.bytes);
+    if (entrada.bytes instanceof ArrayBuffer) return new Uint8Array(entrada.bytes.slice(0));
     if (entrada.blob && typeof entrada.blob.arrayBuffer === 'function') {
         try {
             const buffer = await entrada.blob.arrayBuffer();
@@ -496,20 +458,16 @@ async function lerBytesIndependentes(entrada, signal) {
         }
     }
 
-    throw new ErroMidiaStudio(
-        CODIGOS_ERRO_MIDIA.ENTRADA_INVALIDA,
-        'Entrada de mídia sem Blob nem bytes legíveis.'
-    );
+    throw new ErroMidiaStudio(CODIGOS_ERRO_MIDIA.ENTRADA_INVALIDA, 'Entrada de mídia sem Blob nem bytes legíveis.');
 }
 
 /**
- * Determina o tamanho conhecido da mídia ANTES de ler todos os bytes para a memória.
+ * Tamanho conhecido ANTES de ler os bytes para a memória.
  * @param {EntradaRegistroMidia} entrada
  * @returns {number | null}
  */
 function obterTamanhoConhecido(entrada) {
-    if (entrada.bytes instanceof Uint8Array) return entrada.bytes.byteLength;
-    if (entrada.bytes instanceof ArrayBuffer) return entrada.bytes.byteLength;
+    if (entrada.bytes instanceof Uint8Array || entrada.bytes instanceof ArrayBuffer) return entrada.bytes.byteLength;
     if (entrada.blob && typeof entrada.blob.size === 'number' && Number.isFinite(entrada.blob.size)) {
         return entrada.blob.size;
     }
@@ -520,24 +478,6 @@ function obterTamanhoConhecido(entrada) {
 }
 
 /**
- * Registro serializável de mídia preparado para persistência no store `media` do repositório.
- * Nunca mantém referências vivas de UI ou transações abertas.
- * @typedef {Object} EntradaMidiaPersistida
- * @property {string} hash
- * @property {Blob} blob
- * @property {number} tamanhoBytes
- * @property {string} nome
- * @property {string} mimeType
- * @property {string[]} nomesConhecidos
- * @property {string} criadaEm
- * @property {import('./recursos.mjs').MetadadosTempoAudio | null} metadadosDeclarados
- * @property {MetadadosVerificadosMidia | null} metadadosVerificados
- * @property {LimitacaoMidia | null} limitacao
- * @property {Record<string, unknown> | null} origem
- */
-
-/**
- * Converte uma entrada disponível em memória para o formato persistível no repositório de mídias.
  * @param {EntradaMidiaDisponivel} entrada
  * @returns {EntradaMidiaPersistida}
  */
@@ -550,37 +490,23 @@ export function criarEntradaMidiaPersistida(entrada) {
         mimeType: entrada.mimeType,
         nomesConhecidos: [...entrada.nomesConhecidos],
         criadaEm: entrada.criadaEm,
-        metadadosDeclarados: entrada.metadadosDeclarados ? { ...entrada.metadadosDeclarados } : null,
-        metadadosVerificados: entrada.metadadosVerificados ? { ...entrada.metadadosVerificados } : null,
-        limitacao: entrada.limitacao ? { ...entrada.limitacao } : null,
+        metadadosDeclarados: copiarObjeto(entrada.metadadosDeclarados),
+        metadadosVerificados: copiarObjeto(entrada.metadadosVerificados),
+        limitacao: copiarObjeto(entrada.limitacao),
         origem: clonarOrigem(entrada.origem),
     };
 }
 
 /**
- * Cria um registro de mídias em memória para o Studio.
- * - Identifica mídias disponíveis pelo SHA-256 dos bytes (nunca pelo nome ou metadados).
- * - Deduplica blobs em memória pelo hash (mesmo conteúdo compartilha o mesmo Blob).
- * - Lê e calcula hash em fila sequencial de um arquivo por vez.
- * - Aplica guarda de tamanho ANTES de ler todos os bytes; arquivos acima do limite ficam pendentes.
+ * Registro de mídias em memória: identidade pelo SHA-256 dos bytes (nunca por nome ou metadados),
+ * blobs deduplicados por hash, leitura em fila de um arquivo por vez e guarda de tamanho antes de ler
+ * (acima do limite a mídia fica pendente).
  *
  * @param {OpcoesRegistroMidias} [opcoes={}]
  */
 export function criarRegistroMidias(opcoes = {}) {
-    const limitePadrao =
-        typeof opcoes.limiteBytesLeituraHash === 'number' &&
-        Number.isFinite(opcoes.limiteBytesLeituraHash) &&
-        opcoes.limiteBytesLeituraHash > 0
-            ? Math.floor(opcoes.limiteBytesLeituraHash)
-            : LIMITE_BYTES_LEITURA_HASH_PADRAO;
-
-    const limiteTrabalhoPcm =
-        typeof opcoes.limiteBytesTrabalhoPcm === 'number' &&
-        Number.isFinite(opcoes.limiteBytesTrabalhoPcm) &&
-        opcoes.limiteBytesTrabalhoPcm > 0
-            ? Math.floor(opcoes.limiteBytesTrabalhoPcm)
-            : LIMITE_BYTES_TRABALHO_PCM;
-
+    const limitePadrao = normalizarLimiteBytes(opcoes.limiteBytesLeituraHash, LIMITE_BYTES_LEITURA_HASH_PADRAO);
+    const limiteTrabalhoPcm = normalizarLimiteBytes(opcoes.limiteBytesTrabalhoPcm, LIMITE_BYTES_TRABALHO_PCM);
     const gerarId = typeof opcoes.gerarId === 'function' ? opcoes.gerarId : gerarIdMidiaPadrao;
     const agora = typeof opcoes.agora === 'function' ? opcoes.agora : () => new Date().toISOString();
     const calcularHash = typeof opcoes.calcularHash === 'function' ? opcoes.calcularHash : calcularSha256Bytes;
@@ -597,8 +523,45 @@ export function criarRegistroMidias(opcoes = {}) {
     const pendentes = new Map();
 
     /**
-     * Registra uma mídia no registro em memória, aplicando guarda de tamanho, fila de leitura,
-     * SHA-256 dos bytes e deduplicação por hash.
+     * Registra uma mídia acima do limite como pendente, sem hash nem blob.
+     * @param {EntradaRegistroMidia} entrada
+     * @param {string} nome
+     * @param {number} tamanhoBytes
+     * @param {number} limite
+     * @param {Uint8Array | null} bytes
+     * @returns {ResultadoRegistroMidia}
+     */
+    function registrarPendente(entrada, nome, tamanhoBytes, limite, bytes) {
+        /** @type {EntradaMidiaPendente} */
+        const pendente = {
+            id: gerarId('med-pend'),
+            status: STATUS_MIDIA.PENDENTE,
+            disponibilidade: DISPONIBILIDADE_FONTE.PENDENTE,
+            hash: null,
+            blob: null,
+            tamanhoBytes,
+            limiteBytesLeituraHash: limite,
+            nome,
+            mimeType: normalizarMimeAudio({ mimeDeclarado: entrada.mimeType ?? entrada.blob?.type ?? '', nome, bytes }),
+            criadaEm: agora(),
+            nomesConhecidos: [nome],
+            preparacaoExternaNecessaria: true,
+            motivoPendencia: MOTIVO_PENDENCIA_MIDIA.LIMITE_LEITURA_HASH_EXCEDIDO,
+            metadadosDeclarados: null,
+            metadadosVerificados: null,
+            limitacao: {
+                codigo: MOTIVO_PENDENCIA_MIDIA.LIMITE_LEITURA_HASH_EXCEDIDO,
+                mensagem: `Arquivo de ${tamanhoBytes} bytes excede o limite de ${limite} bytes para leitura e hash em memória.`,
+            },
+            origem: clonarOrigem(entrada.origem),
+        };
+
+        pendentes.set(pendente.id, pendente);
+        return { entrada: copiarEntrada(pendente), deduplicada: false, nomeImportado: nome };
+    }
+
+    /**
+     * Registra uma mídia: guarda de tamanho, fila de leitura, SHA-256 dos bytes e deduplicação por hash.
      * @param {EntradaRegistroMidia} entrada
      * @param {OpcoesRegistrarMidia} [opcoesRegistro={}]
      * @returns {Promise<ResultadoRegistroMidia>}
@@ -611,58 +574,12 @@ export function criarRegistroMidias(opcoes = {}) {
             throw new ErroMidiaStudio(CODIGOS_ERRO_MIDIA.ENTRADA_INVALIDA, 'Entrada de mídia inválida.');
         }
 
-        const nome = typeof entrada.nome === 'string' && entrada.nome.trim()
-            ? entrada.nome.trim()
-            : 'midia-sem-nome';
-
-        const limite =
-            typeof opcoesRegistro.limiteBytesLeituraHash === 'number' &&
-            Number.isFinite(opcoesRegistro.limiteBytesLeituraHash) &&
-            opcoesRegistro.limiteBytesLeituraHash > 0
-                ? Math.floor(opcoesRegistro.limiteBytesLeituraHash)
-                : limitePadrao;
+        const nome = typeof entrada.nome === 'string' && entrada.nome.trim() ? entrada.nome.trim() : 'midia-sem-nome';
+        const limite = normalizarLimiteBytes(opcoesRegistro.limiteBytesLeituraHash, limitePadrao);
 
         const tamanhoConhecido = obterTamanhoConhecido(entrada);
-
-        // Guarda de tamanho ANTES de ler todos os bytes para hash:
-        // arquivo acima do limite fica pendente de preparação externa, sem inventar hash de metadados.
         if (tamanhoConhecido !== null && tamanhoConhecido > limite) {
-            const mimeType = normalizarMimeAudio({
-                mimeDeclarado: entrada.mimeType ?? entrada.blob?.type ?? '',
-                nome,
-                bytes: null,
-            });
-
-            /** @type {EntradaMidiaPendente} */
-            const pendente = {
-                id: gerarId('med-pend'),
-                status: STATUS_MIDIA.PENDENTE,
-                disponibilidade: DISPONIBILIDADE_FONTE.PENDENTE,
-                hash: null,
-                blob: null,
-                tamanhoBytes: tamanhoConhecido,
-                limiteBytesLeituraHash: limite,
-                nome,
-                mimeType,
-                criadaEm: agora(),
-                nomesConhecidos: [nome],
-                preparacaoExternaNecessaria: true,
-                motivoPendencia: MOTIVO_PENDENCIA_MIDIA.LIMITE_LEITURA_HASH_EXCEDIDO,
-                metadadosDeclarados: null,
-                metadadosVerificados: null,
-                limitacao: {
-                    codigo: MOTIVO_PENDENCIA_MIDIA.LIMITE_LEITURA_HASH_EXCEDIDO,
-                    mensagem: `Arquivo de ${tamanhoConhecido} bytes excede o limite de ${limite} bytes para leitura e hash em memória.`,
-                },
-                origem: clonarOrigem(entrada.origem),
-            };
-
-            pendentes.set(pendente.id, pendente);
-            return {
-                entrada: { ...pendente, nomesConhecidos: [...pendente.nomesConhecidos] },
-                deduplicada: false,
-                nomeImportado: nome,
-            };
+            return registrarPendente(entrada, nome, tamanhoConhecido, limite, null);
         }
 
         return fila.enfileirar(async () => {
@@ -671,44 +588,9 @@ export function criarRegistroMidias(opcoes = {}) {
             const bytes = await lerBytesIndependentes(entrada, signal);
             verificarAbortoMidia(signal);
 
-            // Revalida caso o tamanho real só tenha ficado conhecido após a leitura
+            // Revalida: o tamanho real pode só ter ficado conhecido após a leitura
             if (bytes.byteLength > limite) {
-                const mimeType = normalizarMimeAudio({
-                    mimeDeclarado: entrada.mimeType ?? entrada.blob?.type ?? '',
-                    nome,
-                    bytes,
-                });
-
-                /** @type {EntradaMidiaPendente} */
-                const pendente = {
-                    id: gerarId('med-pend'),
-                    status: STATUS_MIDIA.PENDENTE,
-                    disponibilidade: DISPONIBILIDADE_FONTE.PENDENTE,
-                    hash: null,
-                    blob: null,
-                    tamanhoBytes: bytes.byteLength,
-                    limiteBytesLeituraHash: limite,
-                    nome,
-                    mimeType,
-                    criadaEm: agora(),
-                    nomesConhecidos: [nome],
-                    preparacaoExternaNecessaria: true,
-                    motivoPendencia: MOTIVO_PENDENCIA_MIDIA.LIMITE_LEITURA_HASH_EXCEDIDO,
-                    metadadosDeclarados: null,
-                    metadadosVerificados: null,
-                    limitacao: {
-                        codigo: MOTIVO_PENDENCIA_MIDIA.LIMITE_LEITURA_HASH_EXCEDIDO,
-                        mensagem: `Arquivo de ${bytes.byteLength} bytes excede o limite de ${limite} bytes para leitura e hash em memória.`,
-                    },
-                    origem: clonarOrigem(entrada.origem),
-                };
-
-                pendentes.set(pendente.id, pendente);
-                return {
-                    entrada: { ...pendente, nomesConhecidos: [...pendente.nomesConhecidos] },
-                    deduplicada: false,
-                    nomeImportado: nome,
-                };
+                return registrarPendente(entrada, nome, bytes.byteLength, limite, bytes);
             }
 
             const hash = await calcularHash(bytes, { signal });
@@ -716,14 +598,8 @@ export function criarRegistroMidias(opcoes = {}) {
 
             const existente = porHash.get(hash);
             if (existente) {
-                if (!existente.nomesConhecidos.includes(nome)) {
-                    existente.nomesConhecidos.push(nome);
-                }
-                return {
-                    entrada: { ...existente, nomesConhecidos: [...existente.nomesConhecidos] },
-                    deduplicada: true,
-                    nomeImportado: nome,
-                };
+                mesclarNomes(existente.nomesConhecidos, [nome]);
+                return { entrada: copiarEntrada(existente), deduplicada: true, nomeImportado: nome };
             }
 
             const mimeType = normalizarMimeAudio({
@@ -731,62 +607,38 @@ export function criarRegistroMidias(opcoes = {}) {
                 nome,
                 bytes,
             });
-
-            // Cria Blob independente a partir da cópia dos bytes
-            const copiaBuffer = new ArrayBuffer(bytes.byteLength);
-            new Uint8Array(copiaBuffer).set(bytes);
-            const blobIndependente = new Blob([copiaBuffer], { type: mimeType });
-
-            /** @type {EntradaMidiaDisponivel} */
-            const novaEntrada = {
+            const novaEntrada = montarEntradaDisponivel({
                 id: gerarId('med'),
-                status: STATUS_MIDIA.DISPONIVEL,
-                disponibilidade: DISPONIBILIDADE_FONTE.DISPONIVEL,
                 hash,
-                blob: blobIndependente,
+                blob: criarBlobIndependente(bytes, mimeType),
                 tamanhoBytes: bytes.byteLength,
                 nome,
                 mimeType,
                 criadaEm: agora(),
                 nomesConhecidos: [nome],
-                preparacaoExternaNecessaria: false,
-                motivoPendencia: null,
-                metadadosDeclarados: null,
-                metadadosVerificados: null,
-                limitacao: null,
                 origem: clonarOrigem(entrada.origem),
-            };
+            });
 
             porHash.set(hash, novaEntrada);
-            return {
-                entrada: { ...novaEntrada, nomesConhecidos: [...novaEntrada.nomesConhecidos] },
-                deduplicada: false,
-                nomeImportado: nome,
-            };
+            return { entrada: copiarEntrada(novaEntrada), deduplicada: false, nomeImportado: nome };
         }, signal);
     }
 
     /**
-     * Obtém uma entrada disponível pelo seu hash SHA-256.
      * @param {string} hash
      * @returns {EntradaMidiaDisponivel | null}
      */
     function obterPorHash(hash) {
         const item = porHash.get(hash);
-        return item ? { ...item, nomesConhecidos: [...item.nomesConhecidos] } : null;
+        return item ? copiarEntrada(item) : null;
     }
 
-    /**
-     * Verifica se o hash já está registrado em memória.
-     * @param {string} hash
-     * @returns {boolean}
-     */
+    /** @param {string} hash */
     function possuiHash(hash) {
         return porHash.has(hash);
     }
 
     /**
-     * Retorna o Blob compartilhado para o hash informado, se existir.
      * @param {string} hash
      * @returns {Blob | null}
      */
@@ -794,48 +646,18 @@ export function criarRegistroMidias(opcoes = {}) {
         return porHash.get(hash)?.blob ?? null;
     }
 
-    /**
-     * Obtém uma entrada pendente pelo ID.
-     * @param {string} id
-     * @returns {EntradaMidiaPendente | null}
-     */
-    function obterPendente(id) {
-        const item = pendentes.get(id);
-        return item ? { ...item, nomesConhecidos: [...item.nomesConhecidos] } : null;
-    }
-
-    /**
-     * Lista todas as mídias disponíveis em memória.
-     * @returns {EntradaMidiaDisponivel[]}
-     */
-    function listarDisponiveis() {
-        return [...porHash.values()].map((item) => ({
-            ...item,
-            nomesConhecidos: [...item.nomesConhecidos],
-        }));
-    }
-
-    /**
-     * Lista todas as mídias pendentes de preparação externa.
-     * @returns {EntradaMidiaPendente[]}
-     */
+    /** @returns {EntradaMidiaPendente[]} */
     function listarPendentes() {
-        return [...pendentes.values()].map((item) => ({
-            ...item,
-            nomesConhecidos: [...item.nomesConhecidos],
-        }));
+        return [...pendentes.values()].map(copiarEntrada);
     }
 
-    /**
-     * Quantidade de blobs únicos mantidos em memória.
-     * @returns {number}
-     */
+    /** Quantidade de blobs únicos em memória. */
     function contarBlobs() {
         return porHash.size;
     }
 
     /**
-     * Atualiza metadados declarados, verificados ou limitação explícita de uma mídia disponível por hash.
+     * Atualiza metadados declarados/verificados ou a limitação de uma mídia disponível.
      * @param {string} hash
      * @param {{
      *   declarados?: import('./recursos.mjs').MetadadosTempoAudio | null,
@@ -847,34 +669,24 @@ export function criarRegistroMidias(opcoes = {}) {
     function atualizarMetadadosPorHash(hash, atualizacao) {
         const item = porHash.get(hash);
         if (!item) return null;
-        if (atualizacao.declarados !== undefined) {
-            item.metadadosDeclarados = atualizacao.declarados ? { ...atualizacao.declarados } : null;
-        }
-        if (atualizacao.verificados !== undefined) {
-            item.metadadosVerificados = atualizacao.verificados ? { ...atualizacao.verificados } : null;
-        }
-        if (atualizacao.limitacao !== undefined) {
-            item.limitacao = atualizacao.limitacao ? { ...atualizacao.limitacao } : null;
-        }
-        return { ...item, nomesConhecidos: [...item.nomesConhecidos] };
+        if (atualizacao.declarados !== undefined) item.metadadosDeclarados = copiarObjeto(atualizacao.declarados);
+        if (atualizacao.verificados !== undefined) item.metadadosVerificados = copiarObjeto(atualizacao.verificados);
+        if (atualizacao.limitacao !== undefined) item.limitacao = copiarObjeto(atualizacao.limitacao);
+        return copiarEntrada(item);
     }
 
     /**
-     * Obtém uma variante PCM derivada do cache LRU (promovendo-a no LRU).
-     * @param {{ hash: string, sampleRate: number, versaoConversor?: string }} chave
+     * Variante PCM derivada do cache LRU (promovida no LRU).
+     * @param {ChaveDerivadoPcm} chave
      * @returns {VariantePcmDerivada | null}
      */
-    function obterDerivadoPcm({ hash, sampleRate, versaoConversor = VERSAO_CONVERSOR_PCM }) {
-        const chave = criarChaveDerivadoPcm({ hash, sampleRate, versaoConversor });
-        return cachePcm.obter(chave);
+    function obterDerivadoPcm(chave) {
+        return cachePcm.obter(criarChaveDerivadoPcm(chave));
     }
 
     /**
-     * Armazena uma variante PCM derivada no cache LRU respeitando orçamento e pins ativos.
-     * @param {{
-     *   variante: VariantePcmDerivada,
-     *   donoPin?: string | null,
-     * }} dados
+     * Guarda uma variante PCM no cache LRU respeitando orçamento e pins ativos.
+     * @param {{ variante: VariantePcmDerivada, donoPin?: string | null }} dados
      */
     function armazenarDerivadoPcm({ variante, donoPin = null }) {
         return cachePcm.inserir({
@@ -889,108 +701,27 @@ export function criarRegistroMidias(opcoes = {}) {
     }
 
     /**
-     * Pina uma variante PCM derivada para um dono (ex.: transporte ou render).
-     * @param {{ hash: string, sampleRate: number, versaoConversor?: string }} chave
+     * Pina uma variante PCM para um dono (ex.: transporte ou render).
+     * @param {ChaveDerivadoPcm} chave
      * @param {string} donoId
      * @returns {boolean}
      */
-    function pinarDerivadoPcm({ hash, sampleRate, versaoConversor = VERSAO_CONVERSOR_PCM }, donoId) {
-        return cachePcm.pinar(criarChaveDerivadoPcm({ hash, sampleRate, versaoConversor }), donoId);
+    function pinarDerivadoPcm(chave, donoId) {
+        return cachePcm.pinar(criarChaveDerivadoPcm(chave), donoId);
     }
 
     /**
-     * Remove o pin de um dono sobre uma variante PCM derivada.
-     * @param {{ hash: string, sampleRate: number, versaoConversor?: string }} chave
+     * @param {ChaveDerivadoPcm} chave
      * @param {string} donoId
      * @returns {boolean}
      */
-    function despinarDerivadoPcm({ hash, sampleRate, versaoConversor = VERSAO_CONVERSOR_PCM }, donoId) {
-        return cachePcm.despinar(criarChaveDerivadoPcm({ hash, sampleRate, versaoConversor }), donoId);
+    function despinarDerivadoPcm(chave, donoId) {
+        return cachePcm.despinar(criarChaveDerivadoPcm(chave), donoId);
     }
 
     /**
-     * Remove variantes PCM derivadas associadas a um hash.
-     * @param {string} hash
-     * @param {{ forcar?: boolean }} [opcoesRemocao={}]
-     * @returns {number}
-     */
-    function removerDerivadosPorHash(hash, opcoesRemocao = {}) {
-        return cachePcm.removerPorHash(hash, opcoesRemocao);
-    }
-
-    /**
-     * Retorna resumo de ocupação e pins do cache PCM derivado.
-     */
-    function obterResumoCachePcm() {
-        return cachePcm.obterResumo();
-    }
-
-    /**
-     * Remove uma mídia disponível pelo hash (e seus derivados não-pinados).
-     * @param {string} hash
-     * @returns {boolean}
-     */
-    function removerPorHash(hash) {
-        cachePcm.removerPorHash(hash);
-        return porHash.delete(hash);
-    }
-
-    /**
-     * Remove uma mídia pendente pelo ID.
-     * @param {string} id
-     * @returns {boolean}
-     */
-    function removerPendente(id) {
-        return pendentes.delete(id);
-    }
-
-    /**
-     * Limpa todas as entradas e derivados PCM em memória do registro.
-     */
-    function limpar() {
-        porHash.clear();
-        pendentes.clear();
-        cachePcm.limpar();
-    }
-
-    /**
-     * Prepara, sem abrir transações de banco, as entradas de mídia disponíveis em memória
-     * correspondentes aos hashes solicitados (ou todas, se `hashes` for omitido).
-     * @param {Iterable<string> | null} [hashes=null]
-     * @returns {{ entradas: EntradaMidiaPersistida[], ausentes: string[] }}
-     */
-    function prepararBlobsParaPersistencia(hashes = null) {
-        /** @type {EntradaMidiaPersistida[]} */
-        const entradas = [];
-        /** @type {string[]} */
-        const ausentes = [];
-
-        if (hashes == null) {
-            for (const item of porHash.values()) {
-                entradas.push(criarEntradaMidiaPersistida(item));
-            }
-            return { entradas, ausentes };
-        }
-
-        /** @type {Set<string>} */
-        const vistos = new Set();
-        for (const hash of hashes) {
-            if (typeof hash !== 'string' || !hash.trim() || vistos.has(hash)) continue;
-            vistos.add(hash);
-            const item = porHash.get(hash);
-            if (!item) {
-                ausentes.push(hash);
-                continue;
-            }
-            entradas.push(criarEntradaMidiaPersistida(item));
-        }
-
-        return { entradas, ausentes };
-    }
-
-    /**
-     * Hidrata no registro em memória uma entrada de mídia carregada do repositório persistente.
-     * Mantém deduplicação por hash e mescla nomes conhecidos sem re-hashear nem alterar o original.
+     * Hidrata uma mídia carregada do repositório persistente, sem re-hashear: mantém a deduplicação por
+     * hash e mescla os nomes conhecidos.
      * @param {{
      *   hash: string,
      *   blob: Blob,
@@ -1019,7 +750,7 @@ export function criarRegistroMidias(opcoes = {}) {
             );
         }
 
-        const hash = registroPersistido.hash;
+        const { hash, blob } = registroPersistido;
         const nome = typeof registroPersistido.nome === 'string' && registroPersistido.nome.trim()
             ? registroPersistido.nome.trim()
             : 'midia-sem-nome';
@@ -1029,100 +760,31 @@ export function criarRegistroMidias(opcoes = {}) {
 
         const existente = porHash.get(hash);
         if (existente) {
-            for (const candidato of nomesRecebidos) {
-                if (!existente.nomesConhecidos.includes(candidato)) {
-                    existente.nomesConhecidos.push(candidato);
-                }
-            }
-            return { ...existente, nomesConhecidos: [...existente.nomesConhecidos] };
+            mesclarNomes(existente.nomesConhecidos, nomesRecebidos);
+            return copiarEntrada(existente);
         }
 
-        const tamanhoBytes =
-            typeof registroPersistido.tamanhoBytes === 'number' && Number.isFinite(registroPersistido.tamanhoBytes)
-                ? registroPersistido.tamanhoBytes
-                : (typeof registroPersistido.blob.size === 'number' ? registroPersistido.blob.size : 0);
-
-        const mimeType = normalizarMimeAudio({
-            mimeDeclarado: registroPersistido.mimeType ?? registroPersistido.blob.type ?? '',
-            nome,
-            bytes: null,
-        });
-
-        /** @type {EntradaMidiaDisponivel} */
-        const hidratada = {
+        const hidratada = montarEntradaDisponivel({
             id: gerarId('med'),
-            status: STATUS_MIDIA.DISPONIVEL,
-            disponibilidade: DISPONIBILIDADE_FONTE.DISPONIVEL,
             hash,
-            blob: registroPersistido.blob,
-            tamanhoBytes,
+            blob,
+            tamanhoBytes: typeof registroPersistido.tamanhoBytes === 'number' && Number.isFinite(registroPersistido.tamanhoBytes)
+                ? registroPersistido.tamanhoBytes
+                : (typeof blob.size === 'number' ? blob.size : 0),
             nome,
-            mimeType,
+            mimeType: normalizarMimeAudio({ mimeDeclarado: registroPersistido.mimeType ?? blob.type ?? '', nome, bytes: null }),
             criadaEm: typeof registroPersistido.criadaEm === 'string' && registroPersistido.criadaEm.trim()
                 ? registroPersistido.criadaEm
                 : agora(),
             nomesConhecidos: nomesRecebidos.length > 0 ? [...new Set(nomesRecebidos)] : [nome],
-            preparacaoExternaNecessaria: false,
-            motivoPendencia: null,
-            metadadosDeclarados: registroPersistido.metadadosDeclarados ? { ...registroPersistido.metadadosDeclarados } : null,
-            metadadosVerificados: registroPersistido.metadadosVerificados ? { ...registroPersistido.metadadosVerificados } : null,
-            limitacao: registroPersistido.limitacao ? { ...registroPersistido.limitacao } : null,
+            metadadosDeclarados: copiarObjeto(registroPersistido.metadadosDeclarados),
+            metadadosVerificados: copiarObjeto(registroPersistido.metadadosVerificados),
+            limitacao: copiarObjeto(registroPersistido.limitacao),
             origem: clonarOrigem(registroPersistido.origem),
-        };
+        });
 
         porHash.set(hash, hidratada);
-        return { ...hidratada, nomesConhecidos: [...hidratada.nomesConhecidos] };
-    }
-
-    /**
-     * Sincroniza blobs disponíveis em memória com um repositório persistente ANTES de transações
-     * de revisão, sem manter transações abertas durante leitura ou hashing.
-     * @param {{
-     *   obterMidia: (hash: string) => Promise<unknown | null>,
-     *   salvarMidia: (entrada: EntradaMidiaPersistida, opcoes?: { signal?: AbortSignal }) => Promise<unknown>,
-     * }} repositorio
-     * @param {{ hashes?: Iterable<string> | null, signal?: AbortSignal }} [opcoesSinc={}]
-     * @returns {Promise<{ preparados: string[], jaPersistidos: string[], ausentes: string[] }>}
-     */
-    async function sincronizarComRepositorio(repositorio, opcoesSinc = {}) {
-        const signal = opcoesSinc.signal;
-        verificarAbortoMidia(signal);
-
-        const { entradas, ausentes } = prepararBlobsParaPersistencia(opcoesSinc.hashes ?? null);
-        /** @type {string[]} */
-        const preparados = [];
-        /** @type {string[]} */
-        const jaPersistidos = [];
-
-        for (const entrada of entradas) {
-            verificarAbortoMidia(signal);
-            const existente = await repositorio.obterMidia(entrada.hash);
-            verificarAbortoMidia(signal);
-            if (existente) {
-                jaPersistidos.push(entrada.hash);
-                continue;
-            }
-            await repositorio.salvarMidia(entrada, { signal });
-            preparados.push(entrada.hash);
-        }
-
-        return { preparados, jaPersistidos, ausentes };
-    }
-
-    /**
-     * Retorna o limite padrão configurado de leitura para hash.
-     * @returns {number}
-     */
-    function obterLimiteBytesLeituraHash() {
-        return limitePadrao;
-    }
-
-    /**
-     * Retorna o limite padrão configurado de memória de trabalho PCM.
-     * @returns {number}
-     */
-    function obterLimiteBytesTrabalhoPcm() {
-        return limiteTrabalhoPcm;
+        return copiarEntrada(hidratada);
     }
 
     return Object.freeze({
@@ -1130,8 +792,6 @@ export function criarRegistroMidias(opcoes = {}) {
         obterPorHash,
         possuiHash,
         obterBlobPorHash,
-        obterPendente,
-        listarDisponiveis,
         listarPendentes,
         contarBlobs,
         atualizarMetadadosPorHash,
@@ -1139,24 +799,18 @@ export function criarRegistroMidias(opcoes = {}) {
         armazenarDerivadoPcm,
         pinarDerivadoPcm,
         despinarDerivadoPcm,
-        removerDerivadosPorHash,
-        obterResumoCachePcm,
-        removerPorHash,
-        removerPendente,
-        limpar,
-        prepararBlobsParaPersistencia,
+        obterResumoCachePcm: cachePcm.obterResumo,
         hidratarMidiaPersistida,
-        sincronizarComRepositorio,
-        obterLimiteBytesLeituraHash,
-        obterLimiteBytesTrabalhoPcm,
+        obterLimiteBytesLeituraHash: () => limitePadrao,
+        obterLimiteBytesTrabalhoPcm: () => limiteTrabalhoPcm,
     });
 }
 
 /**
- * Religa bytes candidatos a uma mídia ausente validando estritamente o hash SHA-256 dos bytes.
- * Nunca aceita correspondência apenas pelo nome do arquivo:
- * - Mesmo nome + bytes diferentes => rejeitado com `HASH_INCOMPATIVEL` sem gravar nem sobrescrever.
- * - Nome diferente + mesmos bytes => aceito, hidratado em `registroMidias` e persistido em `repositorio` (se fornecido).
+ * Religa bytes candidatos a uma mídia ausente validando estritamente o SHA-256 dos bytes; nunca aceita
+ * correspondência só pelo nome:
+ * - mesmo nome + bytes diferentes => `HASH_INCOMPATIVEL`, sem gravar nem sobrescrever;
+ * - nome diferente + mesmos bytes => aceito, hidratado em `registroMidias` e persistido em `repositorio` (se fornecido).
  *
  * @param {{
  *   hashEsperado: string,
@@ -1193,32 +847,29 @@ export async function religarMidiaPorHash(opcoes) {
     verificarAbortoMidia(signal);
 
     const hashEsperado = typeof opcoes?.hashEsperado === 'string' ? opcoes.hashEsperado.trim().toLowerCase() : '';
+
+    /**
+     * @param {'HASH_INCOMPATIVEL' | 'LIMITE_LEITURA_HASH_EXCEDIDO' | 'ENTRADA_INVALIDA'} codigo
+     * @param {string} nomeCandidato
+     * @param {string} mensagem
+     * @param {string | null} [hashCalculado]
+     */
+    const falha = (codigo, nomeCandidato, mensagem, hashCalculado = null) =>
+        ({ ok: /** @type {const} */ (false), codigo, hashEsperado, hashCalculado, nomeCandidato, mensagem });
+
     if (!hashEsperado) {
-        return {
-            ok: false,
-            codigo: CODIGOS_RELIGACAO.ENTRADA_INVALIDA,
-            hashEsperado: '',
-            hashCalculado: null,
-            nomeCandidato: opcoes?.nome ?? '',
-            mensagem: 'hashEsperado inválido para religação de mídia.',
-        };
+        return falha(CODIGOS_RELIGACAO.ENTRADA_INVALIDA, opcoes?.nome ?? '', 'hashEsperado inválido para religação de mídia.');
     }
 
     const origem = opcoes.arquivoOuBytes;
     /** @type {EntradaRegistroMidia} */
     let entradaNormalizada;
     if (origem instanceof Uint8Array || origem instanceof ArrayBuffer) {
-        entradaNormalizada = {
-            nome: opcoes.nome || 'midia-religada',
-            mimeType: opcoes.mimeType,
-            bytes: origem,
-        };
+        entradaNormalizada = { nome: opcoes.nome || 'midia-religada', mimeType: opcoes.mimeType, bytes: origem };
     } else if (typeof Blob !== 'undefined' && origem instanceof Blob) {
-        const nomeArquivo = typeof (/** @type {any} */ (origem)).name === 'string'
-            ? /** @type {any} */ (origem).name
-            : (opcoes.nome || 'midia-religada');
+        const nomeArquivo = /** @type {any} */ (origem).name;
         entradaNormalizada = {
-            nome: nomeArquivo,
+            nome: typeof nomeArquivo === 'string' ? nomeArquivo : (opcoes.nome || 'midia-religada'),
             mimeType: opcoes.mimeType ?? origem.type,
             blob: origem,
         };
@@ -1230,63 +881,38 @@ export async function religarMidiaPorHash(opcoes) {
             mimeType: entradaObj.mimeType ?? opcoes.mimeType,
         };
     } else {
-        return {
-            ok: false,
-            codigo: CODIGOS_RELIGACAO.ENTRADA_INVALIDA,
-            hashEsperado,
-            hashCalculado: null,
-            nomeCandidato: opcoes.nome ?? '',
-            mensagem: 'Candidato de religação sem Blob nem bytes legíveis.',
-        };
+        return falha(CODIGOS_RELIGACAO.ENTRADA_INVALIDA, opcoes.nome ?? '', 'Candidato de religação sem Blob nem bytes legíveis.');
     }
 
     const nomeCandidato = entradaNormalizada.nome || 'midia-religada';
-    const limite =
-        typeof opcoes.limiteBytesLeituraHash === 'number' &&
-        Number.isFinite(opcoes.limiteBytesLeituraHash) &&
-        opcoes.limiteBytesLeituraHash > 0
-            ? Math.floor(opcoes.limiteBytesLeituraHash)
-            : (opcoes.registroMidias?.obterLimiteBytesLeituraHash?.() ?? LIMITE_BYTES_LEITURA_HASH_PADRAO);
+    const limite = normalizarLimiteBytes(
+        opcoes.limiteBytesLeituraHash,
+        opcoes.registroMidias?.obterLimiteBytesLeituraHash?.() ?? LIMITE_BYTES_LEITURA_HASH_PADRAO
+    );
+    const excedeLimite = (/** @type {number} */ tamanho) => falha(
+        CODIGOS_RELIGACAO.LIMITE_LEITURA_HASH_EXCEDIDO,
+        nomeCandidato,
+        `Arquivo "${nomeCandidato}" (${tamanho} bytes) excede o limite de ${limite} bytes para verificação de hash.`
+    );
 
     const tamanhoConhecido = obterTamanhoConhecido(entradaNormalizada);
-    if (tamanhoConhecido !== null && tamanhoConhecido > limite) {
-        return {
-            ok: false,
-            codigo: CODIGOS_RELIGACAO.LIMITE_LEITURA_HASH_EXCEDIDO,
-            hashEsperado,
-            hashCalculado: null,
-            nomeCandidato,
-            mensagem: `Arquivo "${nomeCandidato}" (${tamanhoConhecido} bytes) excede o limite de ${limite} bytes para verificação de hash.`,
-        };
-    }
+    if (tamanhoConhecido !== null && tamanhoConhecido > limite) return excedeLimite(tamanhoConhecido);
 
     const bytes = await lerBytesIndependentes(entradaNormalizada, signal);
     verificarAbortoMidia(signal);
-
-    if (bytes.byteLength > limite) {
-        return {
-            ok: false,
-            codigo: CODIGOS_RELIGACAO.LIMITE_LEITURA_HASH_EXCEDIDO,
-            hashEsperado,
-            hashCalculado: null,
-            nomeCandidato,
-            mensagem: `Arquivo "${nomeCandidato}" (${bytes.byteLength} bytes) excede o limite de ${limite} bytes para verificação de hash.`,
-        };
-    }
+    if (bytes.byteLength > limite) return excedeLimite(bytes.byteLength);
 
     const calcularHash = typeof opcoes.calcularHash === 'function' ? opcoes.calcularHash : calcularSha256Bytes;
     const hashCalculado = (await calcularHash(bytes, { signal })).trim().toLowerCase();
     verificarAbortoMidia(signal);
 
     if (hashCalculado !== hashEsperado) {
-        return {
-            ok: false,
-            codigo: CODIGOS_RELIGACAO.HASH_INCOMPATIVEL,
-            hashEsperado,
-            hashCalculado,
+        return falha(
+            CODIGOS_RELIGACAO.HASH_INCOMPATIVEL,
             nomeCandidato,
-            mensagem: `O arquivo "${nomeCandidato}" tem conteúdo diferente do esperado (hash ${hashCalculado.slice(0, 12)} ≠ ${hashEsperado.slice(0, 12)}).`,
-        };
+            `O arquivo "${nomeCandidato}" tem conteúdo diferente do esperado (hash ${hashCalculado.slice(0, 12)} ≠ ${hashEsperado.slice(0, 12)}).`,
+            hashCalculado
+        );
     }
 
     const mimeType = normalizarMimeAudio({
@@ -1294,14 +920,11 @@ export async function religarMidiaPorHash(opcoes) {
         nome: nomeCandidato,
         bytes,
     });
-    const copiaBuffer = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(copiaBuffer).set(bytes);
-    const blobIndependente = new Blob([copiaBuffer], { type: mimeType });
 
     /** @type {EntradaMidiaPersistida} */
     const persistivel = {
         hash: hashCalculado,
-        blob: blobIndependente,
+        blob: criarBlobIndependente(bytes, mimeType),
         tamanhoBytes: bytes.byteLength,
         nome: nomeCandidato,
         mimeType,
@@ -1314,40 +937,14 @@ export async function religarMidiaPorHash(opcoes) {
     };
 
     let persistidaNoRepositorio = false;
-    if (opcoes.repositorio && typeof opcoes.repositorio.salvarMidia === 'function') {
+    if (typeof opcoes.repositorio?.salvarMidia === 'function') {
         await opcoes.repositorio.salvarMidia(persistivel, { signal });
         persistidaNoRepositorio = true;
     }
 
-    /** @type {EntradaMidiaDisponivel} */
-    let entrada;
-    if (opcoes.registroMidias && typeof opcoes.registroMidias.hidratarMidiaPersistida === 'function') {
-        entrada = opcoes.registroMidias.hidratarMidiaPersistida(persistivel);
-    } else {
-        entrada = {
-            id: gerarIdMidiaPadrao('med'),
-            status: STATUS_MIDIA.DISPONIVEL,
-            disponibilidade: DISPONIBILIDADE_FONTE.DISPONIVEL,
-            hash: persistivel.hash,
-            blob: persistivel.blob,
-            tamanhoBytes: persistivel.tamanhoBytes,
-            nome: persistivel.nome,
-            mimeType: persistivel.mimeType,
-            criadaEm: persistivel.criadaEm,
-            nomesConhecidos: [...persistivel.nomesConhecidos],
-            preparacaoExternaNecessaria: false,
-            motivoPendencia: null,
-            metadadosDeclarados: null,
-            metadadosVerificados: null,
-            limitacao: null,
-            origem: persistivel.origem,
-        };
-    }
+    const entrada = typeof opcoes.registroMidias?.hidratarMidiaPersistida === 'function'
+        ? opcoes.registroMidias.hidratarMidiaPersistida(persistivel)
+        : montarEntradaDisponivel({ ...persistivel, id: gerarIdMidiaPadrao('med'), nomesConhecidos: [...persistivel.nomesConhecidos] });
 
-    return {
-        ok: true,
-        hash: hashCalculado,
-        entrada,
-        persistidaNoRepositorio,
-    };
+    return { ok: true, hash: hashCalculado, entrada, persistidaNoRepositorio };
 }

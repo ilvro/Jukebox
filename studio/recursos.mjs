@@ -1,41 +1,29 @@
 // @ts-check
-// Orçamento de memória PCM, inspeção leve de cabeçalhos e cache LRU com pin do Studio (ST03b).
+// Orçamento de memória PCM, inspeção leve de cabeçalhos WAV/MP3 e cache LRU com pin do Studio (ST03b).
 // Domínio puro: não importa DOM, Web Audio nem armazenamento.
 
 import {
-    TAXA_AMOSTRAGEM_PADRAO,
     converterComprimentoEntreTaxas,
     ehDuracaoQuadrosValida,
     ehInteiroSeguro,
     ehTaxaAmostragemValida,
 } from './tempo.mjs';
 
-/**
- * Teto conservador inicial para arquivo comprimido/bruto admitido em leitura de hash e decode (15 MiB).
- * ATENÇÃO: guarda provisória inicial, NÃO representa capacidade medida nem garantia contra OOM.
- */
+// Guardas provisórias (15 MiB de arquivo, 128 MiB de memória de trabalho PCM): não são capacidade medida
+// nem garantia contra OOM.
 export const LIMITE_BYTES_ARQUIVO_DECODE = 15 * 1024 * 1024;
-
-/**
- * Teto conservador inicial para memória de trabalho PCM estimada (128 MiB),
- * incluindo PCM residente, nova decodificação com margem de cópia, saída e arquivo.
- * ATENÇÃO: guarda provisória inicial, NÃO representa capacidade medida nem garantia contra OOM.
- */
 export const LIMITE_BYTES_TRABALHO_PCM = 128 * 1024 * 1024;
 
-/** Margem padrão multiplicadora de cópia temporária durante decode/conversão. */
-export const FATOR_COPIA_DECODE_PADRAO = 2;
+/** Multiplicador de cópia temporária durante decode/conversão. */
+const FATOR_COPIA_DECODE_PADRAO = 2;
+const BYTES_POR_AMOSTRA_FLOAT32 = 4;
 
-/** Bytes por amostra PCM em ponto flutuante 32-bit (Float32). */
-export const BYTES_POR_AMOSTRA_FLOAT32 = 4;
-
-/** Versão atual do conversor de variantes PCM do Studio (parte da chave de derivado). */
+/** Versão do conversor de variantes PCM (parte da chave de derivado). */
 export const VERSAO_CONVERSOR_PCM = 'studio-pcm-v1';
 
-/** Formatos de áudio admitidos na V1 do Studio (WAV PCM e MP3). */
+/** Formatos admitidos na V1 do Studio (WAV PCM e MP3). */
 export const FORMATOS_ADMITIDOS_V1 = Object.freeze(['audio/wav', 'audio/mpeg']);
 
-/** Códigos explícitos de validação, inspeção e orçamento de recursos. */
 export const CODIGOS_RECURSO = Object.freeze({
     FORMATO_NAO_ADMITIDO: /** @type {const} */ ('FORMATO_NAO_ADMITIDO'),
     ARQUIVO_ACIMA_DO_LIMITE: /** @type {const} */ ('ARQUIVO_ACIMA_DO_LIMITE'),
@@ -60,42 +48,40 @@ export const CODIGOS_RECURSO = Object.freeze({
  */
 
 /**
- * Resultado da inspeção de cabeçalho WAV PCM sem decode completo.
- * @typedef {Object} ResultadoInspecaoWav
+ * @typedef {Object} BaseInspecaoCabecalho
  * @property {boolean} ok
  * @property {CodigoRecurso | null} codigo
  * @property {string | null} mensagem
  * @property {NivelConfiancaMetadados} confianca
- * @property {'audio/wav'} mimeType
- * @property {number | null} audioFormat
  * @property {number | null} sampleRate
  * @property {number | null} channels
- * @property {number | null} bitsPerSample
- * @property {number | null} blockAlign
- * @property {number | null} dataOffset
- * @property {number | null} dataBytes
  * @property {number | null} originalFrames
  * @property {number | null} durationSeconds
  */
 
 /**
- * Resultado da inspeção leve de cabeçalho MP3 sem decode completo.
- * @typedef {Object} ResultadoInspecaoMp3
- * @property {boolean} ok
- * @property {CodigoRecurso | null} codigo
- * @property {string | null} mensagem
- * @property {NivelConfiancaMetadados} confianca
- * @property {'audio/mpeg'} mimeType
- * @property {number | null} sampleRate
- * @property {number | null} channels
- * @property {number | null} bitrateKbps
- * @property {number | null} originalFrames
- * @property {number | null} durationSeconds
- * @property {'xing-info' | 'estimado-cbr' | 'desconhecido'} origemDuracao
+ * Inspeção de cabeçalho WAV PCM sem decode completo.
+ * @typedef {BaseInspecaoCabecalho & {
+ *   mimeType: 'audio/wav',
+ *   audioFormat: number | null,
+ *   bitsPerSample: number | null,
+ *   blockAlign: number | null,
+ *   dataOffset: number | null,
+ *   dataBytes: number | null,
+ * }} ResultadoInspecaoWav
  */
 
 /**
- * Resultado unificado da inspeção leve de uma fonte antes do decode.
+ * Inspeção leve de cabeçalho MP3 sem decode completo.
+ * @typedef {BaseInspecaoCabecalho & {
+ *   mimeType: 'audio/mpeg',
+ *   bitrateKbps: number | null,
+ *   origemDuracao: 'xing-info' | 'estimado-cbr' | 'desconhecido',
+ * }} ResultadoInspecaoMp3
+ */
+
+/**
+ * Inspeção leve de uma fonte antes do decode.
  * @typedef {Object} ResultadoInspecaoFonte
  * @property {boolean} formatoAdmitido
  * @property {string} mimeType
@@ -109,7 +95,7 @@ export const CODIGOS_RECURSO = Object.freeze({
  */
 
 /**
- * Resultado da estimativa de orçamento antes de decodificar/alocar PCM.
+ * Estimativa de orçamento antes de decodificar/alocar PCM.
  * @typedef {Object} ResultadoOrcamentoDecode
  * @property {boolean} admitido
  * @property {CodigoRecurso | null} codigo
@@ -128,21 +114,32 @@ export const CODIGOS_RECURSO = Object.freeze({
  * @property {number} limiteBytesTrabalho
  */
 
+const ALIASES_MIME = new Map([
+    ['audio/wave', 'audio/wav'],
+    ['audio/x-wav', 'audio/wav'],
+    ['audio/vnd.wave', 'audio/wav'],
+    ['audio/mp3', 'audio/mpeg'],
+    ['audio/x-mpeg', 'audio/mpeg'],
+    ['audio/mpeg3', 'audio/mpeg'],
+    ['audio/x-mpeg-3', 'audio/mpeg'],
+    ['audio/x-flac', 'audio/flac'],
+    ['audio/x-m4a', 'audio/mp4'],
+    ['audio/m4a', 'audio/mp4'],
+    ['audio/x-aac', 'audio/aac'],
+]);
+
 /**
- * Normaliza MIME básico para checagem de formatos admitidos.
+ * Remove parâmetros (`; codecs=...`) e normaliza aliases conhecidos de MIME.
  * @param {string | null | undefined} mimeType
  * @returns {string}
  */
-function normalizarMimeBasico(mimeType) {
+export function normalizarMimeBasico(mimeType) {
     if (typeof mimeType !== 'string') return '';
     const base = mimeType.split(';')[0].trim().toLowerCase();
-    if (base === 'audio/wave' || base === 'audio/x-wav' || base === 'audio/vnd.wave') return 'audio/wav';
-    if (base === 'audio/mp3' || base === 'audio/x-mpeg') return 'audio/mpeg';
-    return base;
+    return ALIASES_MIME.get(base) ?? base;
 }
 
 /**
- * Verifica se o MIME informado é admitido na V1 do Studio (WAV PCM ou MP3).
  * @param {string | null | undefined} mimeType
  * @returns {boolean}
  */
@@ -151,7 +148,25 @@ export function ehFormatoAdmitidoV1(mimeType) {
 }
 
 /**
- * Constrói a chave estável de uma variante PCM derivada no cache.
+ * @param {string | null | undefined} mimeType
+ * @returns {string}
+ */
+export function mensagemFormatoNaoAdmitido(mimeType) {
+    return `Formato "${mimeType || 'desconhecido'}" não admitido na V1 do Studio (apenas WAV PCM e MP3).`;
+}
+
+/**
+ * Limite em bytes: inteiro positivo finito, senão o padrão.
+ * @param {unknown} valor
+ * @param {number} padrao
+ * @returns {number}
+ */
+export function normalizarLimiteBytes(valor, padrao) {
+    return typeof valor === 'number' && Number.isFinite(valor) && valor > 0 ? Math.floor(valor) : padrao;
+}
+
+/**
+ * Chave estável de uma variante PCM derivada no cache.
  * @param {{ hash: string, sampleRate: number, versaoConversor?: string }} chave
  * @returns {string}
  */
@@ -160,8 +175,7 @@ export function criarChaveDerivadoPcm({ hash, sampleRate, versaoConversor = VERS
 }
 
 /**
- * Estima a memória PCM residente em bytes: `quadros * canais * 4` (Float32).
- * Retorna `null` para parâmetros inválidos ou risco de overflow.
+ * Memória PCM residente em bytes (`quadros * canais * 4`), ou `null` para parâmetros inválidos/overflow.
  * @param {number} quadros
  * @param {number} canais
  * @returns {number | null}
@@ -171,13 +185,11 @@ export function estimarBytesPcm(quadros, canais) {
         return null;
     }
     const bytes = quadros * canais * BYTES_POR_AMOSTRA_FLOAT32;
-    if (!Number.isSafeInteger(bytes) || bytes <= 0) return null;
-    return bytes;
+    return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
 }
 
 /**
- * Orçamento de reprodução: PCM pinado no cache MAIS as cópias de `AudioBuffer` que o contexto de áudio
- * mantém (uma por fonte do plano, Float32 por canal). Avaliar antes de criar os buffers/tocar.
+ * Orçamento de reprodução: PCM pinado + uma cópia `AudioBuffer` Float32 por fonte do plano.
  * @param {{
  *   bytesPcmPinados: number,
  *   fontes: ReadonlyArray<{ quadros: number, canais: number }>,
@@ -211,8 +223,19 @@ export function estimarOrcamentoReproducao(entrada) {
 }
 
 /**
- * Orçamento de render offline: PCM pinado + cópias das fontes em `AudioBuffer` + buffer float de saída
- * (`quadrosSaida * canaisSaida * 4`) + bytes do WAV. Avaliar antes de criar o contexto offline.
+ * Custo fixo de render (PCM pinado + buffers das fontes), sem aplicar teto.
+ * @param {{ bytesPcmPinados: number, fontes: ReadonlyArray<{ quadros: number, canais: number }> }} entrada
+ */
+function custoFixoRender(entrada) {
+    return estimarOrcamentoReproducao({
+        bytesPcmPinados: entrada.bytesPcmPinados,
+        fontes: entrada.fontes,
+        limiteBytesTrabalho: Number.MAX_SAFE_INTEGER,
+    });
+}
+
+/**
+ * Orçamento de render offline: custo fixo + buffer float de saída (`quadrosSaida * canaisSaida * 4`) + bytes do WAV.
  * @param {{
  *   bytesPcmPinados: number,
  *   fontes: ReadonlyArray<{ quadros: number, canais: number }>,
@@ -226,7 +249,7 @@ export function estimarOrcamentoReproducao(entrada) {
  */
 export function estimarOrcamentoRender(entrada) {
     const limite = entrada.limiteBytesTrabalho ?? LIMITE_BYTES_TRABALHO_PCM;
-    const base = estimarOrcamentoReproducao({ bytesPcmPinados: entrada.bytesPcmPinados, fontes: entrada.fontes, limiteBytesTrabalho: Number.MAX_SAFE_INTEGER });
+    const base = custoFixoRender(entrada);
     const saida = estimarBytesPcm(entrada.quadrosSaida, entrada.canaisSaida);
     if (!base.ok || saida === null) {
         return { ok: false, codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO, bytesTotal: null, limite, mensagem: 'Não foi possível estimar a memória do render (metadados inválidos).' };
@@ -245,9 +268,8 @@ export function estimarOrcamentoRender(entrada) {
 }
 
 /**
- * Maior seleção de render (em quadros) que cabe quando as fontes ficam inteiras na memória: a decodificação é da
- * fonte completa, então PCM pinado e cópias em `AudioBuffer` são custo fixo; só a saída float e o WAV crescem
- * com a seleção. `ok: false` quando nem uma seleção mínima cabe depois do custo fixo.
+ * Maior seleção de render (em quadros) que cabe: as fontes são decodificadas inteiras, então PCM pinado e
+ * buffers são custo fixo; só a saída float e o WAV crescem com a seleção.
  * @param {{
  *   bytesPcmPinados: number,
  *   fontes: ReadonlyArray<{ quadros: number, canais: number }>,
@@ -258,7 +280,7 @@ export function estimarOrcamentoRender(entrada) {
  */
 export function calcularMaximoQuadrosRender(entrada) {
     const limite = entrada.limiteBytesTrabalho ?? LIMITE_BYTES_TRABALHO_PCM;
-    const base = estimarOrcamentoReproducao({ bytesPcmPinados: entrada.bytesPcmPinados, fontes: entrada.fontes, limiteBytesTrabalho: Number.MAX_SAFE_INTEGER });
+    const base = custoFixoRender(entrada);
     if (!base.ok) return { ok: false, motivo: 'decode-fontes-completas-nao-cabe', bytesFixos: null };
     const cabecalhoWav = 44;
     const porQuadro = entrada.canaisSaida * BYTES_POR_AMOSTRA_FLOAT32 + entrada.canaisSaida * 2;
@@ -268,13 +290,8 @@ export function calcularMaximoQuadrosRender(entrada) {
 }
 
 /**
- * Estima o orçamento completo de uma operação de decode/conversão ANTES de alocar PCM.
- * Bloqueia explicitamente quando:
- * - formato não é admitido na V1;
- * - arquivo excede o teto de bytes para decode;
- * - taxa, canais ou duração (quadros) são desconhecidos;
- * - memória de trabalho excede o teto mesmo após evicção de entradas não-pinadas.
- *
+ * Orçamento completo de decode/conversão ANTES de alocar PCM. Recusa formato não admitido, arquivo acima
+ * do teto, taxa/canais/quadros desconhecidos e memória de trabalho acima do teto mesmo após evicção.
  * @param {{
  *   bytesArquivo: number,
  *   quadros: number | null | undefined,
@@ -295,17 +312,23 @@ export function estimarOrcamentoDecode(entrada) {
     const limiteBytesArquivo = entrada.limiteBytesArquivo ?? LIMITE_BYTES_ARQUIVO_DECODE;
     const limiteBytesTrabalho = entrada.limiteBytesTrabalho ?? LIMITE_BYTES_TRABALHO_PCM;
     const fatorCopia = entrada.fatorCopia ?? FATOR_COPIA_DECODE_PADRAO;
-    const bytesResidentes = Math.max(0, Number.isFinite(entrada.bytesResidentes) ? /** @type {number} */ (entrada.bytesResidentes) : 0);
-    const bytesResidentesPinados = Math.max(
-        0,
-        Number.isFinite(entrada.bytesResidentesPinados) ? /** @type {number} */ (entrada.bytesResidentesPinados) : 0
-    );
+    const naoNegativo = (/** @type {unknown} */ v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0);
+    const bytesResidentes = naoNegativo(entrada.bytesResidentes);
+    const bytesResidentesPinados = naoNegativo(entrada.bytesResidentesPinados);
     const bytesArquivo = Number.isFinite(entrada.bytesArquivo) && entrada.bytesArquivo >= 0
         ? Math.floor(entrada.bytesArquivo)
         : NaN;
 
-    const baseRecusa = {
-        admitido: false,
+    /**
+     * @param {CodigoRecurso | null} codigo
+     * @param {string | null} mensagem
+     * @param {Partial<ResultadoOrcamentoDecode>} [extra]
+     * @returns {ResultadoOrcamentoDecode}
+     */
+    const resultado = (codigo, mensagem, extra = {}) => ({
+        admitido: codigo === null,
+        codigo,
+        mensagem,
         precisaEviccao: false,
         bytesALiberar: 0,
         bytesArquivo: Number.isFinite(bytesArquivo) ? bytesArquivo : 0,
@@ -318,22 +341,18 @@ export function estimarOrcamentoDecode(entrada) {
         bytesTotalComEviccao: bytesResidentesPinados,
         limiteBytesArquivo,
         limiteBytesTrabalho,
-    };
+        ...extra,
+    });
 
     if (entrada.mimeType !== undefined && !ehFormatoAdmitidoV1(entrada.mimeType)) {
-        return {
-            ...baseRecusa,
-            codigo: CODIGOS_RECURSO.FORMATO_NAO_ADMITIDO,
-            mensagem: `Formato "${entrada.mimeType || 'desconhecido'}" não admitido na V1 do Studio (apenas WAV PCM e MP3).`,
-        };
+        return resultado(CODIGOS_RECURSO.FORMATO_NAO_ADMITIDO, mensagemFormatoNaoAdmitido(entrada.mimeType));
     }
 
     if (!Number.isFinite(bytesArquivo) || bytesArquivo > limiteBytesArquivo) {
-        return {
-            ...baseRecusa,
-            codigo: CODIGOS_RECURSO.ARQUIVO_ACIMA_DO_LIMITE,
-            mensagem: `Arquivo de ${Number.isFinite(bytesArquivo) ? bytesArquivo : 'tamanho desconhecido'} bytes excede o limite de ${limiteBytesArquivo} bytes para decode.`,
-        };
+        return resultado(
+            CODIGOS_RECURSO.ARQUIVO_ACIMA_DO_LIMITE,
+            `Arquivo de ${Number.isFinite(bytesArquivo) ? bytesArquivo : 'tamanho desconhecido'} bytes excede o limite de ${limiteBytesArquivo} bytes para decode.`
+        );
     }
 
     const taxa = entrada.sampleRate;
@@ -341,28 +360,21 @@ export function estimarOrcamentoDecode(entrada) {
     const quadros = entrada.quadros;
 
     if (!ehTaxaAmostragemValida(taxa) || !ehInteiroSeguro(canais) || canais < 1 || !ehDuracaoQuadrosValida(quadros)) {
-        return {
-            ...baseRecusa,
-            codigo: CODIGOS_RECURSO.METADADOS_DESCONHECIDOS,
-            mensagem: 'Taxa de amostragem, canais ou duração desconhecidos: decode bloqueado até inspeção confiável ou conversão externa.',
-        };
+        return resultado(
+            CODIGOS_RECURSO.METADADOS_DESCONHECIDOS,
+            'Taxa de amostragem, canais ou duração desconhecidos: decode bloqueado até inspeção confiável ou conversão externa.'
+        );
     }
 
     const bytesPcmOriginal = estimarBytesPcm(quadros, canais);
     if (bytesPcmOriginal === null) {
-        return {
-            ...baseRecusa,
-            codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
-            mensagem: 'Estimativa PCM excede limites inteiros seguros.',
-        };
+        return resultado(CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO, 'Estimativa PCM excede limites inteiros seguros.');
     }
 
     const taxaAlvo = ehTaxaAmostragemValida(entrada.sampleRateAlvo)
         ? /** @type {number} */ (entrada.sampleRateAlvo)
         : taxa;
-    const quadrosSaida = taxaAlvo === taxa
-        ? quadros
-        : converterComprimentoEntreTaxas(quadros, taxa, taxaAlvo);
+    const quadrosSaida = taxaAlvo === taxa ? quadros : converterComprimentoEntreTaxas(quadros, taxa, taxaAlvo);
     const bytesPcmSaida =
         typeof entrada.bytesSaida === 'number' && Number.isFinite(entrada.bytesSaida) && entrada.bytesSaida >= 0
             ? Math.floor(entrada.bytesSaida)
@@ -372,116 +384,88 @@ export function estimarOrcamentoDecode(entrada) {
     const bytesOperacao = bytesArquivo + bytesDecodeComMargem + bytesPcmSaida;
     const bytesTotalEstimado = bytesResidentes + bytesOperacao;
     const bytesTotalComEviccao = bytesResidentesPinados + bytesOperacao;
-
-    if (bytesTotalComEviccao > limiteBytesTrabalho) {
-        return {
-            admitido: false,
-            codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
-            mensagem: `Memória de trabalho estimada (${bytesTotalComEviccao} bytes com fontes pinadas) excede o teto de ${limiteBytesTrabalho} bytes.`,
-            precisaEviccao: false,
-            bytesALiberar: 0,
-            bytesArquivo,
-            bytesPcmOriginal,
-            bytesDecodeComMargem,
-            bytesPcmSaida,
-            bytesResidentes,
-            bytesResidentesPinados,
-            bytesTotalEstimado,
-            bytesTotalComEviccao,
-            limiteBytesArquivo,
-            limiteBytesTrabalho,
-        };
-    }
-
-    const precisaEviccao = bytesTotalEstimado > limiteBytesTrabalho;
-    return {
-        admitido: true,
-        codigo: null,
-        mensagem: null,
-        precisaEviccao,
-        bytesALiberar: precisaEviccao ? bytesTotalEstimado - limiteBytesTrabalho : 0,
+    const calculados = {
         bytesArquivo,
         bytesPcmOriginal,
         bytesDecodeComMargem,
         bytesPcmSaida,
-        bytesResidentes,
-        bytesResidentesPinados,
         bytesTotalEstimado,
         bytesTotalComEviccao,
-        limiteBytesArquivo,
-        limiteBytesTrabalho,
     };
+
+    if (bytesTotalComEviccao > limiteBytesTrabalho) {
+        return resultado(
+            CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
+            `Memória de trabalho estimada (${bytesTotalComEviccao} bytes com fontes pinadas) excede o teto de ${limiteBytesTrabalho} bytes.`,
+            calculados
+        );
+    }
+
+    const precisaEviccao = bytesTotalEstimado > limiteBytesTrabalho;
+    return resultado(null, null, {
+        ...calculados,
+        precisaEviccao,
+        bytesALiberar: precisaEviccao ? bytesTotalEstimado - limiteBytesTrabalho : 0,
+    });
 }
 
 /**
- * Cria um cache PCM LRU com suporte a pin das fontes em uso pelo transporte/render.
- * Fontes pinadas nunca são evictadas; se o conjunto simultâneo pinado + nova entrada
- * não couber no teto, a inserção é recusada antes de evictar qualquer item.
+ * Cache PCM LRU com pin das fontes em uso pelo transporte/render. Fontes pinadas nunca são evictadas;
+ * se pinadas + nova entrada não couberem no teto, a inserção é recusada antes de evictar qualquer item.
  *
  * @template T
  * @param {{ limiteBytes?: number }} [opcoes={}]
  */
 export function criarCachePcmLru(opcoes = {}) {
-    const limiteBytes =
-        typeof opcoes.limiteBytes === 'number' && Number.isFinite(opcoes.limiteBytes) && opcoes.limiteBytes > 0
-            ? Math.floor(opcoes.limiteBytes)
-            : LIMITE_BYTES_TRABALHO_PCM;
+    const limiteBytes = normalizarLimiteBytes(opcoes.limiteBytes, LIMITE_BYTES_TRABALHO_PCM);
 
-    /**
-     * @typedef {{
-     *   chave: string,
-     *   hash: string,
-     *   sampleRate: number,
-     *   versaoConversor: string,
-     *   bytesPcm: number,
-     *   valor: T,
-     *   pins: Set<string>,
-     * }} ItemCachePcm
-     */
+    /** @typedef {{ hash: string, bytesPcm: number, valor: T, pins: Set<string> }} ItemCachePcm */
 
     /** @type {Map<string, ItemCachePcm>} */
     const entradas = new Map();
 
-    /** @returns {number} */
-    function calcularBytesUsados() {
-        let total = 0;
-        for (const item of entradas.values()) total += item.bytesPcm;
-        return total;
-    }
-
-    /** @returns {number} */
-    function calcularBytesPinados() {
-        let total = 0;
-        for (const item of entradas.values()) {
-            if (item.pins.size > 0) total += item.bytesPcm;
-        }
-        return total;
-    }
-
-    /**
-     * Obtém um valor do cache e o promove como mais recentemente usado (LRU).
-     * @param {string} chave
-     * @returns {T | null}
-     */
-    function obter(chave) {
+    /** @param {string} chave */
+    function promover(chave) {
         const item = entradas.get(chave);
         if (!item) return null;
         entradas.delete(chave);
         entradas.set(chave, item);
-        return item.valor;
+        return item;
+    }
+
+    function obterResumo() {
+        let bytesUsados = 0;
+        let bytesPinados = 0;
+        let totalPinadas = 0;
+        for (const item of entradas.values()) {
+            bytesUsados += item.bytesPcm;
+            if (item.pins.size > 0) {
+                bytesPinados += item.bytesPcm;
+                totalPinadas += 1;
+            }
+        }
+        return { limiteBytes, bytesUsados, bytesPinados, totalEntradas: entradas.size, totalPinadas };
     }
 
     /**
-     * Verifica existência sem alterar ordem LRU.
+     * Obtém um valor e o promove como mais recentemente usado.
      * @param {string} chave
-     * @returns {boolean}
+     * @returns {T | null}
+     */
+    function obter(chave) {
+        return promover(chave)?.valor ?? null;
+    }
+
+    /**
+     * Verifica existência sem alterar a ordem LRU.
+     * @param {string} chave
      */
     function possui(chave) {
         return entradas.has(chave);
     }
 
     /**
-     * Pina uma chave para um dono específico (ex.: `'transporte-1'` ou `'render-2'`).
+     * Pina uma chave para um dono (ex.: `'transporte-1'`, `'render-2'`).
      * @param {string} chave
      * @param {string} donoId
      * @returns {boolean}
@@ -490,14 +474,11 @@ export function criarCachePcmLru(opcoes = {}) {
         const item = entradas.get(chave);
         if (!item || !donoId) return false;
         item.pins.add(donoId);
-        // Promove no LRU
-        entradas.delete(chave);
-        entradas.set(chave, item);
+        promover(chave);
         return true;
     }
 
     /**
-     * Remove o pin de um dono específico sobre a chave.
      * @param {string} chave
      * @param {string} donoId
      * @returns {boolean}
@@ -509,16 +490,7 @@ export function criarCachePcmLru(opcoes = {}) {
     }
 
     /**
-     * Verifica se a entrada está pinada por ao menos um dono.
-     * @param {string} chave
-     * @returns {boolean}
-     */
-    function estaPinada(chave) {
-        return (entradas.get(chave)?.pins.size ?? 0) > 0;
-    }
-
-    /**
-     * Insere ou atualiza uma entrada no cache respeitando o teto de bytes e os pins ativos.
+     * Insere ou atualiza uma entrada respeitando o teto de bytes e os pins ativos.
      * @param {{
      *   chave: string,
      *   hash: string,
@@ -531,154 +503,52 @@ export function criarCachePcmLru(opcoes = {}) {
      * @returns {{ ok: boolean, codigo: CodigoRecurso | null, mensagem: string | null, evictadas: string[], bytesUsados: number, bytesPinados: number }}
      */
     function inserir(dados) {
-        const bytesPcm = Number.isFinite(dados.bytesPcm) && dados.bytesPcm > 0
-            ? Math.floor(dados.bytesPcm)
-            : NaN;
+        const bytesPcm = Number.isFinite(dados.bytesPcm) && dados.bytesPcm > 0 ? Math.floor(dados.bytesPcm) : NaN;
+        const { bytesUsados: usadosAntes, bytesPinados: pinadosAntes } = obterResumo();
+
+        /** @param {CodigoRecurso} codigo @param {string} mensagem */
+        const recusa = (codigo, mensagem) => ({
+            ok: false, codigo, mensagem, evictadas: [], bytesUsados: usadosAntes, bytesPinados: pinadosAntes,
+        });
 
         if (!Number.isFinite(bytesPcm) || bytesPcm > limiteBytes) {
-            return {
-                ok: false,
-                codigo: CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
-                mensagem: `Variante PCM (${dados.bytesPcm} bytes) excede o limite total do cache (${limiteBytes} bytes).`,
-                evictadas: [],
-                bytesUsados: calcularBytesUsados(),
-                bytesPinados: calcularBytesPinados(),
-            };
+            return recusa(
+                CODIGOS_RECURSO.ORCAMENTO_EXCEDIDO,
+                `Variante PCM (${dados.bytesPcm} bytes) excede o limite total do cache (${limiteBytes} bytes).`
+            );
         }
 
         const existente = entradas.get(dados.chave);
-        const bytesExistentePinado = existente && existente.pins.size > 0 ? existente.bytesPcm : 0;
-        const bytesPinadosSemEsta = calcularBytesPinados() - bytesExistentePinado;
-
+        const bytesPinadosSemEsta = pinadosAntes - (existente && existente.pins.size > 0 ? existente.bytesPcm : 0);
         if (bytesPinadosSemEsta + bytesPcm > limiteBytes) {
-            return {
-                ok: false,
-                codigo: CODIGOS_RECURSO.CACHE_PINADO_EXCEDIDO,
-                mensagem: `Conjunto simultâneo pinado (${bytesPinadosSemEsta} bytes) + nova fonte (${bytesPcm} bytes) excede o limite de ${limiteBytes} bytes.`,
-                evictadas: [],
-                bytesUsados: calcularBytesUsados(),
-                bytesPinados: calcularBytesPinados(),
-            };
+            return recusa(
+                CODIGOS_RECURSO.CACHE_PINADO_EXCEDIDO,
+                `Conjunto simultâneo pinado (${bytesPinadosSemEsta} bytes) + nova fonte (${bytesPcm} bytes) excede o limite de ${limiteBytes} bytes.`
+            );
         }
 
-        const pinsPreservados = existente ? new Set(existente.pins) : new Set();
-        if (dados.donoPin) {
-            pinsPreservados.add(dados.donoPin);
-        }
-
-        if (existente) {
-            entradas.delete(dados.chave);
-        }
+        const pins = new Set(existente?.pins);
+        if (dados.donoPin) pins.add(dados.donoPin);
+        entradas.delete(dados.chave);
 
         /** @type {string[]} */
         const evictadas = [];
-        let usados = calcularBytesUsados();
-
-        if (usados + bytesPcm > limiteBytes) {
-            for (const [chaveCandidata, item] of entradas.entries()) {
-                if (usados + bytesPcm <= limiteBytes) break;
-                if (item.pins.size > 0) continue;
-                entradas.delete(chaveCandidata);
-                usados -= item.bytesPcm;
-                evictadas.push(chaveCandidata);
-            }
+        let usados = obterResumo().bytesUsados;
+        for (const [chaveCandidata, item] of entradas) {
+            if (usados + bytesPcm <= limiteBytes) break;
+            if (item.pins.size > 0) continue;
+            entradas.delete(chaveCandidata);
+            usados -= item.bytesPcm;
+            evictadas.push(chaveCandidata);
         }
 
-        entradas.set(dados.chave, {
-            chave: dados.chave,
-            hash: dados.hash,
-            sampleRate: dados.sampleRate,
-            versaoConversor: dados.versaoConversor,
-            bytesPcm,
-            valor: dados.valor,
-            pins: pinsPreservados,
-        });
+        entradas.set(dados.chave, { hash: dados.hash, bytesPcm, valor: dados.valor, pins });
 
-        return {
-            ok: true,
-            codigo: null,
-            mensagem: null,
-            evictadas,
-            bytesUsados: calcularBytesUsados(),
-            bytesPinados: calcularBytesPinados(),
-        };
+        const { bytesUsados, bytesPinados } = obterResumo();
+        return { ok: true, codigo: null, mensagem: null, evictadas, bytesUsados, bytesPinados };
     }
 
-    /**
-     * Remove uma entrada específica do cache (recusa se estiver pinada, salvo `forcar: true`).
-     * @param {string} chave
-     * @param {{ forcar?: boolean }} [opcoesRemocao={}]
-     * @returns {boolean}
-     */
-    function remover(chave, opcoesRemocao = {}) {
-        const item = entradas.get(chave);
-        if (!item) return false;
-        if (item.pins.size > 0 && !opcoesRemocao.forcar) return false;
-        return entradas.delete(chave);
-    }
-
-    /**
-     * Remove todas as variantes associadas a um hash (respeitando pins salvo `forcar: true`).
-     * @param {string} hash
-     * @param {{ forcar?: boolean }} [opcoesRemocao={}]
-     * @returns {number}
-     */
-    function removerPorHash(hash, opcoesRemocao = {}) {
-        let removidas = 0;
-        for (const [chave, item] of [...entradas.entries()]) {
-            if (item.hash !== hash) continue;
-            if (item.pins.size > 0 && !opcoesRemocao.forcar) continue;
-            entradas.delete(chave);
-            removidas += 1;
-        }
-        return removidas;
-    }
-
-    /**
-     * Retorna resumo de ocupação do cache PCM.
-     */
-    function obterResumo() {
-        let bytesUsados = 0;
-        let bytesPinados = 0;
-        let totalPinadas = 0;
-        for (const item of entradas.values()) {
-            bytesUsados += item.bytesPcm;
-            if (item.pins.size > 0) {
-                bytesPinados += item.bytesPcm;
-                totalPinadas += 1;
-            }
-        }
-        return {
-            limiteBytes,
-            bytesUsados,
-            bytesPinados,
-            totalEntradas: entradas.size,
-            totalPinadas,
-        };
-    }
-
-    /** @returns {string[]} */
-    function listarChaves() {
-        return [...entradas.keys()];
-    }
-
-    function limpar() {
-        entradas.clear();
-    }
-
-    return Object.freeze({
-        obter,
-        possui,
-        pinar,
-        despinar,
-        estaPinada,
-        inserir,
-        remover,
-        removerPorHash,
-        obterResumo,
-        listarChaves,
-        limpar,
-    });
+    return Object.freeze({ obter, possui, pinar, despinar, inserir, obterResumo });
 }
 
 /**
@@ -687,13 +557,13 @@ export function criarCachePcmLru(opcoes = {}) {
  * @param {number} offset
  * @returns {string}
  */
-function lerFourCC(bytes, offset) {
+export function lerFourCC(bytes, offset) {
     return String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
 }
 
 /**
- * Inspeciona o cabeçalho de um arquivo WAV PCM (RIFF/WAVE) sem decodificar as amostras.
- * Suporta PCM inteiro (`audioFormat = 1`, 8/16/24/32-bit) e IEEE Float (`audioFormat = 3`, 32-bit).
+ * Inspeciona o cabeçalho de um WAV (RIFF/WAVE) sem decodificar amostras. Suporta PCM inteiro
+ * (`audioFormat = 1`, 8/16/24/32-bit) e IEEE Float (`audioFormat = 3`, 32-bit).
  * @param {Uint8Array} bytes
  * @returns {ResultadoInspecaoWav}
  */
@@ -718,23 +588,13 @@ export function inspecionarCabecalhoWav(bytes) {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 44) {
         return falha(CODIGOS_RECURSO.WAV_INVALIDO, 'Arquivo WAV menor que o cabeçalho mínimo de 44 bytes.');
     }
-
     if (lerFourCC(bytes, 0) !== 'RIFF' || lerFourCC(bytes, 8) !== 'WAVE') {
         return falha(CODIGOS_RECURSO.WAV_INVALIDO, 'Assinatura RIFF/WAVE ausente.');
     }
 
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-
-    /** @type {number | null} */
-    let audioFormat = null;
-    /** @type {number | null} */
-    let channels = null;
-    /** @type {number | null} */
-    let sampleRate = null;
-    /** @type {number | null} */
-    let blockAlign = null;
-    /** @type {number | null} */
-    let bitsPerSample = null;
+    /** @type {{ audioFormat: number, channels: number, sampleRate: number, blockAlign: number, bitsPerSample: number } | null} */
+    let fmt = null;
     /** @type {number | null} */
     let dataOffset = null;
     /** @type {number | null} */
@@ -750,11 +610,13 @@ export function inspecionarCabecalhoWav(bytes) {
             if (chunkSize < 16 || payloadOffset + 16 > bytes.byteLength) {
                 return falha(CODIGOS_RECURSO.WAV_INVALIDO, 'Chunk fmt truncado no arquivo WAV.');
             }
-            audioFormat = view.getUint16(payloadOffset, true);
-            channels = view.getUint16(payloadOffset + 2, true);
-            sampleRate = view.getUint32(payloadOffset + 4, true);
-            blockAlign = view.getUint16(payloadOffset + 12, true);
-            bitsPerSample = view.getUint16(payloadOffset + 14, true);
+            fmt = {
+                audioFormat: view.getUint16(payloadOffset, true),
+                channels: view.getUint16(payloadOffset + 2, true),
+                sampleRate: view.getUint32(payloadOffset + 4, true),
+                blockAlign: view.getUint16(payloadOffset + 12, true),
+                bitsPerSample: view.getUint16(payloadOffset + 14, true),
+            };
         } else if (chunkId === 'data') {
             dataOffset = payloadOffset;
             dataBytes = Math.min(chunkSize, Math.max(0, bytes.byteLength - payloadOffset));
@@ -762,16 +624,15 @@ export function inspecionarCabecalhoWav(bytes) {
         }
 
         // Chunks RIFF são alinhados em 2 bytes
-        const avanco = chunkSize + (chunkSize % 2);
-        if (avanco < 0 || payloadOffset + avanco <= offset) break;
-        offset = payloadOffset + avanco;
+        offset = payloadOffset + chunkSize + (chunkSize % 2);
     }
 
-    if (audioFormat === null || channels === null || sampleRate === null || bitsPerSample === null || blockAlign === null) {
+    if (fmt === null) {
         return falha(CODIGOS_RECURSO.WAV_INVALIDO, 'Chunk fmt ausente no arquivo WAV.');
     }
+    const { audioFormat, channels, sampleRate, blockAlign, bitsPerSample } = fmt;
 
-    const ehPcmInteiro = audioFormat === 1 && (bitsPerSample === 8 || bitsPerSample === 16 || bitsPerSample === 24 || bitsPerSample === 32);
+    const ehPcmInteiro = audioFormat === 1 && [8, 16, 24, 32].includes(bitsPerSample);
     const ehFloat32 = audioFormat === 3 && bitsPerSample === 32;
     if (!ehPcmInteiro && !ehFloat32) {
         return falha(
@@ -779,11 +640,9 @@ export function inspecionarCabecalhoWav(bytes) {
             `Formato WAV não suportado (audioFormat=${audioFormat}, bitsPerSample=${bitsPerSample}). Apenas PCM 8/16/24/32-bit ou Float 32-bit.`
         );
     }
-
     if (channels < 1 || sampleRate < 1 || blockAlign < 1) {
         return falha(CODIGOS_RECURSO.WAV_INVALIDO, 'Parâmetros de canais, taxa ou blockAlign inválidos no cabeçalho WAV.');
     }
-
     if (dataOffset === null || dataBytes === null) {
         return falha(CODIGOS_RECURSO.WAV_INVALIDO, 'Chunk data ausente no arquivo WAV.');
     }
@@ -811,7 +670,7 @@ export function inspecionarCabecalhoWav(bytes) {
     };
 }
 
-// Tabelas MPEG para inspeção leve de cabeçalho MP3 (Layer III)
+// Tabelas MPEG Layer III, indexadas pelos bits do cabeçalho de frame.
 const TAXAS_MPEG1 = [44100, 48000, 32000];
 const TAXAS_MPEG2 = [22050, 24000, 16000];
 const TAXAS_MPEG25 = [11025, 12000, 8000];
@@ -819,38 +678,37 @@ const BITRATES_MPEG1_L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 22
 const BITRATES_MPEG2_L3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0];
 
 /**
- * Inspeciona cabeçalho leve de um arquivo MP3 (ID3v2 + primeiro frame MPEG + Xing/Info se existir)
- * sem decodificar o áudio inteiro.
+ * Inspeção leve de MP3: pula ID3v2, lê o primeiro frame MPEG e a tag Xing/Info quando existe.
  * @param {Uint8Array} bytes
  * @returns {ResultadoInspecaoMp3}
  */
 export function inspecionarCabecalhoMp3(bytes) {
-    const falha = (/** @type {string} */ mensagem) => ({
+    /** @type {(parcial: Partial<ResultadoInspecaoMp3>) => ResultadoInspecaoMp3} */
+    const resultado = (parcial) => ({
         ok: false,
-        codigo: CODIGOS_RECURSO.MP3_SEM_CABECALHO_VALIDO,
-        mensagem,
-        confianca: /** @type {const} */ ('desconhecido'),
-        mimeType: /** @type {const} */ ('audio/mpeg'),
+        codigo: null,
+        mensagem: null,
+        confianca: 'desconhecido',
+        mimeType: 'audio/mpeg',
         sampleRate: null,
         channels: null,
         bitrateKbps: null,
         originalFrames: null,
         durationSeconds: null,
-        origemDuracao: /** @type {const} */ ('desconhecido'),
+        origemDuracao: 'desconhecido',
+        ...parcial,
     });
+    const falha = (/** @type {string} */ mensagem) =>
+        resultado({ codigo: CODIGOS_RECURSO.MP3_SEM_CABECALHO_VALIDO, mensagem });
 
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 4) {
         return falha('Arquivo MP3 curto demais para conter cabeçalho MPEG.');
     }
 
     let inicioAudio = 0;
-    // Pula tag ID3v2 se presente
-    if (bytes.byteLength >= 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+    if (bytes.byteLength >= 10 && lerFourCC(bytes, 0).startsWith('ID3')) {
         const tamanhoTag =
-            ((bytes[6] & 0x7f) << 21) |
-            ((bytes[7] & 0x7f) << 14) |
-            ((bytes[8] & 0x7f) << 7) |
-            (bytes[9] & 0x7f);
+            ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
         inicioAudio = 10 + tamanhoTag;
     }
 
@@ -864,10 +722,8 @@ export function inspecionarCabecalhoMp3(bytes) {
         const taxaIdx = (bytes[i + 2] >> 2) & 0x03;
         const channelMode = (bytes[i + 3] >> 6) & 0x03;
 
-        // Exige versão válida (!= 1), Layer III (layerBits === 1), taxa válida (!= 3)
-        if (versaoBits === 1 || layerBits !== 1 || taxaIdx === 3 || bitrateIdx === 0 || bitrateIdx === 15) {
-            continue;
-        }
+        // Exige versão válida (!= 1), Layer III, taxa válida e bitrate nem livre nem inválido
+        if (versaoBits === 1 || layerBits !== 1 || taxaIdx === 3 || bitrateIdx === 0 || bitrateIdx === 15) continue;
 
         const ehMpeg1 = versaoBits === 3;
         const sampleRate = ehMpeg1
@@ -877,85 +733,70 @@ export function inspecionarCabecalhoMp3(bytes) {
         const channels = channelMode === 3 ? 1 : 2;
         const amostrasPorFrame = ehMpeg1 ? 1152 : 576;
 
-        // Procura cabeçalho Xing/Info para contagem de frames VBR/CBR
-        const sideInfoSize = ehMpeg1 ? (channels === 1 ? 17 : 32) : (channels === 1 ? 9 : 17);
-        const xingOffset = i + 4 + sideInfoSize;
-
-        if (xingOffset + 12 <= bytes.byteLength) {
-            const tag = lerFourCC(bytes, xingOffset);
-            if (tag === 'Xing' || tag === 'Info') {
-                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-                const flags = view.getUint32(xingOffset + 4, false);
-                if ((flags & 0x01) !== 0) {
-                    const totalFramesMpeg = view.getUint32(xingOffset + 8, false);
-                    if (totalFramesMpeg > 0) {
-                        const originalFrames = totalFramesMpeg * amostrasPorFrame;
-                        return {
-                            ok: true,
-                            codigo: null,
-                            mensagem: null,
-                            confianca: 'declarado',
-                            mimeType: 'audio/mpeg',
-                            sampleRate,
-                            channels,
-                            bitrateKbps,
-                            originalFrames,
-                            durationSeconds: originalFrames / sampleRate,
-                            origemDuracao: 'xing-info',
-                        };
-                    }
-                }
-            }
-        }
-
-        // Fallback leve: estimativa CBR baseada no tamanho restante do payload
-        const bytesPayload = Math.max(0, bytes.byteLength - i);
-        const duracaoEstimada = bitrateKbps > 0 ? (bytesPayload * 8) / (bitrateKbps * 1000) : null;
-        const originalFrames = duracaoEstimada && duracaoEstimada > 0
-            ? Math.max(1, Math.round(duracaoEstimada * sampleRate))
-            : null;
-
-        return {
+        /** @param {number | null} originalFrames @param {'xing-info' | 'estimado-cbr'} origem */
+        const sucesso = (originalFrames, origem) => resultado({
             ok: true,
-            codigo: null,
-            mensagem: null,
             confianca: originalFrames ? 'declarado' : 'desconhecido',
-            mimeType: 'audio/mpeg',
             sampleRate,
             channels,
             bitrateKbps,
             originalFrames,
             durationSeconds: originalFrames ? originalFrames / sampleRate : null,
-            origemDuracao: originalFrames ? 'estimado-cbr' : 'desconhecido',
-        };
+            origemDuracao: originalFrames ? origem : 'desconhecido',
+        });
+
+        // Xing/Info (contagem de frames VBR/CBR) fica após o side info
+        const sideInfoSize = ehMpeg1 ? (channels === 1 ? 17 : 32) : (channels === 1 ? 9 : 17);
+        const xingOffset = i + 4 + sideInfoSize;
+        if (xingOffset + 12 <= bytes.byteLength) {
+            const tag = lerFourCC(bytes, xingOffset);
+            if (tag === 'Xing' || tag === 'Info') {
+                const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                const temFrames = (view.getUint32(xingOffset + 4, false) & 0x01) !== 0;
+                const totalFramesMpeg = temFrames ? view.getUint32(xingOffset + 8, false) : 0;
+                if (totalFramesMpeg > 0) return sucesso(totalFramesMpeg * amostrasPorFrame, 'xing-info');
+            }
+        }
+
+        // Fallback leve: estimativa CBR pelo tamanho restante
+        const duracaoEstimada = (Math.max(0, bytes.byteLength - i) * 8) / (bitrateKbps * 1000);
+        return sucesso(duracaoEstimada > 0 ? Math.max(1, Math.round(duracaoEstimada * sampleRate)) : null, 'estimado-cbr');
     }
 
     return falha('Não foi possível localizar cabeçalho de frame MPEG Layer III válido.');
 }
 
 /**
- * Inspeciona metadados de uma fonte de áudio sem decodificação completa,
- * distinguindo explicitamente metadados declarados vs. verificados.
- *
+ * @param {MetadadosTempoAudio} preferido
+ * @param {MetadadosTempoAudio} reserva
+ * @returns {MetadadosTempoAudio}
+ */
+function mesclarMetadados(preferido, reserva) {
+    return {
+        sampleRate: preferido.sampleRate ?? reserva.sampleRate,
+        channels: preferido.channels ?? reserva.channels,
+        originalFrames: preferido.originalFrames ?? reserva.originalFrames,
+        durationSeconds: preferido.durationSeconds ?? reserva.durationSeconds,
+    };
+}
+
+/**
+ * Inspeciona metadados de uma fonte sem decode completo, distinguindo declarados de verificados.
  * @param {Uint8Array} bytes
  * @param {{ mimeType: string, declarados?: Partial<MetadadosTempoAudio> | null }} opcoes
  * @returns {ResultadoInspecaoFonte}
  */
 export function inspecionarMetadadosAudio(bytes, opcoes) {
     const mime = normalizarMimeBasico(opcoes.mimeType);
-    const declaradosEntrada = opcoes.declarados ?? {};
+    const entrada = opcoes.declarados ?? {};
+    const positivo = (/** @type {unknown} */ v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
 
     /** @type {MetadadosTempoAudio} */
     const declaradosBase = {
-        sampleRate: ehTaxaAmostragemValida(declaradosEntrada.sampleRate) ? declaradosEntrada.sampleRate : null,
-        channels: ehInteiroSeguro(declaradosEntrada.channels) && declaradosEntrada.channels > 0 ? declaradosEntrada.channels : null,
-        originalFrames: ehDuracaoQuadrosValida(declaradosEntrada.originalFrames) ? declaradosEntrada.originalFrames : null,
-        durationSeconds:
-            typeof declaradosEntrada.durationSeconds === 'number' &&
-            Number.isFinite(declaradosEntrada.durationSeconds) &&
-            declaradosEntrada.durationSeconds > 0
-                ? declaradosEntrada.durationSeconds
-                : null,
+        sampleRate: ehTaxaAmostragemValida(entrada.sampleRate) ? entrada.sampleRate : null,
+        channels: ehInteiroSeguro(entrada.channels) && entrada.channels > 0 ? entrada.channels : null,
+        originalFrames: ehDuracaoQuadrosValida(entrada.originalFrames) ? entrada.originalFrames : null,
+        durationSeconds: positivo(entrada.durationSeconds),
     };
 
     if (!ehFormatoAdmitidoV1(mime)) {
@@ -966,80 +807,44 @@ export function inspecionarMetadadosAudio(bytes, opcoes) {
             declarados: declaradosBase,
             verificados: null,
             codigo: CODIGOS_RECURSO.FORMATO_NAO_ADMITIDO,
-            mensagem: `Formato "${mime || 'desconhecido'}" não admitido na V1 do Studio (apenas WAV PCM e MP3).`,
+            mensagem: mensagemFormatoNaoAdmitido(mime),
         };
     }
 
-    if (mime === 'audio/wav') {
-        const wav = inspecionarCabecalhoWav(bytes);
-        if (!wav.ok) {
-            return {
-                formatoAdmitido: true,
-                mimeType: 'audio/wav',
-                confianca: 'desconhecido',
-                declarados: declaradosBase,
-                verificados: null,
-                codigo: wav.codigo,
-                mensagem: wav.mensagem,
-                detalhesWav: wav,
-            };
-        }
+    const ehWav = mime === 'audio/wav';
+    const detalhes = ehWav ? inspecionarCabecalhoWav(bytes) : inspecionarCabecalhoMp3(bytes);
+    const chaveDetalhes = ehWav ? 'detalhesWav' : 'detalhesMp3';
 
-        /** @type {MetadadosTempoAudio} */
-        const verificados = {
-            sampleRate: wav.sampleRate,
-            channels: wav.channels,
-            originalFrames: wav.originalFrames,
-            durationSeconds: wav.durationSeconds,
-        };
-
+    if (!detalhes.ok) {
         return {
             formatoAdmitido: true,
-            mimeType: 'audio/wav',
-            confianca: 'verificado',
-            declarados: {
-                sampleRate: declaradosBase.sampleRate ?? wav.sampleRate,
-                channels: declaradosBase.channels ?? wav.channels,
-                originalFrames: declaradosBase.originalFrames ?? wav.originalFrames,
-                durationSeconds: declaradosBase.durationSeconds ?? wav.durationSeconds,
-            },
-            verificados,
-            codigo: null,
-            mensagem: null,
-            detalhesWav: wav,
-        };
-    }
-
-    // MP3: cabeçalho fornece metadados declarados/estimados; verificação exata só ocorre após decode completo.
-    const mp3 = inspecionarCabecalhoMp3(bytes);
-    if (!mp3.ok) {
-        return {
-            formatoAdmitido: true,
-            mimeType: 'audio/mpeg',
+            mimeType: mime,
             confianca: 'desconhecido',
             declarados: declaradosBase,
             verificados: null,
-            codigo: mp3.codigo,
-            mensagem: mp3.mensagem,
-            detalhesMp3: mp3,
+            codigo: detalhes.codigo,
+            mensagem: detalhes.mensagem,
+            [chaveDetalhes]: detalhes,
         };
     }
 
+    // WAV: o cabeçalho é verificado e os declarados têm precedência. MP3: o cabeçalho só declara/estima;
+    // a verificação exata ocorre após o decode completo.
     return {
         formatoAdmitido: true,
-        mimeType: 'audio/mpeg',
-        confianca: mp3.confianca,
-        declarados: {
-            sampleRate: mp3.sampleRate ?? declaradosBase.sampleRate,
-            channels: mp3.channels ?? declaradosBase.channels,
-            originalFrames: mp3.originalFrames ?? declaradosBase.originalFrames,
-            durationSeconds: mp3.durationSeconds ?? declaradosBase.durationSeconds,
-        },
-        verificados: null,
+        mimeType: mime,
+        confianca: detalhes.confianca,
+        declarados: ehWav ? mesclarMetadados(declaradosBase, detalhes) : mesclarMetadados(detalhes, declaradosBase),
+        verificados: ehWav
+            ? {
+                sampleRate: detalhes.sampleRate,
+                channels: detalhes.channels,
+                originalFrames: detalhes.originalFrames,
+                durationSeconds: detalhes.durationSeconds,
+            }
+            : null,
         codigo: null,
         mensagem: null,
-        detalhesMp3: mp3,
+        [chaveDetalhes]: detalhes,
     };
 }
-
-export { TAXA_AMOSTRAGEM_PADRAO };

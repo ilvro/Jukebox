@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     clearSongStateRegistryForTests,
@@ -8,7 +8,6 @@ import {
 } from '../song-state.mjs';
 import {
     CODIGOS_ERRO_MIDIA,
-    LIMITE_BYTES_LEITURA_HASH_PADRAO,
     MOTIVO_PENDENCIA_MIDIA,
     STATUS_MIDIA,
     calcularSha256Bytes,
@@ -23,30 +22,28 @@ import {
     listarFaixasBiblioteca,
 } from '../studio/biblioteca.js';
 
-/** Cria um cabeçalho mínimo RIFF/WAVE válido seguido de payload arbitrário. */
+beforeEach(clearSongStateRegistryForTests);
+afterEach(clearSongStateRegistryForTests);
+
+/** Cabeçalho RIFF/WAVE mínimo seguido de payload arbitrário. */
 function criarBytesWav(payloadTexto) {
     const payload = new TextEncoder().encode(payloadTexto);
     const bytes = new Uint8Array(12 + payload.length);
-    // "RIFF"
-    bytes.set([0x52, 0x49, 0x46, 0x46], 0);
-    // tamanho placeholder
-    bytes.set([0x24, 0x00, 0x00, 0x00], 4);
-    // "WAVE"
-    bytes.set([0x57, 0x41, 0x56, 0x45], 8);
+    bytes.set([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45], 0); // RIFF, tamanho, WAVE
     bytes.set(payload, 12);
     return bytes;
 }
 
-/** Cria bytes com assinatura ID3 (MP3) seguidos de payload arbitrário. */
+/** Assinatura ID3 (MP3) seguida de payload arbitrário. */
 function criarBytesMp3(payloadTexto) {
     const payload = new TextEncoder().encode(payloadTexto);
     const bytes = new Uint8Array(3 + payload.length);
-    bytes.set([0x49, 0x44, 0x33], 0); // "ID3"
+    bytes.set([0x49, 0x44, 0x33], 0);
     bytes.set(payload, 3);
     return bytes;
 }
 
-/** Cria um objeto Blob/File com propriedade `name` preservada. */
+/** Blob com propriedade `name` preservada, como um File. */
 function criarArquivoFake(bytes, nome, mimeType = '') {
     const blob = new Blob([bytes], { type: mimeType });
     Object.defineProperty(blob, 'name', { value: nome, configurable: true });
@@ -54,18 +51,12 @@ function criarArquivoFake(bytes, nome, mimeType = '') {
 }
 
 test('mesmo nome com conteúdos diferentes gera hashes diferentes e dois blobs distintos sem colisão', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
-
     const bytesA = criarBytesMp3('batalha-versao-A');
     const bytesB = criarBytesMp3('batalha-versao-B');
 
-    registerSongState('song-a', {
-        audioFile: criarArquivoFake(bytesA, 'batalha.mp3', 'audio/mpeg'),
-    });
-    registerSongState('song-b', {
-        audioFile: criarArquivoFake(bytesB, 'batalha.mp3', 'audio/mpeg'),
-    });
+    registerSongState('song-a', { audioFile: criarArquivoFake(bytesA, 'batalha.mp3', 'audio/mpeg') });
+    registerSongState('song-b', { audioFile: criarArquivoFake(bytesB, 'batalha.mp3', 'audio/mpeg') });
 
     const resA = await importarFaixaDaBiblioteca('song-a', { registroMidias: registro });
     const resB = await importarFaixaDaBiblioteca('song-b', { registroMidias: registro });
@@ -77,121 +68,79 @@ test('mesmo nome com conteúdos diferentes gera hashes diferentes e dois blobs d
     assert.equal(resA.deduplicada, false);
     assert.equal(resB.deduplicada, false);
     assert.equal(registro.contarBlobs(), 2);
-
-    const hashEsperadoA = await calcularSha256Bytes(bytesA);
-    const hashEsperadoB = await calcularSha256Bytes(bytesB);
-    assert.equal(resA.midia.hash, hashEsperadoA);
-    assert.equal(resB.midia.hash, hashEsperadoB);
-
-    clearSongStateRegistryForTests();
+    assert.equal(resA.midia.hash, await calcularSha256Bytes(bytesA));
+    assert.equal(resB.midia.hash, await calcularSha256Bytes(bytesB));
 });
 
 test('conteúdo igual com nomes diferentes compartilha mesmo hash e deduplica blob em memória', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
-
     const bytesComuns = criarBytesWav('taverna-acustica-identica');
 
-    registerSongState('song-1', {
-        audioFile: criarArquivoFake(bytesComuns, 'taverna-v1.wav', 'audio/wav'),
-    });
-    registerSongState('song-2', {
-        audioFile: criarArquivoFake(bytesComuns, 'estalagem-copia.wav', 'audio/wav'),
-    });
+    registerSongState('song-1', { audioFile: criarArquivoFake(bytesComuns, 'taverna-v1.wav', 'audio/wav') });
+    registerSongState('song-2', { audioFile: criarArquivoFake(bytesComuns, 'estalagem-copia.wav', 'audio/wav') });
 
     const res1 = await importarFaixaDaBiblioteca('song-1', { registroMidias: registro });
     const res2 = await importarFaixaDaBiblioteca('song-2', { registroMidias: registro });
 
-    assert.equal(res1.midia.status, STATUS_MIDIA.DISPONIVEL);
-    assert.equal(res2.midia.status, STATUS_MIDIA.DISPONIVEL);
     assert.equal(res1.midia.hash, res2.midia.hash);
     assert.equal(res1.midia.blob, res2.midia.blob);
     assert.equal(res1.deduplicada, false);
     assert.equal(res2.deduplicada, true);
     assert.equal(registro.contarBlobs(), 1);
     assert.deepEqual(res2.midia.nomesConhecidos, ['taverna-v1.wav', 'estalagem-copia.wav']);
-
-    clearSongStateRegistryForTests();
 });
 
 test('FileSystemFileHandle com permissão negada falha explicitamente sem corromper estado', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
     let getFileChamado = false;
-
-    const handleNegado = {
-        name: 'masmorra.wav',
-        async queryPermission() {
-            return 'prompt';
-        },
-        async requestPermission() {
-            return 'denied';
-        },
-        async getFile() {
-            getFileChamado = true;
-            return criarArquivoFake(criarBytesWav('nao-deveria-ler'), 'masmorra.wav', 'audio/wav');
-        },
-    };
 
     registerSongState('song-handle-negado', {
         audioFile: null,
         audioSource: null,
-        audioFileHandle: handleNegado,
+        audioFileHandle: {
+            name: 'masmorra.wav',
+            async queryPermission() { return 'prompt'; },
+            async requestPermission() { return 'denied'; },
+            async getFile() {
+                getFileChamado = true;
+                return criarArquivoFake(criarBytesWav('nao-deveria-ler'), 'masmorra.wav', 'audio/wav');
+            },
+        },
     });
-
-    await assert.rejects(
-        () => importarFaixaDaBiblioteca('song-handle-negado', { registroMidias: registro }),
-        (erro) => {
-            assert.ok(erro instanceof ErroBibliotecaStudio);
-            assert.equal(erro.codigo, CODIGOS_ERRO_BIBLIOTECA.PERMISSAO_HANDLE_NEGADA);
-            return true;
-        }
-    );
-
-    assert.equal(getFileChamado, false);
-    assert.equal(registro.contarBlobs(), 0);
-    assert.equal(registro.listarPendentes().length, 0);
-    assert.equal(getSongState('song-handle-negado')?.audio, null);
-
-    // Também cobre NotAllowedError lançado diretamente por getFile()
+    // NotAllowedError lançado diretamente por getFile()
     registerSongState('song-handle-not-allowed', {
         audioFile: null,
         audioSource: null,
         audioFileHandle: {
             name: 'restrito.mp3',
             async getFile() {
-                const err = new Error('Permission denied');
-                err.name = 'NotAllowedError';
-                throw err;
+                throw Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
             },
         },
     });
 
-    await assert.rejects(
-        () => importarFaixaDaBiblioteca('song-handle-not-allowed', { registroMidias: registro }),
-        (erro) => erro instanceof ErroBibliotecaStudio && erro.codigo === CODIGOS_ERRO_BIBLIOTECA.PERMISSAO_HANDLE_NEGADA
-    );
-    assert.equal(registro.contarBlobs(), 0);
+    for (const songId of ['song-handle-negado', 'song-handle-not-allowed']) {
+        await assert.rejects(
+            () => importarFaixaDaBiblioteca(songId, { registroMidias: registro }),
+            (erro) => erro instanceof ErroBibliotecaStudio && erro.codigo === CODIGOS_ERRO_BIBLIOTECA.PERMISSAO_HANDLE_NEGADA
+        );
+    }
 
-    clearSongStateRegistryForTests();
+    assert.equal(getFileChamado, false);
+    assert.equal(registro.contarBlobs(), 0);
+    assert.equal(registro.listarPendentes().length, 0);
+    assert.equal(getSongState('song-handle-negado')?.audio, null);
 });
 
 test('FileSystemFileHandle com permissão concedida importa cópia independente', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
-    const bytes = criarBytesWav('floresta-noturna');
-
     registerSongState('song-handle-ok', {
         audioFile: null,
         audioSource: null,
         audioFileHandle: {
             name: 'floresta.wav',
-            async queryPermission() {
-                return 'granted';
-            },
-            async getFile() {
-                return criarArquivoFake(bytes, 'floresta.wav', 'audio/wav');
-            },
+            async queryPermission() { return 'granted'; },
+            async getFile() { return criarArquivoFake(criarBytesWav('floresta-noturna'), 'floresta.wav', 'audio/wav'); },
         },
     });
 
@@ -201,68 +150,40 @@ test('FileSystemFileHandle com permissão concedida importa cópia independente'
     assert.equal(resultado.midia.nome, 'floresta.wav');
     assert.equal(resultado.midia.mimeType, 'audio/wav');
     assert.equal(registro.contarBlobs(), 1);
-
-    clearSongStateRegistryForTests();
 });
 
 test('fetch cancelado via AbortSignal aborta sem gravar no registro de mídia', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
+    registerSongState('song-static', { audioFile: null, audioSource: null, audioStaticUrl: 'sample/tema-epico.mp3' });
 
-    registerSongState('song-static', {
-        audioFile: null,
-        audioSource: null,
-        audioStaticUrl: 'sample/tema-epico.mp3',
+    const erroAborto = () => Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const fetchCancelavel = (_url, init) => new Promise((_resolve, reject) => {
+        if (init?.signal?.aborted) return reject(erroAborto());
+        init?.signal?.addEventListener('abort', () => reject(erroAborto()), { once: true });
     });
 
     const controller = new AbortController();
-
-    const fetchCancelavel = (_url, init) => new Promise((_resolve, reject) => {
-        const sig = init?.signal;
-        if (sig?.aborted) {
-            const err = new Error('Aborted');
-            err.name = 'AbortError';
-            reject(err);
-            return;
-        }
-        sig?.addEventListener('abort', () => {
-            const err = new Error('Aborted');
-            err.name = 'AbortError';
-            reject(err);
-        }, { once: true });
-    });
-
     const promessa = importarFaixaDaBiblioteca('song-static', {
         registroMidias: registro,
         signal: controller.signal,
         fetchImpl: /** @type {any} */ (fetchCancelavel),
     });
-
     controller.abort('cancelado-pelo-usuario');
 
     await assert.rejects(
         () => promessa,
-        (erro) => {
-            assert.equal(erro.name, 'AbortError');
-            assert.equal(erro.codigo, CODIGOS_ERRO_BIBLIOTECA.ABORTADO);
-            return true;
-        }
+        (erro) => erro.name === 'AbortError' && erro.codigo === CODIGOS_ERRO_BIBLIOTECA.ABORTADO
     );
-
     assert.equal(registro.contarBlobs(), 0);
     assert.equal(registro.listarPendentes().length, 0);
-
-    clearSongStateRegistryForTests();
 });
 
 test('faixa removida da biblioteca após importar mantém mídia copiada e metadados íntegros', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
     const bytesOriginais = criarBytesWav('tema-independente-123');
-    const arquivo = criarArquivoFake(bytesOriginais, 'tema.wav', 'audio/wav');
 
     const estado = registerSongState('song-removivel', {
-        audioFile: arquivo,
+        audioFile: criarArquivoFake(bytesOriginais, 'tema.wav', 'audio/wav'),
         region: [{ id: 'reg-1', start: 2, end: 10, active: true, color: '#ff00aa', effects: ['reverb'] }],
         markers: [1.5, 8.25],
         markerLabels: { '1.500': 'Entrada', '8.250': 'Clímax' },
@@ -272,7 +193,7 @@ test('faixa removida da biblioteca após importar mantém mídia copiada e metad
 
     const importada = await importarFaixaDaBiblioteca('song-removivel', { registroMidias: registro });
 
-    // Muta o estado antigo da biblioteca e depois remove a faixa completamente
+    // Muta o estado antigo e remove a faixa: a cópia importada não pode mudar
     estado.region[0].start = 999;
     estado.markers.push(42);
     estado.activeEffects.push('echo');
@@ -281,14 +202,9 @@ test('faixa removida da biblioteca após importar mantém mídia copiada e metad
 
     assert.equal(getSongState('song-removivel'), undefined);
     assert.equal(importada.midia.status, STATUS_MIDIA.DISPONIVEL);
-    assert.ok(importada.midia.hash);
     assert.ok(registro.possuiHash(importada.midia.hash));
+    assert.deepEqual(new Uint8Array(await importada.midia.blob.arrayBuffer()), bytesOriginais);
 
-    // Blob copiado continua legível com exatamente os mesmos bytes originais
-    const bytesLidos = new Uint8Array(await importada.midia.blob.arrayBuffer());
-    assert.deepEqual(bytesLidos, bytesOriginais);
-
-    // Regiões, marcadores e pendências não sofreram mutação
     assert.equal(importada.regioes.length, 1);
     assert.equal(importada.regioes[0].start, 2);
     assert.equal(importada.regioes[0].end, 10);
@@ -296,28 +212,23 @@ test('faixa removida da biblioteca após importar mantém mídia copiada e metad
     assert.equal(importada.marcadores[0].text, 'Entrada');
     assert.equal(importada.pendenciasEfeitos.length, 2);
     assert.deepEqual(importada.pendenciasEfeitos[0].configuracao, { frequency: 800 });
-
-    clearSongStateRegistryForTests();
 });
 
 test('arquivo acima do limite de leitura para hash fica pendente sem ler todos os bytes e sem inventar hash', async () => {
-    clearSongStateRegistryForTests();
     const limite = 1024;
     const registro = criarRegistroMidias({ limiteBytesLeituraHash: limite });
     let arrayBufferChamado = false;
 
-    const blobGiganteFake = {
-        name: 'sessao-inteira.wav',
-        size: limite + 500,
-        type: 'audio/wav',
-        async arrayBuffer() {
-            arrayBufferChamado = true;
-            throw new Error('Não deveria ler bytes de arquivo acima do limite!');
-        },
-    };
-
     registerSongState('song-grande', {
-        audioFile: blobGiganteFake,
+        audioFile: {
+            name: 'sessao-inteira.wav',
+            size: limite + 500,
+            type: 'audio/wav',
+            async arrayBuffer() {
+                arrayBufferChamado = true;
+                throw new Error('Não deveria ler bytes de arquivo acima do limite!');
+            },
+        },
     });
 
     const resultado = await importarFaixaDaBiblioteca('song-grande', { registroMidias: registro });
@@ -334,27 +245,18 @@ test('arquivo acima do limite de leitura para hash fica pendente sem ler todos o
     assert.equal(registro.contarBlobs(), 0);
     assert.equal(registro.listarPendentes().length, 1);
 
-    // Também verifica guarda por Content-Length no fetch de URL estática sem ler corpo
+    // Guarda por Content-Length no fetch de URL estática, sem ler o corpo
     let corpoLido = false;
     let corpoCancelado = false;
-    registerSongState('song-url-grande', {
-        audioStaticUrl: 'sample/longa.mp3',
-    });
+    registerSongState('song-url-grande', { audioStaticUrl: 'sample/longa.mp3' });
 
     const resUrl = await importarFaixaDaBiblioteca('song-url-grande', {
         registroMidias: registro,
         fetchImpl: /** @type {any} */ (async () => ({
             ok: true,
             status: 200,
-            headers: new Headers({
-                'content-type': 'audio/mpeg',
-                'content-length': String(limite + 2048),
-            }),
-            body: {
-                async cancel() {
-                    corpoCancelado = true;
-                },
-            },
+            headers: new Headers({ 'content-type': 'audio/mpeg', 'content-length': String(limite + 2048) }),
+            body: { async cancel() { corpoCancelado = true; } },
             async arrayBuffer() {
                 corpoLido = true;
                 return new ArrayBuffer(0);
@@ -367,17 +269,11 @@ test('arquivo acima do limite de leitura para hash fica pendente sem ler todos o
     assert.equal(resUrl.midia.status, STATUS_MIDIA.PENDENTE);
     assert.equal(resUrl.midia.hash, null);
     assert.equal(registro.contarBlobs(), 0);
-    assert.equal(LIMITE_BYTES_LEITURA_HASH_PADRAO, 15 * 1024 * 1024);
-
-    clearSongStateRegistryForTests();
 });
 
 test('importar e listar não chamam ensureSongAudio, não tocam áudio e não modificam a biblioteca', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
-
-    const bytes = criarBytesMp3('ambiente-silencioso');
-    const arquivo = criarArquivoFake(bytes, 'ambiente.mp3', 'audio/mpeg');
+    const arquivo = criarArquivoFake(criarBytesMp3('ambiente-silencioso'), 'ambiente.mp3', 'audio/mpeg');
 
     registerSongState('song-lazy', {
         audio: null,
@@ -404,12 +300,9 @@ test('importar e listar não chamam ensureSongAudio, não tocam áudio e não mo
     assert.equal(estadoDepois.lastUsedAt, 0);
     assert.equal(estadoDepois.volume, 0.75);
     assert.deepEqual(capturarSnapshotFaixaBiblioteca('song-lazy'), snapshotAntes);
-
-    clearSongStateRegistryForTests();
 });
 
 test('regiões/marcadores compatíveis são copiados e efeitos ativos entram como pendências visíveis não aplicadas', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
 
     registerSongState('song-efeitos', {
@@ -425,51 +318,33 @@ test('regiões/marcadores compatíveis são copiados e efeitos ativos entram com
                 effects: ['echo'],
                 effectSettings: { echo: { delay: 0.4, feedback: 0.3 } },
             },
-            {
-                id: 'r1',
-                start: 1,
-                end: 5,
-                active: false,
-                color: '#112233',
-                playAndStop: true,
-            },
+            { id: 'r1', start: 1, end: 5, active: false, color: '#112233', playAndStop: true },
         ],
         markers: [10, 2.5],
         markerLabels: { '2.500': 'Intro', '10.000': 'Loop' },
         markerColors: { '10.000': '#AA1122' },
         markerEvents: { '10.000': { type: 'jump', enabled: true, once: false, targetTime: 2.5 } },
         activeEffects: ['reverb', 'speed'],
-        effectSettings: {
-            reverb: { mix: 0.5 },
-            speed: { rate: 0.85 },
-        },
+        effectSettings: { reverb: { mix: 0.5 }, speed: { rate: 0.85 } },
     });
 
     const resultado = await importarFaixaDaBiblioteca('song-efeitos', { registroMidias: registro });
 
     // Regiões ordenadas por start
-    assert.equal(resultado.regioes.length, 2);
-    assert.equal(resultado.regioes[0].id, 'r1');
+    assert.deepEqual(resultado.regioes.map((r) => r.id), ['r1', 'r2']);
     assert.equal(resultado.regioes[0].playAndStop, true);
-    assert.equal(resultado.regioes[1].id, 'r2');
     assert.equal(resultado.regioes[1].playAndFadeOut, true);
 
-    // Marcadores ordenados por tempo com label, cor normalizada e evento
+    // Marcadores ordenados por tempo, com label, cor normalizada e evento
     assert.equal(resultado.marcadores.length, 2);
     assert.equal(resultado.marcadores[0].time, 2.5);
     assert.equal(resultado.marcadores[0].text, 'Intro');
     assert.equal(resultado.marcadores[1].time, 10);
     assert.equal(resultado.marcadores[1].color, '#aa1122');
-    assert.deepEqual(resultado.marcadores[1].event, {
-        type: 'jump',
-        enabled: true,
-        once: false,
-        targetTime: 2.5,
-    });
+    assert.deepEqual(resultado.marcadores[1].event, { type: 'jump', enabled: true, once: false, targetTime: 2.5 });
 
-    // Efeitos ativos entram como pendências explícitas e NUNCA marcados como aplicados
+    // Efeitos ativos são pendências explícitas, nunca aplicadas
     assert.equal(resultado.snapshot.temEfeitosPendentes, true);
-    assert.equal(resultado.pendenciasEfeitos.length, 3);
     assert.ok(resultado.pendenciasEfeitos.every((p) => p.aplicado === false && p.status === 'pendente'));
     assert.deepEqual(
         resultado.pendenciasEfeitos.map((p) => ({ id: p.id, escopo: p.escopo, regiaoId: p.regiaoId })),
@@ -479,23 +354,13 @@ test('regiões/marcadores compatíveis são copiados e efeitos ativos entram com
             { id: 'echo', escopo: 'regiao', regiaoId: 'r2' },
         ]
     );
-
-    clearSongStateRegistryForTests();
 });
 
 test('MIME real preserva WAV sem renomear como MP3 mesmo com nome ou MIME incorreto', async () => {
     const bytesWav = criarBytesWav('pcm-real');
-    assert.equal(
-        normalizarMimeAudio({ mimeDeclarado: 'audio/mpeg', nome: 'falso.mp3', bytes: bytesWav }),
-        'audio/wav'
-    );
+    assert.equal(normalizarMimeAudio({ mimeDeclarado: 'audio/mpeg', nome: 'falso.mp3', bytes: bytesWav }), 'audio/wav');
 
-    const registro = criarRegistroMidias();
-    const res = await registro.registrarMidia({
-        nome: 'som-renomeado.mp3',
-        mimeType: 'audio/mpeg',
-        bytes: bytesWav,
-    });
+    const res = await criarRegistroMidias().registrarMidia({ nome: 'som-renomeado.mp3', mimeType: 'audio/mpeg', bytes: bytesWav });
 
     assert.equal(res.entrada.status, STATUS_MIDIA.DISPONIVEL);
     assert.equal(res.entrada.mimeType, 'audio/wav');
@@ -517,20 +382,15 @@ test('fila de leitura processa um arquivo por vez (concorrência máxima = 1)', 
         },
     });
 
-    const tarefas = [
-        registro.registrarMidia({ nome: 'a.wav', bytes: criarBytesWav('item-1') }),
-        registro.registrarMidia({ nome: 'b.wav', bytes: criarBytesWav('item-2') }),
-        registro.registrarMidia({ nome: 'c.wav', bytes: criarBytesWav('item-3') }),
-    ];
+    await Promise.all(['item-1', 'item-2', 'item-3'].map(
+        (texto, i) => registro.registrarMidia({ nome: `${i}.wav`, bytes: criarBytesWav(texto) })
+    ));
 
-    const resultados = await Promise.all(tarefas);
     assert.equal(maxConcorrencia, 1);
-    assert.equal(resultados.length, 3);
     assert.equal(registro.contarBlobs(), 3);
 });
 
 test('faixa apenas com blob: URL efêmera sem fonte durável é recusada explicitamente', async () => {
-    clearSongStateRegistryForTests();
     const registro = criarRegistroMidias();
 
     registerSongState('song-so-blob-url', {
@@ -546,7 +406,7 @@ test('faixa apenas com blob: URL efêmera sem fonte durável é recusada explici
         (erro) => erro instanceof ErroBibliotecaStudio && erro.codigo === CODIGOS_ERRO_BIBLIOTECA.APENAS_BLOB_URL
     );
 
-    // AbortSignal já cancelado antes de registrar mídia também não grava nada
+    // AbortSignal já cancelado antes de registrar também não grava nada
     const ctrl = new AbortController();
     ctrl.abort();
     await assert.rejects(
@@ -554,6 +414,4 @@ test('faixa apenas com blob: URL efêmera sem fonte durável é recusada explici
         (erro) => erro.codigo === CODIGOS_ERRO_MIDIA.ABORTADO
     );
     assert.equal(registro.contarBlobs(), 0);
-
-    clearSongStateRegistryForTests();
 });

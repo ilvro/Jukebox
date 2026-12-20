@@ -1,6 +1,6 @@
 // @ts-check
 // Decodificação limitada por orçamento e conversão offline explícita de taxa para o Studio (ST03b).
-// NUNCA importa mixing/audio-context.js (não usa decodeAudioDataSafe nem contexto compartilhado).
+// NUNCA importa mixing/audio-context.js (nem decodeAudioDataSafe, nem contexto compartilhado).
 
 import {
     CODIGOS_ERRO_MIDIA,
@@ -12,7 +12,6 @@ import {
     CODIGOS_RECURSO,
     LIMITE_BYTES_ARQUIVO_DECODE,
     LIMITE_BYTES_TRABALHO_PCM,
-    TAXA_AMOSTRAGEM_PADRAO,
     VERSAO_CONVERSOR_PCM,
     criarChaveDerivadoPcm,
     ehFormatoAdmitidoV1,
@@ -20,10 +19,10 @@ import {
     estimarOrcamentoDecode,
     inspecionarCabecalhoWav,
     inspecionarMetadadosAudio,
+    mensagemFormatoNaoAdmitido,
 } from './recursos.mjs';
-import { converterComprimentoEntreTaxas } from './tempo.mjs';
+import { TAXA_AMOSTRAGEM_PADRAO, converterComprimentoEntreTaxas } from './tempo.mjs';
 
-/** Códigos de erro específicos do módulo de decodificação do Studio. */
 export const CODIGOS_ERRO_DECODIFICACAO = Object.freeze({
     ...CODIGOS_RECURSO,
     MIDIA_NAO_ENCONTRADA: /** @type {const} */ ('MIDIA_NAO_ENCONTRADA'),
@@ -36,7 +35,7 @@ export const CODIGOS_ERRO_DECODIFICACAO = Object.freeze({
 /** @typedef {typeof CODIGOS_ERRO_DECODIFICACAO[keyof typeof CODIGOS_ERRO_DECODIFICACAO]} CodigoErroDecodificacao */
 
 /**
- * Representação PCM decodificada por canal (Float32Array) com taxa e comprimento explícitos.
+ * PCM decodificado por canal (Float32Array) com taxa e comprimento explícitos.
  * @typedef {Object} BufferPcmDecodificado
  * @property {number} sampleRate
  * @property {number} channels
@@ -45,18 +44,15 @@ export const CODIGOS_ERRO_DECODIFICACAO = Object.freeze({
  */
 
 /**
- * Função injetável de decodificação de bytes de áudio para PCM.
+ * Decodificador injetável de bytes de áudio para PCM.
  * @typedef {(bytes: Uint8Array, contexto: { mimeType: string, signal?: AbortSignal, sampleRateAlvo: number }) => Promise<BufferPcmDecodificado>} FuncaoDecodificarAudio
  */
 
 /**
- * Fábrica injetável de `OfflineAudioContext` para conversão explícita de taxa.
+ * Fábrica injetável de `OfflineAudioContext` para a conversão de taxa.
  * @typedef {(canais: number, quadros: number, sampleRate: number) => any} FabricaContextoOffline
  */
 
-/**
- * Erro tipado do decodificador do Studio.
- */
 export class ErroDecodificacaoStudio extends Error {
     /**
      * @param {CodigoErroDecodificacao} codigo
@@ -84,8 +80,8 @@ function verificarAbortoDecode(signal, mensagem = 'Decodificação de áudio can
 }
 
 /**
- * Decodifica WAV PCM (8/16/24/32-bit inteiro ou 32-bit IEEE float) diretamente em Float32Array[]
- * na taxa de amostragem original exata, sem conversão implícita pelo navegador.
+ * Decodifica WAV PCM (8/16/24/32-bit inteiro ou 32-bit float) direto em Float32Array[] na taxa original
+ * exata, sem conversão implícita do navegador.
  * @param {Uint8Array} bytes
  * @returns {BufferPcmDecodificado}
  */
@@ -110,102 +106,92 @@ export function decodificarWavPcm(bytes) {
     const bytesPorAmostra = bitsPerSample / 8;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-    /** @type {Float32Array[]} */
-    const canais = Array.from({ length: channels }, () => new Float32Array(originalFrames));
+    // Divisor distinto para negativos e positivos mapeia o inteiro para exatamente [-1, 1]
+    /** @type {(pos: number) => number} */
+    let lerAmostra;
+    if (audioFormat === 3) {
+        lerAmostra = (pos) => view.getFloat32(pos, true);
+    } else if (bitsPerSample === 8) {
+        lerAmostra = (pos) => (bytes[pos] - 128) / 128;
+    } else if (bitsPerSample === 16) {
+        lerAmostra = (pos) => { const n = view.getInt16(pos, true); return n < 0 ? n / 32768 : n / 32767; };
+    } else if (bitsPerSample === 24) {
+        lerAmostra = (pos) => {
+            let n = bytes[pos] | (bytes[pos + 1] << 8) | (bytes[pos + 2] << 16);
+            if (n & 0x800000) n |= ~0xffffff;
+            return n < 0 ? n / 8388608 : n / 8388607;
+        };
+    } else {
+        lerAmostra = (pos) => { const n = view.getInt32(pos, true); return n < 0 ? n / 2147483648 : n / 2147483647; };
+    }
 
+    const canais = Array.from({ length: channels }, () => new Float32Array(originalFrames));
     for (let quadro = 0; quadro < originalFrames; quadro += 1) {
         const baseQuadro = dataOffset + quadro * blockAlign;
         for (let canal = 0; canal < channels; canal += 1) {
-            const pos = baseQuadro + canal * bytesPorAmostra;
-            let amostra = 0;
-
-            if (audioFormat === 3 && bitsPerSample === 32) {
-                amostra = view.getFloat32(pos, true);
-            } else if (bitsPerSample === 8) {
-                amostra = (bytes[pos] - 128) / 128;
-            } else if (bitsPerSample === 16) {
-                const inteiro = view.getInt16(pos, true);
-                amostra = inteiro < 0 ? inteiro / 32768 : inteiro / 32767;
-            } else if (bitsPerSample === 24) {
-                let inteiro = bytes[pos] | (bytes[pos + 1] << 8) | (bytes[pos + 2] << 16);
-                if (inteiro & 0x800000) inteiro |= ~0xffffff;
-                amostra = inteiro < 0 ? inteiro / 8388608 : inteiro / 8388607;
-            } else if (bitsPerSample === 32) {
-                const inteiro = view.getInt32(pos, true);
-                amostra = inteiro < 0 ? inteiro / 2147483648 : inteiro / 2147483647;
-            }
-
-            canais[canal][quadro] = amostra;
+            canais[canal][quadro] = lerAmostra(baseQuadro + canal * bytesPorAmostra);
         }
     }
 
-    return {
-        sampleRate,
-        channels,
-        length: originalFrames,
-        canais,
-    };
+    return { sampleRate, channels, length: originalFrames, canais };
 }
 
 /**
- * Reamostra canais PCM Float32 de `taxaOrigem` para `taxaDestino` de forma determinística
- * (interpolação linear em quadros, preservando silêncio inicial e posição temporal de impulsos).
+ * Reamostragem linear determinística (preserva silêncio inicial e a posição temporal de impulsos).
  * @param {Float32Array[]} canaisOrigem
  * @param {number} taxaOrigem
  * @param {number} taxaDestino
  * @returns {Float32Array[]}
  */
-export function reamostrarCanaisLinear(canaisOrigem, taxaOrigem, taxaDestino) {
+function reamostrarCanaisLinear(canaisOrigem, taxaOrigem, taxaDestino) {
     if (canaisOrigem.length === 0) return [];
     const quadrosOrigem = canaisOrigem[0].length;
-    if (taxaOrigem === taxaDestino) {
-        return canaisOrigem.map((canal) => new Float32Array(canal));
-    }
-
     const quadrosDestino = converterComprimentoEntreTaxas(quadrosOrigem, taxaOrigem, taxaDestino);
     const razao = taxaOrigem / taxaDestino;
+    const ultimoIndice = quadrosOrigem - 1;
 
     return canaisOrigem.map((entrada) => {
         const saida = new Float32Array(quadrosDestino);
         if (quadrosOrigem === 0) return saida;
-        const ultimoIndice = quadrosOrigem - 1;
-
         for (let i = 0; i < quadrosDestino; i += 1) {
             const pos = i * razao;
             const idx0 = Math.floor(pos);
             if (idx0 >= ultimoIndice) {
                 saida[i] = entrada[ultimoIndice];
-                continue;
+            } else {
+                saida[i] = entrada[idx0] + (entrada[idx0 + 1] - entrada[idx0]) * (pos - idx0);
             }
-            const frac = pos - idx0;
-            const a = entrada[idx0];
-            const b = entrada[idx0 + 1];
-            saida[i] = a + (b - a) * frac;
         }
         return saida;
     });
 }
 
 /**
- * Converte um buffer PCM decodificado para `sampleRateAlvo` por caminho offline explícito:
- * usa `OfflineAudioContext` quando disponível (ou injetado), ou reamostragem linear determinística
- * como fallback em ambientes sem Web Audio (ex.: testes Node).
- *
+ * @param {{ numberOfChannels: number, sampleRate: number, length: number, getChannelData: (canal: number) => Float32Array }} audioBuffer
+ * @returns {BufferPcmDecodificado}
+ */
+function pcmDeAudioBuffer(audioBuffer) {
+    return {
+        sampleRate: audioBuffer.sampleRate,
+        channels: audioBuffer.numberOfChannels,
+        length: audioBuffer.length,
+        canais: Array.from({ length: audioBuffer.numberOfChannels }, (_, idx) => new Float32Array(audioBuffer.getChannelData(idx))),
+    };
+}
+
+/**
+ * Converte o PCM para `sampleRateAlvo` por caminho offline explícito: `OfflineAudioContext` (disponível ou
+ * injetado) ou, sem Web Audio (ex.: testes Node), reamostragem linear determinística.
  * @param {BufferPcmDecodificado} pcm
  * @param {number} sampleRateAlvo
  * @param {{ criarContextoOffline?: FabricaContextoOffline | null, signal?: AbortSignal }} [opcoes={}]
  * @returns {Promise<BufferPcmDecodificado>}
  */
-export async function converterTaxaOffline(pcm, sampleRateAlvo, opcoes = {}) {
+async function converterTaxaOffline(pcm, sampleRateAlvo, opcoes = {}) {
     verificarAbortoDecode(opcoes.signal);
 
     if (pcm.sampleRate === sampleRateAlvo) {
-        return {
-            sampleRate: sampleRateAlvo,
-            channels: pcm.channels,
-            length: pcm.length,
-            canais: pcm.canais.map((c) => new Float32Array(c)),
-        };
+        return { ...pcm, canais: pcm.canais.map((c) => new Float32Array(c)) };
     }
 
     const quadrosDestino = converterComprimentoEntreTaxas(pcm.length, pcm.sampleRate, sampleRateAlvo);
@@ -217,56 +203,42 @@ export async function converterTaxaOffline(pcm, sampleRateAlvo, opcoes = {}) {
                     new globalThis.OfflineAudioContext(c, q, r)
                 : null);
 
-    if (typeof fabricaOffline === 'function') {
-        try {
-            const contexto = fabricaOffline(pcm.channels, quadrosDestino, sampleRateAlvo);
-            const audioBuffer = contexto.createBuffer(pcm.channels, pcm.length, pcm.sampleRate);
-            for (let c = 0; c < pcm.channels; c += 1) {
-                if (typeof audioBuffer.copyToChannel === 'function') {
-                    audioBuffer.copyToChannel(pcm.canais[c], c);
-                } else {
-                    audioBuffer.getChannelData(c).set(pcm.canais[c]);
-                }
-            }
-            const fonte = contexto.createBufferSource();
-            fonte.buffer = audioBuffer;
-            fonte.connect(contexto.destination);
-            fonte.start(0);
-
-            const renderizado = await contexto.startRendering();
-            verificarAbortoDecode(opcoes.signal);
-
-            const canaisConvertidos = Array.from({ length: renderizado.numberOfChannels }, (_, idx) =>
-                new Float32Array(renderizado.getChannelData(idx))
-            );
-            return {
-                sampleRate: renderizado.sampleRate,
-                channels: renderizado.numberOfChannels,
-                length: renderizado.length,
-                canais: canaisConvertidos,
-            };
-        } catch (erro) {
-            if (erro instanceof ErroDecodificacaoStudio) throw erro;
-            throw new ErroDecodificacaoStudio(
-                CODIGOS_ERRO_DECODIFICACAO.CONVERSAO_FALHOU,
-                'Falha na conversão offline de taxa de amostragem.',
-                erro
-            );
-        }
+    if (typeof fabricaOffline !== 'function') {
+        const canais = reamostrarCanaisLinear(pcm.canais, pcm.sampleRate, sampleRateAlvo);
+        verificarAbortoDecode(opcoes.signal);
+        return { sampleRate: sampleRateAlvo, channels: pcm.channels, length: canais[0]?.length ?? 0, canais };
     }
 
-    const canaisConvertidos = reamostrarCanaisLinear(pcm.canais, pcm.sampleRate, sampleRateAlvo);
-    verificarAbortoDecode(opcoes.signal);
-    return {
-        sampleRate: sampleRateAlvo,
-        channels: pcm.channels,
-        length: canaisConvertidos[0]?.length ?? 0,
-        canais: canaisConvertidos,
-    };
+    try {
+        const contexto = fabricaOffline(pcm.channels, quadrosDestino, sampleRateAlvo);
+        const audioBuffer = contexto.createBuffer(pcm.channels, pcm.length, pcm.sampleRate);
+        for (let c = 0; c < pcm.channels; c += 1) {
+            if (typeof audioBuffer.copyToChannel === 'function') {
+                audioBuffer.copyToChannel(pcm.canais[c], c);
+            } else {
+                audioBuffer.getChannelData(c).set(pcm.canais[c]);
+            }
+        }
+        const fonte = contexto.createBufferSource();
+        fonte.buffer = audioBuffer;
+        fonte.connect(contexto.destination);
+        fonte.start(0);
+
+        const renderizado = await contexto.startRendering();
+        verificarAbortoDecode(opcoes.signal);
+        return pcmDeAudioBuffer(renderizado);
+    } catch (erro) {
+        if (erro instanceof ErroDecodificacaoStudio) throw erro;
+        throw new ErroDecodificacaoStudio(
+            CODIGOS_ERRO_DECODIFICACAO.CONVERSAO_FALHOU,
+            'Falha na conversão offline de taxa de amostragem.',
+            erro
+        );
+    }
 }
 
 /**
- * Decodificador nativo padrão via `OfflineAudioContext` próprio (sem usar `mixing/audio-context.js`).
+ * Decodificador nativo padrão, via `OfflineAudioContext` próprio.
  * @param {Uint8Array} bytes
  * @param {{ sampleRateAlvo: number, signal?: AbortSignal }} opcoes
  * @returns {Promise<BufferPcmDecodificado>}
@@ -281,32 +253,30 @@ async function decodificarViaWebAudioNativo(bytes, opcoes) {
         );
     }
 
-    const copia = new ArrayBuffer(bytes.byteLength);
-    new Uint8Array(copia).set(bytes);
-
     const contexto = new CtorOffline(1, 1, opcoes.sampleRateAlvo);
-    const audioBuffer = await contexto.decodeAudioData(copia);
+    const audioBuffer = await contexto.decodeAudioData(bytes.slice().buffer);
     verificarAbortoDecode(opcoes.signal);
-
-    const canais = Array.from({ length: audioBuffer.numberOfChannels }, (_, idx) =>
-        new Float32Array(audioBuffer.getChannelData(idx))
-    );
-
-    return {
-        sampleRate: audioBuffer.sampleRate,
-        channels: audioBuffer.numberOfChannels,
-        length: audioBuffer.length,
-        canais,
-    };
+    return pcmDeAudioBuffer(audioBuffer);
 }
 
 /**
- * Cria o pipeline de inspeção, orçamento, decodificação e conversão de taxa do Studio.
- * - Serializa tarefas pesadas (1 tarefa por vez).
- * - Valida formato, tamanho, metadados conhecidos e orçamento PCM ANTES de alocar/decodificar.
- * - Armazena variantes PCM no cache LRU com pin do `registroMidias`.
+ * Verificados só valem completos (sem campo `null`).
+ * @param {import('./recursos.mjs').MetadadosTempoAudio | null} verificados
+ * @returns {import('./midias.js').MetadadosVerificadosMidia | undefined}
+ */
+function verificadosCompletos(verificados) {
+    return verificados && Object.values(verificados).every((v) => v !== null)
+        ? /** @type {import('./midias.js').MetadadosVerificadosMidia} */ (verificados)
+        : undefined;
+}
+
+/**
+ * Pipeline de inspeção, orçamento, decodificação e conversão de taxa do Studio.
+ * - Serializa as tarefas pesadas (1 por vez).
+ * - Valida formato, tamanho, metadados e orçamento PCM ANTES de alocar/decodificar.
+ * - Guarda as variantes PCM no cache LRU com pin do `registroMidias`.
  * - Registra se o navegador converteu a taxa durante o decode (`convertidoPeloNavegadorNoDecode`).
- * - Respeita `AbortSignal`, descartando qualquer resultado cancelado sem gravar no cache.
+ * - Respeita `AbortSignal`: resultado cancelado é descartado sem entrar no cache.
  *
  * @param {{
  *   registroMidias: ReturnType<typeof import('./midias.js').criarRegistroMidias>,
@@ -330,8 +300,56 @@ export function criarDecodificadorStudio(opcoes) {
     const filaPesada = criarFilaLeitura();
 
     /**
-     * Inspeciona uma mídia já registrada no `registroMidias` sem realizar decode completo.
-     * Atualiza metadados declarados/verificados e eventuais limitações na entrada da mídia.
+     * @param {string} hash
+     * @param {string} [mensagem]
+     */
+    function obterEntrada(hash, mensagem = `Mídia com hash "${hash}" não encontrada no registro.`) {
+        const entrada = registroMidias.obterPorHash(hash);
+        if (!entrada) throw new ErroDecodificacaoStudio(CODIGOS_ERRO_DECODIFICACAO.MIDIA_NAO_ENCONTRADA, mensagem);
+        return entrada;
+    }
+
+    /**
+     * Registra a limitação na mídia e devolve o erro correspondente para o chamador lançar.
+     * @param {string} hash
+     * @param {CodigoErroDecodificacao} codigo
+     * @param {string} mensagem
+     */
+    function recusar(hash, codigo, mensagem) {
+        registroMidias.atualizarMetadadosPorHash(hash, { limitacao: { codigo, mensagem } });
+        return new ErroDecodificacaoStudio(codigo, mensagem);
+    }
+
+    /**
+     * @param {import('./midias.js').EntradaMidiaDisponivel} entrada
+     * @param {AbortSignal | undefined} signal
+     */
+    async function lerEInspecionar(entrada, signal) {
+        const bytes = new Uint8Array(await entrada.blob.arrayBuffer());
+        verificarAbortoDecode(signal);
+        const inspecao = inspecionarMetadadosAudio(bytes, {
+            mimeType: entrada.mimeType,
+            declarados: entrada.metadadosDeclarados,
+        });
+        return { bytes, inspecao };
+    }
+
+    /**
+     * Variante PCM já em cache (com pin opcional), ou `null`.
+     * @param {string} hash
+     * @param {number} sampleRateAlvo
+     * @param {string | null} donoPin
+     */
+    function buscarEmCache(hash, sampleRateAlvo, donoPin) {
+        const chave = { hash, sampleRate: sampleRateAlvo, versaoConversor };
+        const variante = registroMidias.obterDerivadoPcm(chave);
+        if (!variante) return null;
+        if (donoPin) registroMidias.pinarDerivadoPcm(chave, donoPin);
+        return { variante, doCache: true, orcamento: null, inspecao: null };
+    }
+
+    /**
+     * Inspeciona uma mídia registrada sem decode completo e atualiza seus metadados e limitação.
      * @param {string} hash
      * @param {{ signal?: AbortSignal }} [opcoesInspecao={}]
      */
@@ -339,56 +357,56 @@ export function criarDecodificadorStudio(opcoes) {
         const signal = opcoesInspecao.signal;
         verificarAbortoDecode(signal);
 
-        const entrada = registroMidias.obterPorHash(hash);
-        if (!entrada) {
-            throw new ErroDecodificacaoStudio(
-                CODIGOS_ERRO_DECODIFICACAO.MIDIA_NAO_ENCONTRADA,
-                `Mídia com hash "${hash}" não encontrada no registro.`
-            );
-        }
-
+        const entrada = obterEntrada(hash);
         if (!ehFormatoAdmitidoV1(entrada.mimeType)) {
-            const mensagem = `Formato "${entrada.mimeType}" não admitido na V1 do Studio (apenas WAV PCM e MP3).`;
             registroMidias.atualizarMetadadosPorHash(hash, {
-                limitacao: { codigo: CODIGOS_RECURSO.FORMATO_NAO_ADMITIDO, mensagem },
+                limitacao: {
+                    codigo: CODIGOS_RECURSO.FORMATO_NAO_ADMITIDO,
+                    mensagem: mensagemFormatoNaoAdmitido(entrada.mimeType),
+                },
             });
             return inspecionarMetadadosAudio(new Uint8Array(0), { mimeType: entrada.mimeType });
         }
 
-        const buffer = await entrada.blob.arrayBuffer();
-        verificarAbortoDecode(signal);
-        const bytes = new Uint8Array(buffer);
-
-        const inspecao = inspecionarMetadadosAudio(bytes, {
-            mimeType: entrada.mimeType,
-            declarados: entrada.metadadosDeclarados,
-        });
-
+        const { inspecao } = await lerEInspecionar(entrada, signal);
         registroMidias.atualizarMetadadosPorHash(hash, {
             declarados: inspecao.declarados,
-            verificados: inspecao.verificados &&
-                inspecao.verificados.sampleRate !== null &&
-                inspecao.verificados.channels !== null &&
-                inspecao.verificados.originalFrames !== null &&
-                inspecao.verificados.durationSeconds !== null
-                ? {
-                    sampleRate: inspecao.verificados.sampleRate,
-                    channels: inspecao.verificados.channels,
-                    originalFrames: inspecao.verificados.originalFrames,
-                    durationSeconds: inspecao.verificados.durationSeconds,
-                }
-                : undefined,
+            verificados: verificadosCompletos(inspecao.verificados),
             limitacao: inspecao.codigo
                 ? { codigo: inspecao.codigo, mensagem: inspecao.mensagem ?? 'Falha na inspeção da mídia.' }
                 : null,
         });
-
         return inspecao;
     }
 
     /**
-     * Prepara (inspeciona, valida orçamento, decodifica e converte para `sampleRateAlvo`)
-     * uma fonte registrada, armazenando a variante PCM no cache LRU com pin opcional.
+     * Decodifica (WAV direto, decoder injetado ou nativo).
+     * @param {Uint8Array} bytes
+     * @param {{ mimeType: string, usarWavDireto: boolean, sampleRateAlvo: number, signal?: AbortSignal }} contexto
+     * @returns {Promise<BufferPcmDecodificado>}
+     */
+    async function decodificar(bytes, { mimeType, usarWavDireto, sampleRateAlvo, signal }) {
+        if (usarWavDireto) return decodificarWavPcm(bytes);
+        if (typeof decodificarAudio !== 'function') return decodificarViaWebAudioNativo(bytes, { sampleRateAlvo, signal });
+
+        try {
+            return await decodificarAudio(bytes, { mimeType, signal, sampleRateAlvo });
+        } catch (erro) {
+            if (erro instanceof ErroDecodificacaoStudio) throw erro;
+            if (signal?.aborted || (/** @type {any} */ (erro))?.name === 'AbortError') {
+                throw new ErroDecodificacaoStudio(CODIGOS_ERRO_DECODIFICACAO.ABORTADO, 'Decodificação cancelada.', erro);
+            }
+            throw new ErroDecodificacaoStudio(
+                CODIGOS_ERRO_DECODIFICACAO.DECODIFICACAO_FALHOU,
+                'Falha ao decodificar o áudio com o decoder configurado.',
+                erro
+            );
+        }
+    }
+
+    /**
+     * Prepara uma fonte registrada: inspeciona, valida o orçamento, decodifica, converte para
+     * `sampleRateAlvo` e guarda a variante PCM no cache LRU (com pin opcional).
      *
      * @param {{
      *   hash: string,
@@ -409,93 +427,37 @@ export function criarDecodificadorStudio(opcoes) {
 
         verificarAbortoDecode(signal);
 
-        // 1. Verifica cache PCM derivado antes de enfileirar trabalho pesado
-        const emCache = registroMidias.obterDerivadoPcm({ hash, sampleRate: sampleRateAlvo, versaoConversor });
-        if (emCache) {
-            if (donoPin) {
-                registroMidias.pinarDerivadoPcm({ hash, sampleRate: sampleRateAlvo, versaoConversor }, donoPin);
-            }
-            return {
-                variante: emCache,
-                doCache: true,
-                orcamento: null,
-                inspecao: null,
-            };
-        }
+        const emCache = buscarEmCache(hash, sampleRateAlvo, donoPin);
+        if (emCache) return emCache;
 
-        const entradaInicial = registroMidias.obterPorHash(hash);
-        if (!entradaInicial) {
-            throw new ErroDecodificacaoStudio(
-                CODIGOS_ERRO_DECODIFICACAO.MIDIA_NAO_ENCONTRADA,
-                `Mídia com hash "${hash}" não encontrada no registro.`
+        // Recusa rápida, antes de ler ou alocar
+        const entradaInicial = obterEntrada(hash);
+        if (!ehFormatoAdmitidoV1(entradaInicial.mimeType)) {
+            throw recusar(hash, CODIGOS_ERRO_DECODIFICACAO.FORMATO_NAO_ADMITIDO, mensagemFormatoNaoAdmitido(entradaInicial.mimeType));
+        }
+        if (entradaInicial.tamanhoBytes > limiteBytesArquivo) {
+            throw recusar(
+                hash,
+                CODIGOS_ERRO_DECODIFICACAO.ARQUIVO_ACIMA_DO_LIMITE,
+                `Arquivo de ${entradaInicial.tamanhoBytes} bytes excede o limite de ${limiteBytesArquivo} bytes para decode.`
             );
         }
 
-        // 2. Recusa rápida antes de ler ou alocar para formato não admitido ou arquivo acima do limite
-        if (!ehFormatoAdmitidoV1(entradaInicial.mimeType)) {
-            const mensagem = `Formato "${entradaInicial.mimeType}" não admitido na V1 do Studio (apenas WAV PCM e MP3).`;
-            registroMidias.atualizarMetadadosPorHash(hash, {
-                limitacao: { codigo: CODIGOS_RECURSO.FORMATO_NAO_ADMITIDO, mensagem },
-            });
-            throw new ErroDecodificacaoStudio(CODIGOS_ERRO_DECODIFICACAO.FORMATO_NAO_ADMITIDO, mensagem);
-        }
-
-        if (entradaInicial.tamanhoBytes > limiteBytesArquivo) {
-            const mensagem = `Arquivo de ${entradaInicial.tamanhoBytes} bytes excede o limite de ${limiteBytesArquivo} bytes para decode.`;
-            registroMidias.atualizarMetadadosPorHash(hash, {
-                limitacao: { codigo: CODIGOS_RECURSO.ARQUIVO_ACIMA_DO_LIMITE, mensagem },
-            });
-            throw new ErroDecodificacaoStudio(CODIGOS_ERRO_DECODIFICACAO.ARQUIVO_ACIMA_DO_LIMITE, mensagem);
-        }
-
-        // 3. Executa na fila pesada (1 tarefa por vez)
         try {
             return await filaPesada.enfileirar(async () => {
                 verificarAbortoDecode(signal);
 
-                // Recheca cache caso outra tarefa anterior tenha preparado a mesma variante
-                const emCacheAposFila = registroMidias.obterDerivadoPcm({
-                    hash,
-                    sampleRate: sampleRateAlvo,
-                    versaoConversor,
-                });
-                if (emCacheAposFila) {
-                    if (donoPin) {
-                        registroMidias.pinarDerivadoPcm({ hash, sampleRate: sampleRateAlvo, versaoConversor }, donoPin);
-                    }
-                    return {
-                        variante: emCacheAposFila,
-                        doCache: true,
-                        orcamento: null,
-                        inspecao: null,
-                    };
-                }
+                // Outra tarefa da fila pode ter preparado a mesma variante
+                const emCacheAposFila = buscarEmCache(hash, sampleRateAlvo, donoPin);
+                if (emCacheAposFila) return emCacheAposFila;
 
-                const entrada = registroMidias.obterPorHash(hash);
-                if (!entrada) {
-                    throw new ErroDecodificacaoStudio(
-                        CODIGOS_ERRO_DECODIFICACAO.MIDIA_NAO_ENCONTRADA,
-                        `Mídia com hash "${hash}" foi removida antes do decode.`
-                    );
-                }
+                const entrada = obterEntrada(hash, `Mídia com hash "${hash}" foi removida antes do decode.`);
+                const { bytes, inspecao } = await lerEInspecionar(entrada, signal);
+                registroMidias.atualizarMetadadosPorHash(hash, { declarados: inspecao.declarados });
 
-                const buffer = await entrada.blob.arrayBuffer();
-                verificarAbortoDecode(signal);
-                const bytes = new Uint8Array(buffer);
-
-                const inspecao = inspecionarMetadadosAudio(bytes, {
-                    mimeType: entrada.mimeType,
-                    declarados: entrada.metadadosDeclarados,
-                });
-
-                registroMidias.atualizarMetadadosPorHash(hash, {
-                    declarados: inspecao.declarados,
-                });
-
+                // Guarda de orçamento ANTES de decodificar/alocar PCM
                 const metaBase = inspecao.verificados ?? inspecao.declarados;
                 const resumoCache = registroMidias.obterResumoCachePcm();
-
-                // 4. Guarda de orçamento ANTES de decodificar/alocar PCM
                 const orcamento = estimarOrcamentoDecode({
                     bytesArquivo: bytes.byteLength,
                     quadros: metaBase.originalFrames,
@@ -508,52 +470,19 @@ export function criarDecodificadorStudio(opcoes) {
                     limiteBytesArquivo,
                     limiteBytesTrabalho,
                 });
-
                 if (!orcamento.admitido) {
-                    const codigo = orcamento.codigo ?? CODIGOS_ERRO_DECODIFICACAO.ORCAMENTO_EXCEDIDO;
-                    const mensagem = orcamento.mensagem ?? 'Fonte recusada pelas guardas de orçamento de memória.';
-                    registroMidias.atualizarMetadadosPorHash(hash, {
-                        limitacao: { codigo, mensagem },
-                    });
-                    throw new ErroDecodificacaoStudio(codigo, mensagem);
+                    throw recusar(
+                        hash,
+                        orcamento.codigo ?? CODIGOS_ERRO_DECODIFICACAO.ORCAMENTO_EXCEDIDO,
+                        orcamento.mensagem ?? 'Fonte recusada pelas guardas de orçamento de memória.'
+                    );
                 }
 
                 verificarAbortoDecode(signal);
 
-                // 5. Decodificação (WAV PCM direto ou decoder injetado/nativo)
-                /** @type {BufferPcmDecodificado} */
-                let decodificado;
                 const usarWavDireto = entrada.mimeType === 'audio/wav' && !forcarDecoderExterno;
-
-                if (usarWavDireto) {
-                    decodificado = decodificarWavPcm(bytes);
-                } else if (typeof decodificarAudio === 'function') {
-                    try {
-                        decodificado = await decodificarAudio(bytes, {
-                            mimeType: entrada.mimeType,
-                            signal,
-                            sampleRateAlvo,
-                        });
-                    } catch (erro) {
-                        if (erro instanceof ErroDecodificacaoStudio) throw erro;
-                        if (signal?.aborted || (/** @type {any} */ (erro))?.name === 'AbortError') {
-                            throw new ErroDecodificacaoStudio(
-                                CODIGOS_ERRO_DECODIFICACAO.ABORTADO,
-                                'Decodificação cancelada.',
-                                erro
-                            );
-                        }
-                        throw new ErroDecodificacaoStudio(
-                            CODIGOS_ERRO_DECODIFICACAO.DECODIFICACAO_FALHOU,
-                            'Falha ao decodificar o áudio com o decoder configurado.',
-                            erro
-                        );
-                    }
-                } else {
-                    decodificado = await decodificarViaWebAudioNativo(bytes, { sampleRateAlvo, signal });
-                }
-
-                // Se cancelado durante decode, descarta o resultado sem gravar no cache
+                const decodificado = await decodificar(bytes, { mimeType: entrada.mimeType, usarWavDireto, sampleRateAlvo, signal });
+                // Cancelado durante o decode: descarta sem gravar no cache
                 verificarAbortoDecode(signal);
 
                 const taxaOriginalInspecionada = inspecao.verificados?.sampleRate ?? inspecao.declarados.sampleRate;
@@ -563,49 +492,35 @@ export function criarDecodificadorStudio(opcoes) {
                     decodificado.sampleRate !== taxaOriginalInspecionada
                 );
 
-                // 6. Conversão explícita para a taxa do projeto quando necessário
-                const convertido = await converterTaxaOffline(decodificado, sampleRateAlvo, {
-                    criarContextoOffline,
-                    signal,
-                });
-
+                const convertido = await converterTaxaOffline(decodificado, sampleRateAlvo, { criarContextoOffline, signal });
                 verificarAbortoDecode(signal);
 
-                const comprimentoConvertidoVerificado = convertido.canais[0]?.length ?? convertido.length;
-                const bytesPcm = estimarBytesPcm(comprimentoConvertidoVerificado, convertido.channels) ?? 0;
-                const chave = criarChaveDerivadoPcm({
-                    hash,
-                    sampleRate: sampleRateAlvo,
-                    versaoConversor,
-                });
-
+                const quadrosConvertidos = convertido.canais[0]?.length ?? convertido.length;
                 const taxaOriginalFinal = taxaOriginalInspecionada ?? decodificado.sampleRate;
                 const quadrosOriginaisFinal = inspecao.verificados?.originalFrames ?? decodificado.length;
 
                 /** @type {import('./midias.js').VariantePcmDerivada} */
                 const variante = {
-                    chave,
+                    chave: criarChaveDerivadoPcm({ hash, sampleRate: sampleRateAlvo, versaoConversor }),
                     hash,
                     sampleRate: convertido.sampleRate,
                     originalSampleRate: taxaOriginalFinal,
                     channels: convertido.channels,
                     originalFrames: quadrosOriginaisFinal,
-                    convertedFrames: comprimentoConvertidoVerificado,
+                    convertedFrames: quadrosConvertidos,
                     versaoConversor,
                     convertidoPeloNavegadorNoDecode,
-                    bytesPcm,
+                    bytesPcm: estimarBytesPcm(quadrosConvertidos, convertido.channels) ?? 0,
                     canais: convertido.canais,
                 };
 
-                // 7. Armazena no cache PCM LRU com pin opcional
                 const insercao = registroMidias.armazenarDerivadoPcm({ variante, donoPin });
                 if (!insercao.ok) {
-                    const codigo = insercao.codigo ?? CODIGOS_ERRO_DECODIFICACAO.ORCAMENTO_EXCEDIDO;
-                    const mensagem = insercao.mensagem ?? 'Não foi possível armazenar a variante PCM no cache.';
-                    registroMidias.atualizarMetadadosPorHash(hash, {
-                        limitacao: { codigo, mensagem },
-                    });
-                    throw new ErroDecodificacaoStudio(codigo, mensagem);
+                    throw recusar(
+                        hash,
+                        insercao.codigo ?? CODIGOS_ERRO_DECODIFICACAO.ORCAMENTO_EXCEDIDO,
+                        insercao.mensagem ?? 'Não foi possível armazenar a variante PCM no cache.'
+                    );
                 }
 
                 registroMidias.atualizarMetadadosPorHash(hash, {
@@ -614,7 +529,7 @@ export function criarDecodificadorStudio(opcoes) {
                         channels: convertido.channels,
                         originalFrames: quadrosOriginaisFinal,
                         durationSeconds: quadrosOriginaisFinal / taxaOriginalFinal,
-                        projectFrames: comprimentoConvertidoVerificado,
+                        projectFrames: quadrosConvertidos,
                         sampleRateProjeto: convertido.sampleRate,
                         versaoConversor,
                         convertidoPeloNavegadorNoDecode,
@@ -622,13 +537,7 @@ export function criarDecodificadorStudio(opcoes) {
                     limitacao: null,
                 });
 
-                return {
-                    variante,
-                    doCache: false,
-                    orcamento,
-                    inspecao,
-                    evictadas: insercao.evictadas,
-                };
+                return { variante, doCache: false, orcamento, inspecao, evictadas: insercao.evictadas };
             }, signal);
         } catch (erro) {
             if (erro instanceof ErroMidiaStudio && erro.codigo === CODIGOS_ERRO_MIDIA.ABORTADO) {
@@ -638,8 +547,5 @@ export function criarDecodificadorStudio(opcoes) {
         }
     }
 
-    return Object.freeze({
-        inspecionarFonte,
-        prepararFonte,
-    });
+    return Object.freeze({ inspecionarFonte, prepararFonte });
 }
