@@ -740,3 +740,60 @@
         animation: none;
     }
 }
+
+/* Edição na timeline (ST06b) */
+.studio .studio__tl-quadro {
+    position: relative;
+}
+
+.studio .studio__tl-barra-edicao[hidden] {
+    display: none;
+}
+
+.studio .studio__tl-playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 0;
+    border-left: 2px solid #ff7a59;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.studio .studio__tl-playhead[hidden] {
+    display: none;
+}
+
+.studio .studio__tl-mensagem {
+    flex: 1 1 14em;
+    font-size: 0.78rem;
+    opacity: 0.9;
+}
+
+.studio .studio__tl-mensagem[data-erro="1"] {
+    color: #ff9a8a;
+    opacity: 1;
+}
+
+.studio .studio__tl-clipe--previa {
+    opacity: 0.85;
+    outline: 1px dashed rgba(255, 255, 255, 0.7);
+    z-index: 1;
+    cursor: grabbing;
+}
+
+.studio .studio__tl-clipe--recusado {
+    outline-color: #ff7a59;
+    background: rgba(255, 122, 89, 0.3);
+}
+
+.studio .studio__tl-aviso-historico {
+    border-top: 1px solid var(--mc-borda, rgba(255, 255, 255, 0.12));
+    padding-top: 6px;
+}
+
+.studio .studio__tl-btn:focus-visible,
+.studio .studio__tl-campo input:focus-visible {
+    outline: 2px solid var(--mc-foco, #7ab7ff);
+    outline-offset: 2px;
+}

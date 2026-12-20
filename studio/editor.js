@@ -28,6 +28,8 @@ import {
 import { criarRegistroMidias } from './midias.js';
 import { montarTimeline } from './timeline.js';
 import { criarServicoPicos } from './picos.js';
+import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
+import { alvoEditavel } from '../superficie.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
 import {
     abrirProjetoComDiagnostico,
@@ -73,6 +75,7 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {() => void} atualizarPainelDocumento
  * @property {ReturnType<typeof montarTimeline> | null} timeline
  * @property {ReturnType<typeof criarServicoPicos>} picos
+ * @property {ReturnType<typeof criarSessaoEdicao>} sessao
  * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
  */
@@ -341,7 +344,10 @@ function atualizarTimeline(slot, corpo, signal) {
     const controle = new AbortController();
     signal.addEventListener('abort', () => controle.abort(), { once: true });
     montagemAtual.timelineAbort = controle;
-    montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal, picos: montagemAtual.picos });
+    montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal, picos: montagemAtual.picos,
+        sessao: montagemAtual.sessao,
+        podeEditar: () => Boolean(montagemAtual?.documentoAtual && !montagemAtual.documentoAtual.somenteLeitura),
+    });
 }
 
 /**
@@ -1082,6 +1088,8 @@ export function carregarDocumentoNoStudio(entrada, opcoes = {}) {
         versaoAlvo: opcoes.versaoAlvo,
     });
     if (montagemAtual) {
+        // O histórico não atravessa a reabertura (AVISO_HISTORICO_REABERTURA).
+        montagemAtual.sessao.reiniciar();
         montagemAtual.documentoAtual = leitura;
         montagemAtual.nomeArquivoAtual = opcoes.nomeArquivo ?? null;
         if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.SUPORTADA && leitura.documento) {
@@ -1150,6 +1158,7 @@ export function cancelarDocumentoStudio() {
     montagemAtual.revisoesAnteriores = [];
     montagemAtual.mensagemReligacao = null;
     montagemAtual.nomeArquivoAtual = null;
+    montagemAtual.sessao.reiniciar();
     montagemAtual.salvamento.definirProjeto(null);
     montagemAtual.atualizarPainelDocumento();
     return true;
@@ -1258,6 +1267,11 @@ export function abrirStudio(opcoes = {}) {
         registroMidias,
         decodificador: criarDecodificadorStudio({ registroMidias }),
     });
+    // Edição: cada comando confirmado vira uma alteração do documento (autosave da ST04b).
+    const sessao = criarSessaoEdicao({
+        obterDocumento: () => salvamento.obterProjetoAtual(),
+        registrar: (documento) => registrarAlteracaoDocumentoStudio(documento, { autosave: true }),
+    });
     const escuta = criarEscutaPrivada();
     ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal);
 
@@ -1275,6 +1289,18 @@ export function abrirStudio(opcoes = {}) {
     }, { signal });
 
     host.hidden = false;
+
+    // Desfazer/refazer: listener no host do Studio (não no document); campos de texto mantêm o desfazer nativo.
+    host.addEventListener('keydown', (event) => {
+        const acao = interpretarAtalhoHistorico(event);
+        if (!acao || event.defaultPrevented || alvoEditavel(/** @type {any} */ (event.target))) return;
+        const tl = montagemAtual?.timeline;
+        if (!tl) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (acao === 'desfazer') tl.desfazer();
+        else tl.refazer();
+    }, { signal });
 
     document.addEventListener('keydown', (event) => {
         const decisao = decidirAtalhoStudio({
@@ -1316,6 +1342,7 @@ export function abrirStudio(opcoes = {}) {
         timeline: null,
         timelineAbort: null,
         picos,
+        sessao,
         atualizarPainelDocumento() {
             if (!montagemAtual) return;
             renderizarPainelDocumento(
