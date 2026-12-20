@@ -28,6 +28,19 @@ import {
     definirZoomAncorado,
 } from './geometria.mjs';
 import { fimDoIntervalo } from './tempo.mjs';
+import { valorEfetivo } from './automacao.mjs';
+import {
+    FAIXA_AUTOMACAO,
+    curvaVisivel,
+    planejarApagarPontos,
+    planejarCriarPonto,
+    planejarInterpolacao,
+    planejarMoverPontos,
+    planejarPropriedadePonto,
+    pontosVisiveis,
+    valorParaY,
+    yParaValor,
+} from './automacao-gestos.mjs';
 import { resumirColunas } from './picos.mjs';
 import { montarMixer } from './mixer.js';
 import { planejarCrossfade } from './mixer.mjs';
@@ -47,6 +60,9 @@ const LARGURA_PADRAO_PX = 800;
 const FATOR_ZOOM_PASSO = 1.5;
 const FATOR_ZOOM_RODA = 1.15;
 const ATRASO_PERSISTENCIA_MS = 250;
+const ALTURA_AUTOMACAO_PX = 64;
+const NS_SVG = 'http://www.w3.org/2000/svg';
+const ROTULO_PARAMETRO = { gain: 'Ganho', pan: 'Pan' };
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} Projeto */
 /** @typedef {Pick<Storage, 'getItem' | 'setItem'>} Armazenamento */
@@ -223,6 +239,14 @@ export function montarTimeline(opcoes) {
     let observador = null;
     let rafId = 0;
     let rafUsaTimeout = false;
+    /** @type {'gain' | 'pan' | null} Parâmetro cuja lane de automação aparece em cada pista. */
+    let paramAuto = null;
+    /** @type {{ pistaId: string, parametro: 'gain' | 'pan', frames: Set<number> } | null} Pontos selecionados (uma lane por vez). */
+    let selPontos = null;
+    /** @type {{ pistaId: string, parametro: 'gain' | 'pan', frame: number } | null} */
+    let focarPonto = null;
+    /** @type {{ pistaId: string, parametro: 'gain' | 'pan', frames: number[], x0: number, y0: number, pointerId: number, iniciado: boolean, dx: number, dy: number } | null} */
+    let gestoPonto = null;
 
     const picos = opcoes.picos ?? null;
     const sessao = opcoes.sessao ?? null;
@@ -246,11 +270,18 @@ export function montarTimeline(opcoes) {
     const btnIr = botao('Ir', 'Centralizar a vista no quadro digitado', 'ir-quadro');
     const inputZoom = entradaTexto('zoom', 'Zoom em quadros por pixel', 'decimal');
     const btnZoom = botao('Aplicar', 'Aplicar o zoom digitado', 'aplicar-zoom');
+    const selParamAuto = marcar(el('select', 'studio__tl-input'), { 'aria-label': 'Parâmetro da automação de pista' }, 'automacao-parametro');
+    for (const [valor, texto] of [['', 'Nenhuma'], ['gain', 'Ganho'], ['pan', 'Pan']]) {
+        const o = el('option', '', texto);
+        o.value = valor;
+        selParamAuto.appendChild(o);
+    }
     const leituraJanela = marcar(el('span', 'studio__tl-leitura'), { role: 'status' }, 'janela');
     const barra = barraFerramentas('Navegação da timeline', [
         btnMenos, btnMais, btnAjustar, btnInicio,
         rotuloCampo('Ir ao quadro ', inputQuadro), btnIr,
         rotuloCampo('Zoom (quadros/px) ', inputZoom), btnZoom,
+        rotuloCampo('Automação de pista ', selParamAuto),
         leituraJanela,
     ]);
 
@@ -296,6 +327,26 @@ export function montarTimeline(opcoes) {
         rotuloCampo('Playhead (quadro) ', inputPlayhead), mensagem,
     ], 'studio__tl-barra-edicao');
 
+    const btnPonto = botao('Ponto no playhead', 'Criar ponto de automação no playhead, na pista do ponto ou clipe selecionado', 'ponto-criar');
+    const inputPontoFrame = entradaTexto('ponto-frame', 'Quadro ou tempo do ponto de automação (ex.: 4800, 1.5s, 0:02.5)', 'numeric');
+    const inputPontoValor = entradaTexto('ponto-valor', 'Valor do ponto de automação (ganho linear ou dB; pan de -1 a 1)', 'decimal');
+    const selPontoInterp = marcar(el('select', 'studio__tl-input'), { 'aria-label': 'Interpolação do ponto de automação' }, 'ponto-interpolacao');
+    for (const [valor, texto] of [['linear', 'Linear'], ['degrau', 'Degrau']]) {
+        const o = el('option', '', texto);
+        o.value = valor;
+        selPontoInterp.appendChild(o);
+    }
+    const btnPontoApagar = botao('Apagar ponto', 'Apagar os pontos de automação selecionados (Delete)', 'ponto-apagar');
+    const barraAutomacao = barraFerramentas('Automação de pista (não é fade de clipe)', [
+        el('strong', 'studio__tl-auto-titulo', 'Automação de pista'),
+        btnPonto,
+        rotuloCampo('Quadro/tempo ', inputPontoFrame),
+        rotuloCampo('Valor ', inputPontoValor),
+        rotuloCampo('Interpolação ', selPontoInterp),
+        btnPontoApagar,
+    ], 'studio__tl-barra-automacao');
+    barraAutomacao.hidden = true;
+
     const btnTocar = botao('Tocar', 'Tocar a seleção da régua, ou do playhead ao fim (Espaço)', 'tocar');
     const btnParar = botao('Parar', 'Parar a prévia e voltar ao início da seleção', 'parar');
     const { rotulo: rotuloRepetir, chk: chkRepetir } = caixaMarcacao('repetir', 'Repetir seleção');
@@ -311,7 +362,7 @@ export function montarTimeline(opcoes) {
     if (!reproducao) for (const n of controlesReproducao) n.hidden = true;
 
     const centro = el('div', 'studio__tl-centro');
-    centro.append(barra, barraTransporte, barraEdicao, quadro);
+    centro.append(barra, barraTransporte, barraEdicao, barraAutomacao, quadro);
 
     // Lateral: propriedades e mixer recolhíveis.
     const corpoProps = el('div', 'studio__tl-painel-corpo');
@@ -570,6 +621,114 @@ export function montarTimeline(opcoes) {
         }
     }
 
+    /** Valor base da pista para o parâmetro (o que vale antes do primeiro ponto). */
+    function baseDaPista(/** @type {import('./projeto.mjs').PistaProjeto} */ pista, /** @type {'gain' | 'pan'} */ parametro) {
+        return parametro === 'gain' ? pista.gain : pista.pan;
+    }
+
+    /** @param {string} pistaId @param {'gain' | 'pan'} parametro @param {number} frame */
+    function pontoSelecionado(pistaId, parametro, frame) {
+        return Boolean(selPontos && selPontos.pistaId === pistaId && selPontos.parametro === parametro && selPontos.frames.has(frame));
+    }
+
+    function renderizarAutomacao() {
+        const ativo = document.activeElement;
+        const eraFocado = ativo instanceof HTMLElement && pistas.contains(ativo) && ativo.dataset.pontoFrame !== undefined
+            ? { pistaId: ativo.dataset.pistaId ?? '', parametro: /** @type {'gain' | 'pan'} */ (ativo.dataset.parametro), frame: Number(ativo.dataset.pontoFrame) }
+            : null;
+        const querFocar = focarPonto ?? eraFocado;
+        focarPonto = null;
+        const janela = janelaVisivel(vista, larguraPx);
+        pistas.querySelectorAll('.studio__tl-pista-auto').forEach((n) => {
+            const linha = /** @type {HTMLElement} */ (n);
+            const lane = /** @type {HTMLElement} */ (linha.querySelector('.studio__tl-auto'));
+            lane.textContent = '';
+            linha.hidden = !paramAuto;
+            const pista = projeto.tracks.find((t) => t.id === lane.dataset.pistaId);
+            if (!paramAuto || !pista) return;
+            const parametro = paramAuto;
+            const cab = /** @type {HTMLElement} */ (linha.firstElementChild);
+            cab.textContent = `Automação · ${ROTULO_PARAMETRO[parametro]}`;
+            cab.title = `Automação de pista (${ROTULO_PARAMETRO[parametro]}) de ${pista.name}`;
+            const base = baseDaPista(pista, parametro);
+            const svg = document.createElementNS(NS_SVG, 'svg');
+            svg.setAttribute('class', 'studio__tl-auto-svg');
+            svg.setAttribute('width', String(larguraPx));
+            svg.setAttribute('height', String(ALTURA_AUTOMACAO_PX));
+            svg.setAttribute('aria-hidden', 'true');
+            const yBase = valorParaY(parametro, base, ALTURA_AUTOMACAO_PX);
+            const linhaBase = document.createElementNS(NS_SVG, 'line');
+            linhaBase.setAttribute('class', 'studio__tl-auto-base');
+            linhaBase.setAttribute('x1', '0');
+            linhaBase.setAttribute('x2', String(larguraPx));
+            linhaBase.setAttribute('y1', yBase.toFixed(2));
+            linhaBase.setAttribute('y2', yBase.toFixed(2));
+            const curva = document.createElementNS(NS_SVG, 'polyline');
+            curva.setAttribute('class', 'studio__tl-auto-curva');
+            curva.setAttribute('points', curvaVisivel(pista.automation, parametro, base, janela)
+                .map((v) => `${quadroParaPixel(v.frame, vista).toFixed(2)},${valorParaY(parametro, v.valor, ALTURA_AUTOMACAO_PX).toFixed(2)}`)
+                .join(' '));
+            svg.append(linhaBase, curva);
+            lane.appendChild(svg);
+            let primeiro = true;
+            for (const pt of pontosVisiveis(pista.automation, parametro, janela)) {
+                const sel = pontoSelecionado(pista.id, parametro, pt.frame);
+                const b = el('button', 'studio__tl-ponto' + (sel ? ' studio__tl-ponto--selecionado' : ''));
+                b.type = 'button';
+                b.dataset.pontoFrame = String(pt.frame);
+                b.dataset.pistaId = pista.id;
+                b.dataset.parametro = parametro;
+                b.dataset.interpolacao = pt.interpolacao;
+                b.style.left = `${quadroParaPixel(pt.frame, vista).toFixed(2)}px`;
+                b.style.top = `${valorParaY(parametro, pt.valor, ALTURA_AUTOMACAO_PX).toFixed(2)}px`;
+                b.setAttribute('aria-label', `Ponto de automação de ${ROTULO_PARAMETRO[parametro].toLowerCase()} da pista ${pista.name}, quadro ${pt.frame} (${formatarQuadroComoTempo(pt.frame, projeto.sampleRate)}), valor ${pt.valor}, interpolação ${pt.interpolacao}`);
+                b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+                b.tabIndex = sel || (primeiro && !selPontos) ? 0 : -1;
+                primeiro = false;
+                lane.appendChild(b);
+            }
+        });
+        aplicarPreviaPonto();
+        if (querFocar) {
+            const alvo = pistas.querySelector(`[data-ponto-frame="${querFocar.frame}"][data-pista-id="${CSS.escape(querFocar.pistaId)}"][data-parametro="${querFocar.parametro}"]`);
+            if (alvo instanceof HTMLElement) alvo.focus({ preventScroll: true });
+        }
+    }
+
+    /** Desloca visualmente os pontos arrastados; nada é gravado até soltar. */
+    function aplicarPreviaPonto() {
+        pistas.querySelectorAll('[data-ponto-frame]').forEach((n) => {
+            const b = /** @type {HTMLElement} */ (n);
+            const g = gestoPonto;
+            const dentro = g && g.iniciado && b.dataset.pistaId === g.pistaId && b.dataset.parametro === g.parametro && g.frames.includes(Number(b.dataset.pontoFrame));
+            b.style.transform = dentro ? `translate(calc(-50% + ${g.dx}px), calc(-50% + ${g.dy}px))` : '';
+        });
+    }
+
+    /** Pista de destino de um ponto novo: a do ponto ou clipe selecionado, senão a primeira. */
+    function pistaAlvoAutomacao() {
+        if (selPontos) return selPontos.pistaId;
+        const clipe = selecionado ? projeto.clips.find((c) => c.id === selecionado) : null;
+        return clipe?.trackId ?? projeto.tracks[0]?.id ?? null;
+    }
+
+    function atualizarBarraAutomacao() {
+        barraAutomacao.hidden = !sessao || !paramAuto;
+        if (barraAutomacao.hidden) return;
+        const pode = editavel();
+        const unico = selPontos && selPontos.frames.size === 1 ? [...selPontos.frames][0] : null;
+        const pista = selPontos ? projeto.tracks.find((t) => t.id === selPontos?.pistaId) : null;
+        const pt = unico !== null && pista ? pista.automation.find((p) => p.parametro === selPontos?.parametro && p.frame === unico) : null;
+        btnPonto.disabled = !pode;
+        btnPontoApagar.disabled = !pode || !selPontos;
+        inputPontoFrame.disabled = !pode || !pt;
+        inputPontoValor.disabled = !pode || !pt;
+        selPontoInterp.disabled = !pode;
+        if (document.activeElement !== inputPontoFrame) inputPontoFrame.value = pt ? String(pt.frame) : '';
+        if (document.activeElement !== inputPontoValor) inputPontoValor.value = pt ? String(pt.valor) : '';
+        if (pt) selPontoInterp.value = pt.interpolacao;
+    }
+
     function renderizarFontes() {
         listaFontes.textContent = '';
         if (projeto.sources.length === 0) {
@@ -606,7 +765,12 @@ export function montarTimeline(opcoes) {
             const faixa = el('div', 'studio__tl-faixa');
             faixa.dataset.pistaId = p.id;
             linha.append(cab, faixa);
-            pistas.appendChild(linha);
+            const lane = el('div', 'studio__tl-auto');
+            lane.dataset.pistaId = p.id;
+            const linhaAuto = el('div', 'studio__tl-pista studio__tl-pista-auto');
+            linhaAuto.hidden = true;
+            linhaAuto.append(el('div', 'studio__tl-pista-cab'), lane);
+            pistas.append(linha, linhaAuto);
         }
         if (projeto.tracks.length === 0) {
             pistas.appendChild(el('p', 'studio__tl-vazio', 'Nenhuma pista no projeto.'));
@@ -733,8 +897,10 @@ export function montarTimeline(opcoes) {
         }
         renderizarRegua();
         renderizarClipes();
+        renderizarAutomacao();
         renderizarPropriedades();
         atualizarBarra();
+        atualizarBarraAutomacao();
         atualizarBarraEdicao();
         atualizarSelecaoRegua();
         atualizarBarraTransporte();
@@ -762,6 +928,7 @@ export function montarTimeline(opcoes) {
     function selecionar(id, op = {}) {
         selecionado = id && projeto.clips.some((c) => c.id === id) ? id : null;
         selecionados = new Set(selecionado ? [selecionado] : []);
+        selPontos = null;
         const c = selecionado ? projeto.clips.find((x) => x.id === selecionado) : null;
         if (c) {
             const j = janelaVisivel(vista, larguraPx);
@@ -865,6 +1032,128 @@ export function montarTimeline(opcoes) {
     }
     const desfazer = () => percorrerHistorico('desfazer');
     const refazer = () => percorrerHistorico('refazer');
+
+    /** @param {{ pistaId: string, parametro: 'gain' | 'pan', frames: number[] }} alvo */
+    function selecionarPontos(alvo) {
+        selPontos = alvo.frames.length > 0 ? { pistaId: alvo.pistaId, parametro: alvo.parametro, frames: new Set(alvo.frames) } : null;
+        mudouVista();
+    }
+
+    /** Marcadores e playhead, os alvos do snap de pontos. */
+    function alvosSnapAutomacao() {
+        return snapAtivo ? [playhead, ...projeto.markers.map((m) => m.frame)] : null;
+    }
+
+    /**
+     * Cria um ponto e o seleciona (mouse, botão e teclado passam por aqui).
+     * @param {string} pistaId @param {'gain' | 'pan'} parametro @param {number} frame @param {number} valor
+     */
+    function criarPontoAutomacao(pistaId, parametro, frame, valor) {
+        const plano = planejarCriarPonto(projeto, { pistaId, parametro, frame, valor, interpolacao: /** @type {'linear' | 'degrau'} */ (selPontoInterp.value) });
+        if (!executarPlano(plano, 'Criar ponto de automação')) return;
+        focarPonto = { pistaId, parametro, frame };
+        selecionarPontos({ pistaId, parametro, frames: [frame] });
+    }
+
+    function criarPontoNoPlayhead() {
+        const pista = projeto.tracks.find((t) => t.id === pistaAlvoAutomacao());
+        if (!pista || !paramAuto) return;
+        const valor = Math.round(valorEfetivo(pista.automation, paramAuto, baseDaPista(pista, paramAuto), playhead) * 1000) / 1000;
+        criarPontoAutomacao(pista.id, paramAuto, playhead, valor);
+    }
+
+    /** @param {number} deltaFrames @param {number} deltaValor */
+    function moverPontosSelecionados(deltaFrames, deltaValor) {
+        if (!selPontos) return;
+        const { pistaId, parametro } = selPontos;
+        const plano = planejarMoverPontos(projeto, {
+            pistaId, parametro, frames: [...selPontos.frames], deltaFrames, deltaValor,
+            snapAlvos: alvosSnapAutomacao(), toleranciaFrames: Math.round(8 * vista.quadrosPorPixel),
+        });
+        if (!executarPlano(plano, 'Mover pontos de automação') || !plano.ok) return;
+        focarPonto = { pistaId, parametro, frame: plano.frames[0] };
+        selecionarPontos({ pistaId, parametro, frames: plano.frames });
+    }
+
+    function apagarPontosSelecionados() {
+        if (!selPontos) return;
+        if (executarPlano(planejarApagarPontos(projeto, selPontos.pistaId, selPontos.parametro, [...selPontos.frames]), 'Apagar pontos de automação')) {
+            selecionarPontos({ pistaId: selPontos.pistaId, parametro: selPontos.parametro, frames: [] });
+        }
+    }
+
+    /** @param {'frame' | 'valor'} campo @param {HTMLInputElement} input */
+    function editarPontoNumerico(campo, input) {
+        if (!selPontos || selPontos.frames.size !== 1) return;
+        const { pistaId, parametro } = selPontos;
+        const frame = [...selPontos.frames][0];
+        const plano = planejarPropriedadePonto(projeto, { pistaId, parametro, frame }, campo, input.value);
+        input.setAttribute('aria-invalid', plano.ok ? 'false' : 'true');
+        if (!executarPlano(plano, 'Edição de ponto de automação')) return;
+        if (plano.ok && campo === 'frame') selecionarPontos({ pistaId, parametro, frames: [aplicarFrameNovo(plano)] });
+    }
+
+    /** Quadro final do ponto movido por edição numérica. @param {{ comando: Record<string, any> }} plano */
+    function aplicarFrameNovo(plano) {
+        const cmds = plano.comando.tipo === 'lote' ? plano.comando.comandos : [plano.comando];
+        return cmds[cmds.length - 1].frame;
+    }
+
+    /** @param {HTMLElement} alvo */
+    function pontoDoElemento(alvo) {
+        return { pistaId: alvo.dataset.pistaId ?? '', parametro: /** @type {'gain' | 'pan'} */ (alvo.dataset.parametro), frame: Number(alvo.dataset.pontoFrame) };
+    }
+
+    /**
+     * Teclas num ponto focado: setas movem (Shift = passo da régua / 5x), Delete apaga, Enter alterna a seleção.
+     * @param {KeyboardEvent} e @param {HTMLElement} alvo
+     * @returns {boolean} tratada
+     */
+    function teclaDePonto(e, alvo) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return false;
+        const ponto = pontoDoElemento(alvo);
+        const mesmaLane = selPontos && selPontos.pistaId === ponto.pistaId && selPontos.parametro === ponto.parametro;
+        if (!mesmaLane || !selPontos?.frames.has(ponto.frame)) selPontos = { pistaId: ponto.pistaId, parametro: ponto.parametro, frames: new Set([ponto.frame]) };
+        const passoValor = (e.shiftKey ? 5 : 1) * 0.05;
+        /** @type {Record<string, () => void>} */
+        const mapa = {
+            ArrowLeft: () => moverPontosSelecionados(-(e.shiftKey ? passoAtual() : 1), 0),
+            ArrowRight: () => moverPontosSelecionados(e.shiftKey ? passoAtual() : 1, 0),
+            ArrowUp: () => moverPontosSelecionados(0, passoValor),
+            ArrowDown: () => moverPontosSelecionados(0, -passoValor),
+            Delete: apagarPontosSelecionados,
+            Backspace: apagarPontosSelecionados,
+        };
+        const acao = mapa[e.key];
+        if (!acao) return false;
+        e.preventDefault();
+        if (!sessao || !editavel()) mostrarMensagem('Projeto somente leitura: edição indisponível.', true);
+        else acao();
+        return true;
+    }
+
+    /** @param {number} dx @param {number} dy */
+    function planoDoGestoPonto(dx, dy) {
+        const g = /** @type {NonNullable<typeof gestoPonto>} */ (gestoPonto);
+        const { min, max } = FAIXA_AUTOMACAO[g.parametro];
+        return planejarMoverPontos(projeto, {
+            pistaId: g.pistaId, parametro: g.parametro, frames: g.frames,
+            deltaFrames: dx * vista.quadrosPorPixel, deltaValor: (-dy / ALTURA_AUTOMACAO_PX) * (max - min),
+            snapAlvos: alvosSnapAutomacao(), toleranciaFrames: Math.round(8 * vista.quadrosPorPixel),
+        });
+    }
+
+    function cancelarGestoPonto() {
+        if (!gestoPonto) return false;
+        const eraIniciado = gestoPonto.iniciado;
+        gestoPonto = null;
+        aplicarPreviaPonto();
+        if (eraIniciado) {
+            suprimirClique = true;
+            mostrarMensagem('Arrasto cancelado: nada foi salvo.');
+        }
+        return eraIniciado;
+    }
 
     /** @param {number} quadro */
     function definirPlayhead(quadro) {
@@ -1083,16 +1372,34 @@ export function montarTimeline(opcoes) {
     btnZoom.addEventListener('click', aplicarZoomDigitado, { signal });
     aoEnter(inputZoom, aplicarZoomDigitado, signal);
 
+    selParamAuto.addEventListener('change', () => {
+        paramAuto = selParamAuto.value === 'gain' || selParamAuto.value === 'pan' ? selParamAuto.value : null;
+        selPontos = null;
+        mudouVista();
+    }, { signal });
+    btnPonto.addEventListener('click', criarPontoNoPlayhead, { signal });
+    btnPontoApagar.addEventListener('click', apagarPontosSelecionados, { signal });
+    inputPontoFrame.addEventListener('change', () => editarPontoNumerico('frame', inputPontoFrame), { signal });
+    aoEnter(inputPontoFrame, () => editarPontoNumerico('frame', inputPontoFrame), signal);
+    inputPontoValor.addEventListener('change', () => editarPontoNumerico('valor', inputPontoValor), { signal });
+    aoEnter(inputPontoValor, () => editarPontoNumerico('valor', inputPontoValor), signal);
+    selPontoInterp.addEventListener('change', () => {
+        if (!selPontos) return;
+        executarPlano(planejarInterpolacao(projeto, selPontos.pistaId, selPontos.parametro, [...selPontos.frames], selPontoInterp.value), 'Interpolação do ponto');
+    }, { signal });
+
     // Teclado local: ouve só dentro da timeline (nada global); campos editáveis ficam intactos.
     centro.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && gestoAtivo) {
+        if (e.key === 'Escape' && (gestoAtivo || gestoPonto)) {
             // Cancela o arrasto sem sair do Studio e sem gravar revisão.
             e.preventDefault();
             e.stopPropagation();
             cancelarGesto();
+            cancelarGestoPonto();
             return;
         }
         if (e.defaultPrevented || alvoEditavel(/** @type {any} */ (e.target))) return;
+        if (e.target instanceof HTMLElement && e.target.dataset.pontoFrame !== undefined && teclaDePonto(e, e.target)) return;
         if (sessao && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
             e.preventDefault();
             moverPorPasso(e.key === 'ArrowRight' ? 1 : -1);
@@ -1181,6 +1488,28 @@ export function montarTimeline(opcoes) {
     /** @type {{ x: number, inicio: number, id: number } | null} */
     let arrasto = null;
     pistas.addEventListener('pointerdown', (e) => {
+        const noPonto = e.target instanceof Element ? e.target.closest('[data-ponto-frame]') : null;
+        if (noPonto instanceof HTMLElement && e.button === 0) {
+            const ponto = pontoDoElemento(noPonto);
+            const mesma = selPontos && selPontos.pistaId === ponto.pistaId && selPontos.parametro === ponto.parametro;
+            if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                const frames = new Set(mesma ? selPontos?.frames : []);
+                if (frames.has(ponto.frame)) frames.delete(ponto.frame);
+                else frames.add(ponto.frame);
+                focarPonto = ponto;
+                selecionarPontos({ pistaId: ponto.pistaId, parametro: ponto.parametro, frames: [...frames] });
+                return;
+            }
+            if (!mesma || !selPontos?.frames.has(ponto.frame)) selecionarPontos({ pistaId: ponto.pistaId, parametro: ponto.parametro, frames: [ponto.frame] });
+            if (sessao && editavel()) {
+                gestoPonto = {
+                    pistaId: ponto.pistaId, parametro: ponto.parametro, frames: [...(selPontos?.frames ?? [ponto.frame])],
+                    x0: e.clientX, y0: e.clientY, pointerId: e.pointerId, iniciado: false, dx: 0, dy: 0,
+                };
+                capturarPonteiro(pistas, e.pointerId);
+            }
+            return;
+        }
         const noClipe = e.target instanceof Element ? e.target.closest('[data-clipe-id]') : null;
         if (noClipe instanceof HTMLElement && noClipe.dataset.clipeId && e.button === 0 && sessao && editavel() && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
             const id = noClipe.dataset.clipeId;
@@ -1208,6 +1537,15 @@ export function montarTimeline(opcoes) {
         capturarPonteiro(pistas, e.pointerId);
     }, { signal });
     pistas.addEventListener('pointermove', (e) => {
+        if (gestoPonto && gestoPonto.pointerId === e.pointerId) {
+            const g = gestoPonto;
+            if (!g.iniciado && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 4) return;
+            g.iniciado = true;
+            g.dx = e.clientX - g.x0;
+            g.dy = e.clientY - g.y0;
+            aplicarPreviaPonto();
+            return;
+        }
         if (gestoAtivo && gestoAtivo.pointerId === e.pointerId) {
             if (!gestoAtivo.iniciado && Math.abs(e.clientX - gestoAtivo.x0) < 4) return;
             gestoAtivo.iniciado = true;
@@ -1229,6 +1567,22 @@ export function montarTimeline(opcoes) {
     }, { signal });
     const fimArrasto = () => { arrasto = null; };
     pistas.addEventListener('pointerup', (e) => {
+        if (gestoPonto && gestoPonto.pointerId === e.pointerId) {
+            const g = gestoPonto;
+            if (g.iniciado) {
+                const plano = planoDoGestoPonto(g.dx, g.dy);
+                gestoPonto = null;
+                aplicarPreviaPonto();
+                suprimirClique = true;
+                if (executarPlano(plano, 'Mover pontos de automação') && plano.ok) {
+                    focarPonto = { pistaId: g.pistaId, parametro: g.parametro, frame: plano.frames[0] };
+                    selecionarPontos({ pistaId: g.pistaId, parametro: g.parametro, frames: plano.frames });
+                }
+            } else {
+                gestoPonto = null;
+            }
+            return;
+        }
         if (gestoAtivo && gestoAtivo.pointerId === e.pointerId) {
             const g = gestoAtivo;
             gestoAtivo = null;
@@ -1248,10 +1602,20 @@ export function montarTimeline(opcoes) {
     }, { signal });
     pistas.addEventListener('pointercancel', () => {
         cancelarGesto();
+        cancelarGestoPonto();
         fimArrasto();
     }, { signal });
     pistas.addEventListener('lostpointercapture', () => {
         if (gestoAtivo) cancelarGesto();
+        if (gestoPonto) cancelarGestoPonto();
+    }, { signal });
+
+    // Duplo clique numa lane cria um ponto sob o cursor.
+    pistas.addEventListener('dblclick', (e) => {
+        const lane = e.target instanceof Element ? e.target.closest('.studio__tl-auto') : null;
+        if (!(lane instanceof HTMLElement) || !paramAuto || !sessao || !editavel() || (e.target instanceof Element && e.target.closest('[data-ponto-frame]'))) return;
+        const ret = lane.getBoundingClientRect();
+        criarPontoAutomacao(lane.dataset.pistaId ?? '', paramAuto, pixelParaQuadro(e.clientX - ret.left, vista), yParaValor(paramAuto, e.clientY - ret.top, ALTURA_AUTOMACAO_PX));
     }, { signal });
 
     detProps.addEventListener('toggle', () => {

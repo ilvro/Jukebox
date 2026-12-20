@@ -912,11 +912,78 @@
     margin: 0;
 }
 
+/* Automação de pista: lane própria por parâmetro, em verde, distinta dos clipes (azul) e dos fades */
+.studio .studio__tl-pista-auto {
+    background: rgba(95, 207, 139, 0.06);
+}
+
+.studio .studio__tl-pista-auto .studio__tl-pista-cab {
+    color: #5fcf8b;
+    font-style: italic;
+}
+
+.studio .studio__tl-auto {
+    position: relative;
+    height: 64px;
+    overflow: hidden;
+    cursor: crosshair;
+}
+
+.studio .studio__tl-auto-svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.studio .studio__tl-auto-curva {
+    fill: none;
+    stroke: #5fcf8b;
+    stroke-width: 2;
+}
+
+.studio .studio__tl-auto-base {
+    stroke: rgba(255, 255, 255, 0.35);
+    stroke-dasharray: 4 4;
+}
+
+.studio .studio__tl-ponto {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    border: 2px solid #5fcf8b;
+    border-radius: 50%;
+    background: var(--mc-fundo, #12141a);
+    cursor: grab;
+}
+
+.studio .studio__tl-ponto[data-interpolacao="degrau"] {
+    border-radius: 0;
+}
+
+.studio .studio__tl-ponto--selecionado {
+    background: #5fcf8b;
+    box-shadow: 0 0 0 2px rgba(95, 207, 139, 0.4);
+}
+
+.studio .studio__tl-ponto:focus-visible {
+    outline: 2px solid var(--mc-foco, #7ab7ff);
+    outline-offset: 2px;
+}
+
+.studio .studio__tl-auto-titulo {
+    color: #5fcf8b;
+    font-size: 0.8rem;
+}
+
 .studio .studio__banner-escuta[hidden],
 .studio .studio__documento[hidden],
 .studio .studio__banner-salvamento[hidden],
 .studio .studio__slot-timeline[hidden],
 .studio .studio__tl-barra-edicao[hidden],
+.studio .studio__tl-barra-automacao[hidden],
+.studio .studio__tl-pista-auto[hidden],
 .studio .studio__tl-barra-transporte[hidden],
 .studio .studio__tl-playhead[hidden],
 .studio .studio__tl-selecao-regua[hidden],
