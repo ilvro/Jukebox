@@ -1,11 +1,7 @@
 // @ts-check
 // Jobs de render do Studio (ST11b): revisão congelada, etapas, cancelamento e política de cauda.
-// Domínio puro (sem DOM): recebe o renderizador por injeção. A UI de jobs entra junto com a publicação (ST12).
-//
-// Concorrência (documentada): UM job por vez. `iniciar` com outro job ativo CANCELA o anterior e o novo fica
-// `na-fila` até o anterior terminar de fato (o `startRendering` nativo não é abortável; só entra no ar depois
-// que ele devolver o controle), então nunca há dois renders alocando memória ao mesmo tempo.
-//
+// Um job por vez: `iniciar` com outro ativo o cancela e o novo fica `na-fila` até o anterior terminar de fato
+// (o `startRendering` nativo não é abortável), então nunca há dois renders alocando memória juntos.
 // Progresso por etapas, sem percentual: `startRendering` não informa andamento.
 
 import { clonarProjeto } from './projeto.mjs';
@@ -22,7 +18,7 @@ export const ESTADOS_JOB = Object.freeze({
     ERRO: 'erro',
 });
 
-/** Etapas em ordem; `etapaIndice`/`totalEtapas` do snapshot se referem a esta lista. */
+/** `etapaIndice`/`totalEtapas` do snapshot se referem a esta lista. */
 export const ETAPAS_JOB = Object.freeze([
     ESTADOS_JOB.NA_FILA,
     ESTADOS_JOB.ESTIMANDO,
@@ -37,12 +33,10 @@ export const POLITICAS_CAUDA = Object.freeze({
     PRESERVAR_CAUDA: 'preservar-cauda',
 });
 
-export const POLITICA_CONCORRENCIA = 'cancelar-anterior';
-
 const ESTADOS_FINAIS = new Set([ESTADOS_JOB.CONCLUIDO, ESTADOS_JOB.CANCELADO, ESTADOS_JOB.ERRO]);
 
 /**
- * Quadros de cauda após o fim da seleção. Antes dos efeitos (ST10) não há cauda: sempre 0.
+ * Quadros de cauda após o fim da seleção. Sem efeitos (ST10) não há cauda: sempre 0.
  * @param {import('./projeto.mjs').ProjetoStudioV1} _projeto
  * @param {string} _politica
  * @returns {number}
@@ -225,7 +219,7 @@ export function criarGerenciadorRender(opcoes) {
     }
 
     /**
-     * Cria e inicia um job com a revisão atual congelada. Se houver outro ativo, ele é cancelado (ver cabeçalho).
+     * Cria e inicia um job com a revisão atual congelada; cancela o ativo, se houver.
      * @param {{
      *   projeto: import('./projeto.mjs').ProjetoStudioV1,
      *   inicioFrame: number,

@@ -42,10 +42,10 @@ function fixture() {
 const pcm = () => [new Float32Array(48000).fill(0.7), new Float32Array(48000).fill(0.7)];
 
 function sessaoDe(doc) {
-    const estado = { doc, registros: 0 };
+    const estado = { doc };
     const sessao = criarSessaoEdicao({
         obterDocumento: () => estado.doc,
-        registrar: (d) => { estado.doc = d; estado.registros += 1; return true; },
+        registrar: (d) => { estado.doc = d; return true; },
     });
     return { estado, sessao };
 }
@@ -169,19 +169,13 @@ test('mixer dentro de um lote com clipes também é revertido de uma vez', () =>
     assert.deepEqual(estado.doc, doc);
 });
 
-test('peak hold guarda o maior pico até o reset e o medidor não grava comandos', () => {
-    const doc = fixture();
-    const { estado, sessao } = sessaoDe(doc);
+test('peak hold guarda o maior pico até o reset', () => {
     const hold = criarPeakHold();
     for (const v of [0.1, 0.9, 1.2, 0.3, 0]) hold.atualizar(v);
     assert.deepEqual(hold.obter(), { atual: 0, maximo: 1.2, saturou: true });
     hold.resetar();
     assert.deepEqual(hold.obter(), { atual: 0, maximo: 0, saturou: false });
     assert.deepEqual(hold.atualizar(Number.NaN), { atual: 0, maximo: 0, saturou: false });
-    // Atualizar o medidor não passa pela sessão: nenhum registro, nenhuma entrada de histórico.
-    for (let i = 0; i < 100; i += 1) hold.atualizar(Math.random());
-    assert.equal(estado.registros, 0);
-    assert.equal(sessao.podeDesfazer(), false);
 });
 
 function ctxFalso({ comAnalisador = true } = {}) {

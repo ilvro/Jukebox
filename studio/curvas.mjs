@@ -1,15 +1,12 @@
 // @ts-check
-// Curvas de ganho do clipe em quadros (ST07a). Domínio puro: sem DOM, Web Audio ou arredondamento de segundos.
-//
-// Convenção: uma curva de clipe é avaliada em quadros locais ao EVENTO (0 = primeiro quadro tocado).
-// Fades guardam a janela em quadros locais (`inicioFrame` pode ser negativo quando a seleção corta o clipe
-// depois do começo da janela), de modo que o recorte seja exato e sem reamostragem.
+// Curvas de ganho do clipe em quadros (ST07a). Domínio puro.
+// A curva é avaliada em quadros locais ao EVENTO (0 = primeiro quadro tocado); a janela do fade guarda
+// `inicioFrame` local (negativo quando a seleção corta o clipe depois do começo da janela), então o recorte é exato.
 
 /** @typedef {'linear' | 'potencia-constante'} TipoCurva */
 
 /**
  * Formas de fade em função do progresso `t` em [0, 1] (entrada: 0 -> 1). A saída usa `forma(1 - t)`.
- * Extensível: novos tipos entram aqui (ex.: crossfade em ST08a).
  * @type {Readonly<Record<string, (t: number) => number>>}
  */
 export const FORMAS_CURVA = Object.freeze({
@@ -69,7 +66,7 @@ export function recortarCurva(curva, deslocamentoFrame) {
 }
 
 /**
- * Ganho linear da curva no quadro `quadro` (local à curva). Aproximação exata em quadros, sem segundos.
+ * Ganho linear da curva no quadro `quadro` (local à curva).
  * @param {CurvaClipe} curva
  * @param {number} quadro
  * @returns {number}
@@ -90,9 +87,8 @@ export function ganhoNoQuadro(curva, quadro) {
 }
 
 /**
- * Pontos (quadro, valor) para automação linear por trechos de uma curva ao longo de `[0, duracaoFrames]`
- * (quadros locais). Fades lineares geram só as fronteiras; outras formas ganham pontos intermediários.
- * `escala` multiplica todos os valores (ex.: ganho constante de pista e grupos).
+ * Pontos (quadro, valor) para automação linear por trechos em `[0, duracaoFrames]`. Fades lineares geram só as
+ * fronteiras; outras formas ganham pontos intermediários. `escala` multiplica todos os valores.
  * @param {CurvaClipe} curva
  * @param {number} duracaoFrames
  * @param {number} [escala=1]

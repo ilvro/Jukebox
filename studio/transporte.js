@@ -1,20 +1,20 @@
 // @ts-check
 // Transporte da prévia do Studio (ST07b): tocar, pausar, buscar, parar e repetir em quadros inteiros.
-// Usa o contexto privado de `escuta.js` e o plano comum de `plano-audio.mjs`. `requestAnimationFrame` serve
-// só à UI (posição); todo agendamento sai de `ctx.currentTime` e de índices de ciclo, sem acumular durações.
+// `requestAnimationFrame` serve só à UI (posição); todo agendamento sai de `ctx.currentTime` e de índices de
+// ciclo, sem acumular durações.
 
-import { compilarPlano } from './plano-audio.mjs';
-import { criarBufferDaVariante, criarExecucaoAudio, verificarCapacidadesMix } from './grafo-audio.js';
+import { compilarPlano, mensagemPlanoBloqueado } from './plano-audio.mjs';
+import { criarBufferDaVariante, criarExecucaoAudio, entradaFontesOrcamento, pinarFontesDoPlano, verificarCapacidadesMix } from './grafo-audio.js';
 import { estimarOrcamentoReproducao } from './recursos.mjs';
 
-/** Antecedência mínima centralizada entre `currentTime` e o primeiro quadro tocado. */
+/** Antecedência entre `currentTime` e o primeiro quadro tocado. */
 export const ANTECEDENCIA_MINIMA_SEGUNDOS = 0.1;
-/** Janela de antecipação: ciclos de repetição são agendados quando começam dentro dela. */
-export const JANELA_ANTECIPACAO_SEGUNDOS = 1.5;
+/** Ciclos de repetição são agendados quando começam dentro desta janela. */
+const JANELA_ANTECIPACAO_SEGUNDOS = 1.5;
 /** Período do tick de manutenção (não define instantes de áudio). */
-export const INTERVALO_TICK_MS = 250;
-/** Menor seleção repetível, em segundos (evita enxame de nós). */
-export const DURACAO_MINIMA_REPETICAO_SEGUNDOS = 0.05;
+const INTERVALO_TICK_MS = 250;
+/** Menor seleção repetível (evita enxame de nós). */
+const DURACAO_MINIMA_REPETICAO_SEGUNDOS = 0.05;
 
 export const MENSAGEM_JANELA_PERDIDA =
     'A prévia foi interrompida: o navegador atrasou o agendamento do áudio além da janela de antecipação. Toque novamente.';
@@ -23,15 +23,7 @@ export const MENSAGEM_SUSPENSAO =
 
 /** @typedef {'parado' | 'preparando' | 'tocando' | 'pausado' | 'suspenso' | 'fechado'} EstadoTransporte */
 
-/**
- * Adaptador de PCM: fontes do documento -> variante PCM do projeto, com pin por dono.
- * @typedef {Object} FontesPcm
- * @property {(fonte: import('./projeto.mjs').FonteProjeto) => { canais: Float32Array[], sampleRate: number, convertedFrames: number } | null} obterPcm
- * @property {(fonte: import('./projeto.mjs').FonteProjeto, dono: string) => boolean} pinar
- * @property {(fonte: import('./projeto.mjs').FonteProjeto, dono: string) => void} despinar
- * @property {() => number} [bytesPinados] Total de PCM pinado no cache (todos os donos); se ausente, usa a estimativa do plano.
- * @property {number} [limiteBytes] Teto de trabalho para PCM pinado mais cópias em `AudioBuffer`.
- */
+/** @typedef {import('./grafo-audio.js').FontesPcm} FontesPcm */
 
 /**
  * Liga o adaptador ao registro de mídias (`criarRegistroMidias`).
@@ -123,9 +115,6 @@ export function criarTransporte(opcoes) {
     const ouvintesPosicao = new Set();
     /** @type {unknown} */
     let uiHandle = null;
-
-    /** @returns {EstadoTransporte} */
-    function estadoAtual() { return estado; }
 
     function duracao() { return plano ? plano.duracaoFrames : 0; }
 
@@ -310,8 +299,8 @@ export function criarTransporte(opcoes) {
      */
     async function tocar(params = {}) {
         if (fechado) return falha('transporte-fechado', 'O transporte está fechado.');
-        if (estadoAtual() === 'preparando') return falha('ocupado', 'A prévia já está sendo preparada.');
-        if (estadoAtual() === 'tocando' && params.inicioFrame === undefined) return { ok: true };
+        if (estado === 'preparando') return falha('ocupado', 'A prévia já está sendo preparada.');
+        if (estado === 'tocando' && params.inicioFrame === undefined) return { ok: true };
 
         if (params.inicioFrame !== undefined || params.fimFrame !== undefined) {
             const { inicioFrame, fimFrame } = params;
@@ -348,7 +337,7 @@ export function criarTransporte(opcoes) {
         };
         if (!novo.ok) return abortar('selecao-invalida', novo.erro.mensagem);
         if (novo.bloqueado) {
-            const r = abortar('plano-bloqueado', `Há ${novo.problemas.length} clipe(s) sem mídia disponível: ${novo.problemas[0].mensagem}`);
+            const r = abortar('plano-bloqueado', mensagemPlanoBloqueado(novo));
             return { ...r, problemas: novo.problemas };
         }
         if (repetir && novo.duracaoFrames < novo.sampleRate * DURACAO_MINIMA_REPETICAO_SEGUNDOS) {
@@ -359,29 +348,13 @@ export function criarTransporte(opcoes) {
 
         // Pin antes de tocar; recusa antes de começar se não couber.
         liberarPins();
-        const porId = new Map(projeto.sources.map((f) => [f.id, f]));
-        /** @type {Map<string, { canais: Float32Array[], sampleRate: number, convertedFrames: number }>} */
-        const variantes = new Map();
-        for (const id of novo.recursos.fontesPin) {
-            const fonte = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
-            const variante = fontesPcm.obterPcm(fonte);
-            if (!variante || variante.sampleRate !== novo.sampleRate) {
-                return abortar('pcm-indisponivel', `O áudio decodificado de "${fonte.name}" não está na memória na taxa do projeto.`);
-            }
-            if (!fontesPcm.pinar(fonte, dono)) {
-                return abortar('pin-recusado', `Não foi possível reservar memória para "${fonte.name}".`);
-            }
-            fontesPinadas.push(fonte);
-            variantes.set(id, variante);
-        }
+        const pin = pinarFontesDoPlano({ projeto, plano: novo, fontesPcm, dono, pinadas: fontesPinadas });
+        if (!pin.ok) return abortar(pin.codigo === 'PCM_INDISPONIVEL' ? 'pcm-indisponivel' : 'pin-recusado', pin.mensagem);
+        const { variantes } = pin;
 
         // Orçamento: PCM pinado + cópias em AudioBuffer (uma por fonte do plano) antes de tocar.
         const orcamento = estimarOrcamentoReproducao({
-            bytesPcmPinados: Math.max(fontesPcm.bytesPinados?.() ?? 0, novo.recursos.bytesPcmEstimados),
-            fontes: novo.recursos.fontesPin.map((id) => {
-                const f = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
-                return { quadros: f.projectFrames, canais: f.channels };
-            }),
+            ...entradaFontesOrcamento(projeto, novo, fontesPcm),
             limiteBytesTrabalho: fontesPcm.limiteBytes,
         });
         if (!orcamento.ok) return abortar('orcamento-excedido', orcamento.mensagem);
@@ -413,7 +386,7 @@ export function criarTransporte(opcoes) {
         }
 
         if (!iniciarExecucao(posicaoRel)) {
-            return estadoAtual() === 'tocando' ? falha('erro', 'Falha ao agendar.') : falha('janela-perdida', mensagem ?? MENSAGEM_JANELA_PERDIDA);
+            return obterEstado().estado === 'tocando' ? falha('erro', 'Falha ao agendar.') : falha('janela-perdida', mensagem ?? MENSAGEM_JANELA_PERDIDA);
         }
         return { ok: true };
     }
@@ -432,7 +405,7 @@ export function criarTransporte(opcoes) {
         if (fechado || !selecao) return false;
         const dur = selecao.fimFrame - selecao.inicioFrame;
         const rel = Math.min(Math.max(0, Math.floor(quadroAbsoluto) - selecao.inicioFrame), dur);
-        if (estadoAtual() === 'tocando') return iniciarExecucao(Math.min(rel, Math.max(0, dur - 1)));
+        if (estado === 'tocando') return iniciarExecucao(Math.min(rel, Math.max(0, dur - 1)));
         posicaoRel = rel;
         notificar();
         return true;

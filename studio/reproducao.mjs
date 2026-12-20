@@ -1,7 +1,6 @@
 // @ts-check
-// Regras puras da reprodução da prévia na interface do Studio (ST07b, parte de UI): qual intervalo
-// tocar, o que a tecla Espaço faz, quais fontes precisam estar decodificadas e como dizer ao usuário
-// por que a prévia foi recusada. Sem DOM, sem Web Audio e sem decode.
+// Regras puras da reprodução da prévia (ST07b, UI): intervalo a tocar, ação da tecla Espaço, fontes que
+// precisam de PCM e texto das recusas.
 
 import { fimDoIntervalo, intervalosSobrepoem } from './tempo.mjs';
 
@@ -11,7 +10,7 @@ export const MENSAGEM_CONFIRMACAO_SIMULTANEA =
     'Há áudio tocando na biblioteca. Escolha entre cancelar e ouvir simultaneamente.';
 
 /**
- * Ordena dois quadros em um intervalo `[início, fim)`; `null` se forem iguais ou inválidos.
+ * Ordena dois quadros em `[início, fim)`; `null` se forem iguais ou inválidos.
  * @param {number} a
  * @param {number} b
  * @returns {{ inicioFrame: number, fimFrame: number } | null}
@@ -55,9 +54,8 @@ export function fontesNecessarias(projeto, inicioFrame, fimFrame) {
 }
 
 /**
- * O que Espaço faz dado o estado do transporte.
- * - tocando: pausar; pausado/suspenso com a mesma seleção: retomar (recompila o plano); com seleção
- *   diferente ou parado: tocar de novo; preparando: ignorar.
+ * O que Espaço faz: tocando pausa; pausado/suspenso com a mesma seleção retoma; com seleção diferente
+ * ou parado toca de novo; preparando/fechado ignora.
  * @param {string} estado
  * @param {{ inicioFrame: number, fimFrame: number } | null} desejado Intervalo que seria tocado agora.
  * @param {{ inicioFrame: number, fimFrame: number }} noTransporte Seleção guardada no transporte.
@@ -74,8 +72,7 @@ export function decidirAlternar(estado, desejado, noTransporte) {
 }
 
 /**
- * Texto acessível para uma recusa do transporte/escuta; `null` quando não há o que dizer
- * (pedido substituído por outro mais novo).
+ * Texto de uma recusa do transporte/escuta; `null` quando não há o que dizer (pedido substituído).
  * @param {{ motivo?: string, mensagem?: string } | null | undefined} resultado
  * @returns {string | null}
  */

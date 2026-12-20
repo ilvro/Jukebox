@@ -1,10 +1,7 @@
 // @ts-check
-// Avaliação de referência da mix (ST08a): soma amostras por canal a partir do plano, em Float64, sem Web Audio.
-// Serve aos testes do grafo e à comparação do render offline (ST11a). Ordem:
-//   fonte -> ganho/fade do clipe -> soma da pista -> ganho e pan da pista -> grupos -> mestre privado (ganho 1).
-// Pan segue `StereoPannerNode`: entrada mono usa x = (pan + 1) / 2, L = cos(x·π/2), R = sin(x·π/2);
-// entrada estéreo usa x = pan <= 0 ? pan + 1 : pan, com a mistura cruzada da especificação Web Audio.
-// Fonte mono em barramento estéreo é duplicada em L e R (upmix "speakers") antes do pan.
+// Avaliação de referência da mix (ST08a): soma o plano em Float64, sem Web Audio (testes do grafo e do render).
+// Ordem: fonte -> ganho/fade do clipe -> soma da pista -> ganho e pan da pista -> grupos -> mestre (ganho 1).
+// O pan segue `StereoPannerNode` (mono: x = (pan + 1) / 2; estéreo: x = pan <= 0 ? pan + 1 : pan).
 
 import { ganhoNoQuadro } from './curvas.mjs';
 

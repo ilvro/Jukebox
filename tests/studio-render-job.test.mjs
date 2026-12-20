@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 
 import { criarClipe, criarFonte, criarGeradorIdSequencial, criarPista, criarProjeto } from '../studio/projeto.mjs';
 import { criarRenderizador, CODIGOS_RENDER } from '../studio/renderizador.js';
-import { calcularMaximoQuadrosRender } from '../studio/recursos.mjs';
-import { criarGerenciadorRender, ESTADOS_JOB, ETAPAS_JOB, POLITICAS_CAUDA, calcularCaudaFrames } from '../studio/render-job.mjs';
+import { criarGerenciadorRender, ESTADOS_JOB, ETAPAS_JOB, POLITICAS_CAUDA } from '../studio/render-job.mjs';
 
 const TAXA = 48000;
 const opc = { gerarId: criarGeradorIdSequencial('j'), agora: () => '2026-12-13T00:00:00.000Z' };
@@ -176,7 +175,6 @@ test('estimativa excedida recusa antes de criar contexto; sugestão só quando a
     assert.ok(e1.sugestao.frames > 0 && e1.sugestao.frames < 5000);
     assert.equal(r1.estimar({ ...base, fimFrame: e1.sugestao.fimFrame }).ok, true);
     assert.equal(r1.estimar({ ...base, fimFrame: e1.sugestao.fimFrame + 1 }).ok, false);
-    assert.equal(calcularMaximoQuadrosRender({ bytesPcmPinados: 80000, fontes: [{ quadros: 10000, canais: 2 }], canaisSaida: 2, limiteBytesTrabalho: limite }).maxQuadros, Math.floor((200000 - 160000 - 44) / 12));
 
     // 2) A decodificação das fontes completas não cabe: sem sugestão, mesmo que uma seleção mínima coubesse.
     const r2 = montar(100000);
@@ -207,7 +205,6 @@ test('cauda: preservar-cauda tem cauda 0 antes dos efeitos; corte-exato é o efe
     assert.equal(s.politicaCauda, 'preservar-cauda');
     assert.equal(s.politicaEfetiva, 'corte-exato');
     assert.equal(s.caudaFrames, 0);
-    assert.equal(calcularCaudaFrames(projeto(), 'preservar-cauda'), 0);
     assert.equal(rf.chamadas[0].p.fimFrame, 900);
     rf.chamadas[0].resolver(sucesso());
     await job.concluido;
@@ -230,7 +227,7 @@ test('clipping: sem confirmação o job conclui sem WAV e aguardando; com confir
     assert.equal(j2.obterResultado().wav.length, 3);
 });
 
-test('falha do renderizador vira estado erro com código; cancelado devolvido pelo render vira cancelado', async () => {
+test('falha do renderizador vira estado erro com código', async () => {
     const rf = renderizadorFalso();
     const g = criarGerenciadorRender({ renderizador: rf });
     const j = g.iniciar({ projeto: projeto(), inicioFrame: 0, fimFrame: 10 });

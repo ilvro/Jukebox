@@ -1,10 +1,7 @@
 // @ts-check
-// Codificação WAV PCM 16-bit little-endian e pré-análise de pico do Studio (ST11a). Domínio puro.
-//
-// Quantização (V1, sem dither): `v = x * 32768`, arredondado ao inteiro mais próximo com empates em direção
-// a +infinito (`Math.round`), e saturado em [-32768, 32767]. NaN vira 0. Portanto +1,0 satura em 32767,
-// -1,0 vale exatamente -32768 e amostras fora de [-1, 32767/32768] são clipping (saturam).
-// Cabeçalho RIFF/WAVE canônico de 44 bytes; sem RF64: o tamanho de 32 bits é validado antes de alocar.
+// Codificação WAV PCM 16-bit little-endian e pré-análise de pico (ST11a). Domínio puro.
+// Quantização sem dither: `Math.round(x * 32768)` saturado em [-32768, 32767]; NaN vira 0. Portanto +1,0 satura
+// em 32767 e amostras fora de [-1, 32767/32768] são clipping. Cabeçalho RIFF canônico de 44 bytes, sem RF64.
 
 export const BYTES_CABECALHO_WAV = 44;
 export const MAX_UINT32 = 0xffffffff;
@@ -39,7 +36,7 @@ export function calcularTamanhoWav(frames, canais) {
         return { ok: false, codigo: CODIGOS_WAV.PARAMETRO_INVALIDO, mensagem: 'Quadros e canais devem ser inteiros positivos.' };
     }
     const bytesDados = frames * canais * 2;
-    // Campo RIFF = 36 + dados; ambos precisam caber em uint32.
+    // O campo RIFF vale 36 + dados e precisa caber em uint32.
     if (!Number.isSafeInteger(bytesDados) || 36 + bytesDados > MAX_UINT32) {
         return { ok: false, codigo: CODIGOS_WAV.RIFF_EXCEDIDO, mensagem: 'O áudio excede o limite de 4 GiB de um WAV RIFF (RF64 não é suportado).' };
     }

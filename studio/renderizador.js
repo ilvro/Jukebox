@@ -1,10 +1,9 @@
 // @ts-check
 // Render offline do Studio (ST11a): mix, pista ou grupo isolado, e stems um por vez, em WAV PCM 16-bit.
-// Usa o MESMO `compilarPlano` (modo 'publicacao') e o MESMO grafo de `grafo-audio.js` da prévia, mas sobre um
-// `OfflineAudioContext` próprio por render: nunca o da escuta nem o do player. Não toca em servidor/FFmpeg.
+// Mesmo plano (modo 'publicacao') e mesmo grafo da prévia, sobre um `OfflineAudioContext` próprio por render.
 
-import { compilarPlano, isolarAlvo, MODO_PLANO } from './plano-audio.mjs';
-import { criarBufferDaVariante, criarExecucaoAudio, verificarCapacidadesMix } from './grafo-audio.js';
+import { compilarPlano, isolarAlvo, mensagemPlanoBloqueado, MODO_PLANO } from './plano-audio.mjs';
+import { criarBufferDaVariante, criarExecucaoAudio, entradaFontesOrcamento, pinarFontesDoPlano, verificarCapacidadesMix } from './grafo-audio.js';
 import { calcularMaximoQuadrosRender, estimarOrcamentoRender } from './recursos.mjs';
 import { analisarPicos, calcularTamanhoWav, codificarWavPcm16, CODIGOS_WAV } from './wav.mjs';
 
@@ -25,15 +24,10 @@ export const CODIGOS_RENDER = Object.freeze({
     CANCELADO: 'CANCELADO',
 });
 
-/** Etapas do render, na ordem em que `aoEtapa` as anuncia (sem percentual: `startRendering` não reporta progresso). */
-export const ETAPAS_RENDER = Object.freeze(['estimando', 'preparando-fontes', 'renderizando', 'analisando']);
 
 /** @typedef {{ tipo: 'mix' } | { tipo: 'pista', id: string } | { tipo: 'grupo', id: string }} AlvoRender */
 
-/**
- * Mesmo adaptador de PCM do transporte (`FontesPcm`), com `bytesPinados`/`limiteBytes` opcionais.
- * @typedef {import('./transporte.js').FontesPcm} FontesPcm
- */
+/** @typedef {import('./grafo-audio.js').FontesPcm} FontesPcm */
 
 /**
  * @typedef {Object} ResultadoRender
@@ -62,11 +56,10 @@ let contadorDono = 0;
  */
 export function criarRenderizador(opcoes) {
     const g = /** @type {any} */ (globalThis);
+    const Offline = g.OfflineAudioContext ?? g.webkitOfflineAudioContext;
     const fabrica = opcoes.criarContextoOffline !== undefined
         ? opcoes.criarContextoOffline
-        : (typeof g.OfflineAudioContext === 'function'
-            ? (/** @type {number} */ c, /** @type {number} */ f, /** @type {number} */ sr) => new g.OfflineAudioContext(c, f, sr)
-            : null);
+        : (typeof Offline === 'function' ? (/** @type {number} */ c, /** @type {number} */ f, /** @type {number} */ sr) => new Offline(c, f, sr) : null);
     const { fontesPcm } = opcoes;
     const limite = opcoes.limiteBytesTrabalho ?? fontesPcm.limiteBytes;
 
@@ -90,7 +83,7 @@ export function criarRenderizador(opcoes) {
         const bruto = compilarPlano(projeto, { inicioFrame, fimFrame, modo: MODO_PLANO.PUBLICACAO, disponibilidade: p.disponibilidade });
         if (!bruto.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, bruto.erro.mensagem) };
         if (bruto.bloqueado) {
-            return { falha: falha(CODIGOS_RENDER.PLANO_BLOQUEADO, `Há ${bruto.problemas.length} clipe(s) sem mídia disponível: ${bruto.problemas[0].mensagem}`, bruto.problemas) };
+            return { falha: falha(CODIGOS_RENDER.PLANO_BLOQUEADO, mensagemPlanoBloqueado(bruto), bruto.problemas) };
         }
         const plano = isolarAlvo(bruto, projeto, alvo);
         if (!plano.ok) return { falha: falha(CODIGOS_RENDER.PLANO_RECUSADO, plano.erro.mensagem) };
@@ -104,13 +97,8 @@ export function criarRenderizador(opcoes) {
      * @param {number} bytesWav
      */
     function entradaOrcamento(projeto, plano, frames, bytesWav) {
-        const porId = new Map(projeto.sources.map((f) => [f.id, f]));
         return {
-            bytesPcmPinados: Math.max(fontesPcm.bytesPinados?.() ?? 0, plano.recursos.bytesPcmEstimados),
-            fontes: plano.recursos.fontesPin.map((id) => {
-                const f = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
-                return { quadros: f.projectFrames, canais: f.channels };
-            }),
+            ...entradaFontesOrcamento(projeto, plano, fontesPcm),
             quadrosSaida: frames,
             canaisSaida: CANAIS_SAIDA,
             bytesWav,
@@ -163,7 +151,7 @@ export function criarRenderizador(opcoes) {
      *   alvo?: AlvoRender,
      *   disponibilidade?: Record<string, string> | Map<string, string>,
      *   signal?: AbortSignal,
-     *   aoEtapa?: (etapa: typeof ETAPAS_RENDER[number]) => void,
+     *   aoEtapa?: (etapa: 'estimando' | 'preparando-fontes' | 'renderizando' | 'analisando') => void,
      * }} p
      * @returns {Promise<ResultadoRender | FalhaRender>}
      */
@@ -177,35 +165,23 @@ export function criarRenderizador(opcoes) {
         if (prep.falha) return prep.falha;
         const { alvo, plano, frames, tamanho } = prep;
 
-        // 3. PCM residente com pin por dono (liberado no fim).
         const dono = `render-${++contadorDono}`;
         /** @type {import('./projeto.mjs').FonteProjeto[]} */
         const pinadas = [];
         const liberar = () => { for (const f of pinadas.splice(0)) { try { fontesPcm.despinar(f, dono); } catch { /* ignora */ } } };
         try {
             p.aoEtapa?.('preparando-fontes');
-            const porId = new Map(projeto.sources.map((f) => [f.id, f]));
-            /** @type {Map<string, { canais: Float32Array[], sampleRate: number, convertedFrames: number }>} */
-            const variantes = new Map();
-            for (const id of plano.recursos.fontesPin) {
-                const fonte = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
-                const variante = fontesPcm.obterPcm(fonte);
-                if (!variante || variante.sampleRate !== plano.sampleRate) {
-                    return falha(CODIGOS_RENDER.PCM_INDISPONIVEL, `O áudio decodificado de "${fonte.name}" não está na memória na taxa do projeto.`);
-                }
-                if (!fontesPcm.pinar(fonte, dono)) return falha(CODIGOS_RENDER.PIN_RECUSADO, `Não foi possível reservar memória para "${fonte.name}".`);
-                pinadas.push(fonte);
-                variantes.set(id, variante);
-            }
+            const pin = pinarFontesDoPlano({ projeto, plano, fontesPcm, dono, pinadas });
+            if (!pin.ok) return falha(CODIGOS_RENDER[pin.codigo], pin.mensagem);
+            const { variantes } = pin;
 
-            // 4. Orçamento (PCM + buffers de áudio + saída float + WAV) antes de criar o contexto.
+            // Orçamento (PCM + buffers de áudio + saída float + WAV) antes de criar o contexto.
             const orcamento = estimarOrcamentoRender(entradaOrcamento(projeto, plano, frames, tamanho.bytesTotal));
             if (!orcamento.ok) return falha(CODIGOS_RENDER.ORCAMENTO_EXCEDIDO, orcamento.mensagem);
 
             if (cancelado()) return cancelar();
             if (!fabrica) return falha(CODIGOS_RENDER.OFFLINE_INDISPONIVEL, 'Este navegador não oferece OfflineAudioContext; o render não está disponível.');
 
-            // 5. Contexto offline próprio + mesmo grafo da prévia.
             /** @type {Float32Array[]} */
             let canais;
             try {
@@ -219,7 +195,7 @@ export function criarRenderizador(opcoes) {
                 p.aoEtapa?.('renderizando');
                 const saida = await ctx.startRendering();
                 exec.cancelar();
-                // Cancelamento durante o render nativo: descarta a saída (o motor não aborta, mas o resultado não existe).
+                // O render nativo não aborta: se foi cancelado nesse meio tempo, a saída é descartada.
                 if (cancelado()) return cancelar();
                 canais = [saida.getChannelData(0), saida.getChannelData(1)];
                 if (canais[0].length !== frames) return falha(CODIGOS_RENDER.FALHA_RENDER, `O render produziu ${canais[0].length} quadros em vez de ${frames}.`);
@@ -227,7 +203,6 @@ export function criarRenderizador(opcoes) {
                 return falha(CODIGOS_RENDER.FALHA_RENDER, erro instanceof Error ? erro.message : 'Falha no render offline.');
             }
 
-            // 6. Pré-análise float e resultado.
             p.aoEtapa?.('analisando');
             const analise = analisarPicos(canais);
             const sampleRate = plano.sampleRate;

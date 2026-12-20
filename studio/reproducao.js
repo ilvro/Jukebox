@@ -1,8 +1,6 @@
 // @ts-check
-// Controle de reprodução da prévia para a interface (ST07b, parte de UI). Liga o transporte, a
-// escolha do intervalo e a preparação do PCM. Não toca em DOM: a UI passa callbacks e lê o estado.
-// Editar durante a prévia PAUSA a reprodução (opção mais simples e segura): o plano é recompilado
-// quando o usuário toca de novo, a partir da posição em que parou.
+// Controle de reprodução da prévia para a UI (ST07b): liga transporte, escolha do intervalo e preparação do
+// PCM. Editar durante a prévia a pausa; o plano é recompilado ao tocar de novo, da posição em que parou.
 
 import {
     MENSAGEM_EDICAO_DURANTE_PREVIA,
@@ -49,7 +47,7 @@ export function criarControleReproducao(opcoes) {
     }
 
     /**
-     * Decodifica, com as guardas existentes, só as fontes do intervalo que ainda não estão em PCM.
+     * Decodifica só as fontes do intervalo que ainda não estão em PCM.
      * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
      * @param {number} inicioFrame
      * @param {number} fimFrame

@@ -1,6 +1,5 @@
 // @ts-check
-// Plano comum de eventos de áudio do Studio (ST07a). Serve à prévia e ao render.
-// Domínio puro: não cria nós, não usa segundos e não arredonda; tudo em quadros inteiros do projeto.
+// Plano comum de eventos de áudio do Studio (ST07a), para a prévia e o render. Domínio puro, em quadros inteiros.
 
 import { DISPONIBILIDADE_FONTE } from './projeto.mjs';
 import { estimarBytesPcm } from './recursos.mjs';
@@ -268,4 +267,13 @@ export function isolarAlvo(plano, projeto, alvo) {
         omitidos: plano.omitidos.filter((o) => ids.has(o.trackId)),
         recursos: { fontesPin, porFonte, bytesPcmEstimados: porFonte.reduce((s, f) => s + (f.bytes ?? 0), 0) },
     };
+}
+
+/**
+ * Texto de recusa quando o plano tem clipes sem mídia (`plano.bloqueado`).
+ * @param {{ problemas: ProblemaPlano[] }} plano
+ * @returns {string}
+ */
+export function mensagemPlanoBloqueado(plano) {
+    return `Há ${plano.problemas.length} clipe(s) sem mídia disponível: ${plano.problemas[0].mensagem}`;
 }

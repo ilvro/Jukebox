@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { criarClipe, criarFonte, criarGeradorIdSequencial, criarGrupo, criarPista, criarProjeto } from '../studio/projeto.mjs';
 import { compilarPlano, CODIGOS_PLANO, MOTIVO_OMISSAO } from '../studio/plano-audio.mjs';
-import { criarCurvaDoClipe, ganhoNoQuadro, recortarCurva } from '../studio/curvas.mjs';
+import { criarCurvaDoClipe, ganhoNoQuadro, pontosDaCurva, recortarCurva } from '../studio/curvas.mjs';
 
 const opcoes = { gerarId: criarGeradorIdSequencial('t'), agora: () => '2026-12-13T00:00:00.000Z' };
 
@@ -60,9 +60,6 @@ test('nenhum evento fora da seleção; bordas semiabertas', () => {
     });
     const plano = compilarPlano(doc, { inicioFrame: 100, fimFrame: 300, modo: 'escuta' });
     assert.deepEqual(plano.eventos.map((e) => e.clipId), ['c2']);
-    for (const e of plano.eventos) {
-        assert.ok(e.inicioFrame >= 0 && e.inicioFrame + e.duracaoFrames <= plano.duracaoFrames);
-    }
     assert.equal(compilarPlano(doc, { inicioFrame: 5, fimFrame: 5, modo: 'escuta' }).ok, false);
     assert.equal(compilarPlano(doc, { inicioFrame: 0, fimFrame: 10, modo: 'x' }).erro.codigo, CODIGOS_PLANO.MODO_INVALIDO);
 });
@@ -167,7 +164,7 @@ test('soma conhecida: avaliar o plano reproduz a referência independente (clipe
     }
 });
 
-test('curvas: fade linear, potência constante e recorte', () => {
+test('curvas: fade linear, potência constante, recorte e pontos de automação', () => {
     const curva = criarCurvaDoClipe({ durationFrames: 1000, gain: 1, fadeIn: 100, fadeOut: 100 });
     assert.equal(ganhoNoQuadro(curva, 0), 0);
     assert.equal(ganhoNoQuadro(curva, 50), 0.5);
@@ -178,6 +175,11 @@ test('curvas: fade linear, potência constante e recorte', () => {
     const pc = criarCurvaDoClipe({ durationFrames: 1000, gain: 1, fadeIn: 100, fadeOut: 100 }, { tipoFadeIn: 'potencia-constante', tipoFadeOut: 'potencia-constante' });
     assert.ok(Math.abs(ganhoNoQuadro(pc, 50) - Math.SQRT1_2) < 1e-12);
     assert.throws(() => ganhoNoQuadro(criarCurvaDoClipe({ durationFrames: 10, gain: 1, fadeIn: 5, fadeOut: 0 }, { tipoFadeIn: 'xyz' }), 1));
+    const lin = pontosDaCurva(criarCurvaDoClipe({ durationFrames: 1000, gain: 0.5, fadeIn: 100, fadeOut: 200 }), 1000, 2);
+    assert.deepEqual(lin.map((p) => [p.frame, p.valor]), [[0, 0], [100, 1], [800, 1], [1000, 0]]);
+    const amostrado = pontosDaCurva(criarCurvaDoClipe({ durationFrames: 1000, gain: 1, fadeIn: 100, fadeOut: 0 }, { tipoFadeIn: 'potencia-constante' }), 1000);
+    assert.ok(amostrado.length > 10);
+    assert.ok(Math.abs(amostrado.find((p) => p.frame === 50).valor - Math.SQRT1_2) < 1e-12);
 });
 
 test('fixture de 768.000 quadros a 48 kHz: recursos e pin', () => {

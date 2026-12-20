@@ -1,7 +1,6 @@
 // @ts-check
-// Lógica pura da interface de render do Studio (ST11, UI): pedido (alvo + intervalo), textos de etapa e
-// de estimativa, resumo do resultado, nome do arquivo e o laço de jobs (um por vez, com confirmação
-// explícita de clipping). Sem DOM. O renderizador e o gerenciador de jobs entram por injeção.
+// Lógica pura da interface de render do Studio (ST11, UI): pedido, textos, resumo, nome do arquivo, laço de
+// jobs (um por vez, com confirmação explícita de clipping) e textos da publicação.
 
 import { alvosDeStemsPorPista } from './renderizador.js';
 import { fimDosClipes, formatarQuadroComoTempo } from './geometria.mjs';
@@ -217,12 +216,14 @@ export function iniciarRender(p) {
     /** @type {{ cancelar: () => boolean } | null} */
     let jobAtual = null;
     const total = p.pedido.alvos.length;
+    let pulados = 0;
+    let entregues = 0;
+    /** @param {{ erro?: { codigo: string, mensagem: string } | null, sugestao?: unknown, cancelado?: boolean }} [extra] */
+    const encerrar = (extra = {}) => ({ ok: false, cancelado: false, pulados, entregues, erro: null, sugestao: null, ...extra });
 
     const concluido = (async () => {
-        let pulados = 0;
-        let entregues = 0;
         for (let indice = 0; indice < total; indice += 1) {
-            if (cancelado) return { ok: false, cancelado: true, pulados, entregues, erro: null, sugestao: null };
+            if (cancelado) return encerrar({ cancelado: true });
             const alvo = p.pedido.alvos[indice];
             const job = p.gerenciador.iniciar({
                 projeto: p.projeto,
@@ -235,21 +236,21 @@ export function iniciarRender(p) {
             jobAtual = job;
             const snap = await job.concluido;
             jobAtual = null;
-            if (snap.estado === 'cancelado' || cancelado) return { ok: false, cancelado: true, pulados, entregues, erro: null, sugestao: null };
-            if (snap.estado === 'erro') return { ok: false, cancelado: false, pulados, entregues, erro: snap.erro, sugestao: snap.sugestao };
+            if (snap.estado === 'cancelado' || cancelado) return encerrar({ cancelado: true });
+            if (snap.estado === 'erro') return encerrar({ erro: snap.erro, sugestao: snap.sugestao });
             const res = job.obterResultado();
-            if (!res) return { ok: false, cancelado: false, pulados, entregues, erro: { codigo: 'SEM_RESULTADO', mensagem: 'O render terminou sem resultado.' }, sugestao: null };
+            if (!res) return encerrar({ erro: { codigo: 'SEM_RESULTADO', mensagem: 'O render terminou sem resultado.' } });
             let bytes = res.wav;
             let confirmouClipping = false;
             if (!bytes) {
                 const decisao = await p.decidirClipping({ alvo, analise: res.render.analise, indice, total });
-                if (cancelado) return { ok: false, cancelado: true, pulados, entregues, erro: null, sugestao: null };
+                if (cancelado) return encerrar({ cancelado: true });
                 if (decisao !== 'gerar') {
                     pulados += 1;
                     continue;
                 }
                 const w = res.render.gerarWav({ confirmarClipping: true });
-                if (!w.ok) return { ok: false, cancelado: false, pulados, entregues, erro: { codigo: w.codigo, mensagem: w.mensagem }, sugestao: null };
+                if (!w.ok) return encerrar({ erro: { codigo: w.codigo, mensagem: w.mensagem } });
                 bytes = w.bytes;
                 confirmouClipping = true;
             }
@@ -266,7 +267,7 @@ export function iniciarRender(p) {
             });
             entregues += 1;
         }
-        return { ok: true, cancelado: false, pulados, entregues, erro: null, sugestao: null };
+        return { ...encerrar(), ok: true };
     })();
 
     return {
@@ -283,6 +284,9 @@ export const DESTINOS_PUBLICACAO_UI = Object.freeze([
     { valor: 'sfx', rotulo: 'Efeito SFX' },
     { valor: 'cena', rotulo: 'Cena' },
 ]);
+
+/** @param {string} valor */
+const rotuloDestino = (valor) => DESTINOS_PUBLICACAO_UI.find((d) => d.valor === valor)?.rotulo ?? valor;
 
 /**
  * Só a mix completa publica na V1; stems e renders de pista/grupo apenas baixam.
@@ -328,11 +332,10 @@ export function validarNomePublicacao(nome) {
  * @returns {{ rotulo: string, valor: string }[]}
  */
 export function linhasConfirmacaoPublicacao(e) {
-    const destino = DESTINOS_PUBLICACAO_UI.find((d) => d.valor === e.destino)?.rotulo ?? e.destino;
     const pega = (/** @type {string} */ r) => e.resumo.find((x) => x.rotulo === r)?.valor ?? '—';
     return [
         { rotulo: 'Nome', valor: e.nome.trim() },
-        { rotulo: 'Destino', valor: destino },
+        { rotulo: 'Destino', valor: rotuloDestino(e.destino) },
         { rotulo: 'Publicação', valor: e.publicacaoId ? `nova versão${e.versaoNova ? ` (v${e.versaoNova})` : ''} de uma publicação existente` : 'nova publicação' },
         { rotulo: 'Duração', valor: pega('Duração') },
         { rotulo: 'Formato', valor: pega('Formato') },
@@ -380,6 +383,5 @@ export function interpretarResultadoPublicacao(r) {
  */
 export function descreverPendencia(i, versoes) {
     const nome = versoes.find((m) => m.publicacaoId === i.publicacaoId && m.versao === i.versao)?.nome ?? i.publicacaoId;
-    const destino = DESTINOS_PUBLICACAO_UI.find((d) => d.valor === i.destino)?.rotulo ?? i.destino;
-    return `${nome} (v${i.versao}) para ${destino}`;
+    return `${nome} (v${i.versao}) para ${rotuloDestino(i.destino)}`;
 }

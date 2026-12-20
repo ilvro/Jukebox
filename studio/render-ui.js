@@ -1,8 +1,7 @@
 // @ts-check
-// Diálogo de render do Studio (ST11, UI): alvo, intervalo, estimativa de memória, progresso por etapas
-// em texto, cancelamento, confirmação explícita de clipping e download do WAV. Um <dialog> dentro do
-// host do Studio: Escape fecha só o diálogo (o roteador de atalhos ignora Escape com diálogo aberto).
-// Sem listeners globais: tudo preso ao diálogo e ao AbortSignal da montagem.
+// Diálogo de render do Studio (ST11, UI): alvo, intervalo, estimativa de memória, progresso, cancelamento,
+// confirmação de clipping, download do WAV e publicação. Um <dialog> no host do Studio, sem listeners
+// globais: tudo preso ao diálogo e ao AbortSignal da montagem.
 
 import { criarRenderizador } from './renderizador.js';
 import { criarGerenciadorRender } from './render-job.mjs';
@@ -26,16 +25,6 @@ import {
     textoEstimativa,
     textoEtapa,
 } from './render-ui.mjs';
-
-/**
- * Fábrica real de contexto offline; null quando o navegador não tem OfflineAudioContext.
- * @returns {((canais: number, quadros: number, taxa: number) => any) | null}
- */
-export function obterFabricaContextoOffline() {
-    const Ctor = /** @type {any} */ (globalThis).OfflineAudioContext ?? /** @type {any} */ (globalThis).webkitOfflineAudioContext;
-    if (typeof Ctor !== 'function') return null;
-    return (canais, quadros, taxa) => new Ctor(canais, quadros, taxa);
-}
 
 /**
  * Baixa bytes como arquivo e revoga a URL temporária.
@@ -198,9 +187,8 @@ export function montarDialogoRender(opcoes) {
     function novoRenderizador() {
         const projeto = opcoes.obterProjeto();
         const taxa = projeto?.sampleRate ?? 48000;
-        const fabrica = opcoes.criarContextoOffline === undefined ? obterFabricaContextoOffline() : opcoes.criarContextoOffline;
         return criarRenderizador({
-            criarContextoOffline: fabrica,
+            criarContextoOffline: opcoes.criarContextoOffline,
             fontesPcm: criarFontesPcmDeMidias(registroMidias, taxa),
             limiteBytesTrabalho: registroMidias.obterLimiteBytesTrabalhoPcm?.(),
         });

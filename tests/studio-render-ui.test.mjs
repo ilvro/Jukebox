@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { criarClipe, criarFonte, criarGeradorIdSequencial, criarGrupo, criarPista, criarProjeto } from '../studio/projeto.mjs';
 import { criarGerenciadorRender } from '../studio/render-job.mjs';
 import {
-    TEXTO_PUBLICAR_INDISPONIVEL,
     avaliarPublicacao,
     descreverPendencia,
     interpretarResultadoPublicacao,
@@ -81,7 +80,6 @@ test('textos: tamanho, etapas sem percentual, estimativa e recusa com sugestão'
     const sem = textoEstimativa({ ok: false, codigo: 'ORCAMENTO_EXCEDIDO', mensagem: 'Memória insuficiente.', sugestao: null, motivoSemSugestao: 'x' }, TAXA);
     assert.match(sem.texto, /Nenhuma seleção menor/);
     assert.equal(sem.sugestao, null);
-    assert.match(TEXTO_PUBLICAR_INDISPONIVEL, /disponível em breve/);
 });
 
 test('nome do arquivo é seguro e resumo traz formato, tamanho, revisão, pico e clipping', () => {
@@ -165,6 +163,8 @@ test('clipping exige confirmação: sem "gerar" nenhum WAV sai; com "gerar" sai 
     assert.equal(f2.entregues, 1);
     assert.deepEqual([...entregas[0].bytes], [1, 2, 3]);
     assert.match(entregas[0].resumo.find((r) => r.rotulo === 'Clipping').valor, /2 amostra/);
+    assert.equal(entregas[0].confirmouClipping, true);
+    assert.equal(entregas[0].revisao, p.revision);
 });
 
 test('cancelar durante o render encerra o laço sem entregar nada', async () => {
@@ -252,17 +252,4 @@ test('resultado da publicação: êxito só com integrada true; pendência e con
 
 test('pendência descrita com o nome da versão', () => {
     assert.equal(descreverPendencia({ integracaoId: 'i', publicacaoId: 'a', versao: 1, destino: 'cena' }, [{ publicacaoId: 'a', versao: 1, nome: 'Tema' }]), 'Tema (v1) para Cena');
-});
-
-test('aoResultado entrega render, revisão e se o clipping foi confirmado (base da publicação)', async () => {
-    const p = projeto();
-    const pedido = montarPedidoRender({ projeto: p, tipo: 'mix', usarSelecao: false, selecaoRegua: null });
-    const entregas = [];
-    await iniciarRender({
-        projeto: p, pedido, gerenciador: criarGerenciadorRender({ renderizador: renderizadorFalso([sucesso(true)]) }),
-        decidirClipping: async () => 'gerar', aoResultado: (e) => { entregas.push(e); },
-    }).concluido;
-    assert.equal(entregas[0].confirmouClipping, true);
-    assert.equal(typeof entregas[0].render.gerarWav, 'function');
-    assert.equal(entregas[0].revisao, p.revision);
 });

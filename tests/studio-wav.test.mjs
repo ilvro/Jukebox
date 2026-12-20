@@ -14,18 +14,11 @@ const opc = { gerarId: criarGeradorIdSequencial('w'), agora: () => '2026-12-13T0
 // ---------- WAV ----------
 
 test('quantização: arredondamento ao mais próximo, saturação e extremos', () => {
-    assert.equal(quantizarAmostra(1), 32767);
-    assert.equal(quantizarAmostra(-1), -32768);
-    assert.equal(quantizarAmostra(0.5), 16384);
-    assert.equal(quantizarAmostra(-0.5), -16384);
-    assert.equal(quantizarAmostra(2), 32767);
-    assert.equal(quantizarAmostra(-2), -32768);
-    assert.equal(quantizarAmostra(Number.NaN), 0);
-    assert.equal(quantizarAmostra(1 / 65536), 1); // 0,5 LSB: empate vai a +infinito
-    assert.equal(quantizarAmostra(-1 / 65536), 0);
-    assert.equal(quantizarAmostra(0.4 / 32768), 0);
-    assert.equal(quantizarAmostra(0.6 / 32768), 1);
-    assert.equal(quantizarAmostra(32767 / 32768), 32767);
+    for (const [x, esperado] of [
+        [1, 32767], [-1, -32768], [0.5, 16384], [-0.5, -16384], [2, 32767], [-2, -32768], [Number.NaN, 0],
+        [1 / 65536, 1], [-1 / 65536, 0], // 0,5 LSB: empate vai a +infinito
+        [0.4 / 32768, 0], [0.6 / 32768, 1], [32767 / 32768, 32767],
+    ]) assert.equal(quantizarAmostra(x), esperado, String(x));
 });
 
 test('cabeçalho WAV, canais, entrelaçamento e dados little-endian', () => {

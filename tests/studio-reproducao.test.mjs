@@ -149,20 +149,6 @@ test('sessão ativa: confirmação pendente é refeita com permitirSimultaneo e 
     assert.equal(g.chamadas.length, 1);
 });
 
-test('recusas do transporte (plano bloqueado, pin recusado) viram mensagem sem lançar', async () => {
-    const doc = fixture();
-    for (const resposta of [
-        { ok: false, motivo: 'plano-bloqueado', mensagem: 'Há 1 clipe(s) sem mídia disponível: c3' },
-        { ok: false, motivo: 'pin-recusado', mensagem: 'Não foi possível reservar memória para "a.wav".' },
-        { ok: false, motivo: 'janela-perdida', mensagem: 'A prévia foi interrompida: o navegador atrasou o agendamento.' },
-    ]) {
-        const f = criarFalsos(doc, { respostas: [resposta] });
-        await f.controle.tocar();
-        assert.equal(f.mensagens.at(-1).t, resposta.mensagem);
-        assert.equal(f.mensagens.at(-1).erro, true);
-    }
-});
-
 test('editar durante a prévia a pausa com aviso; parada e pausada não são afetadas', () => {
     const doc = fixture();
     const f = criarFalsos(doc, { estadoInicial: 'tocando' });

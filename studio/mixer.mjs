@@ -1,7 +1,6 @@
 // @ts-check
 // Lógica pura do mixer do Studio (ST08b): dB <-> linear, formatação, comandos de ajuste, peak hold e
-// aviso de soma saturada. Sem DOM nem Web Audio. O documento guarda ganho LINEAR; a interface mostra dB.
-// "Pico de amostra" é o maior |amostra| lido; não é true peak (não há sobreamostragem).
+// aviso de soma saturada. O documento guarda ganho LINEAR; a interface mostra dB. Pico de amostra não é true peak.
 
 import { avaliarMix } from './mix-referencia.mjs';
 
@@ -33,15 +32,22 @@ export function linearParaDb(linear) {
 }
 
 /**
+ * @param {number} linear
+ * @param {string} unidade
+ */
+function formatarNivel(linear, unidade) {
+    const db = linearParaDb(linear);
+    if (Number.isNaN(db)) return '—';
+    return `${db === -Infinity ? '-∞' : db.toFixed(1).replace('.', ',')} ${unidade}`;
+}
+
+/**
  * Texto de dB com uma casa e vírgula decimal ("-6,0 dB", "-∞ dB").
  * @param {number} linear
  * @returns {string}
  */
 export function formatarDb(linear) {
-    const db = linearParaDb(linear);
-    if (Number.isNaN(db)) return '—';
-    if (db === -Infinity) return '-∞ dB';
-    return `${db.toFixed(1).replace('.', ',')} dB`;
+    return formatarNivel(linear, 'dB');
 }
 
 /**
@@ -90,8 +96,7 @@ export function lerPanDigitado(texto) {
 }
 
 /**
- * Comando `mixer` para ajustar um campo de uma pista ou grupo (reversível pelo histórico).
- * Sem mudança real devolve recusa com mensagem.
+ * Comando `mixer` para ajustar um campo de uma pista ou grupo. Sem mudança real devolve recusa.
  * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
  * @param {{ alvo: 'pista' | 'grupo', id: string, campo: 'gain' | 'pan' | 'muted', valor: number | boolean }} ajuste
  * @returns {{ ok: true, comando: Record<string, any> } | { ok: false, erro: { codigo: string, mensagem: string } }}
@@ -105,7 +110,7 @@ export function planejarAjusteMixer(projeto, ajuste) {
 }
 
 /**
- * Comando de crossfade entre exatamente dois clipes selecionados (a validação de sobreposição é do comando).
+ * Comando de crossfade entre exatamente dois clipes (a validação de sobreposição é do comando).
  * @param {string[]} clipeIds
  * @param {'linear' | 'potencia-constante'} curva
  * @returns {{ ok: true, comando: Record<string, any> } | { ok: false, erro: { codigo: string, mensagem: string } }}
@@ -132,15 +137,10 @@ export function avisoDeSaturacao(picoLinear) {
  * @returns {string}
  */
 export function formatarPico(picoLinear) {
-    const db = linearParaDb(picoLinear);
-    if (Number.isNaN(db)) return '—';
-    if (db === -Infinity) return '-∞ dBFS';
-    return `${db.toFixed(1).replace('.', ',')} dBFS`;
+    return formatarNivel(picoLinear, 'dBFS');
 }
 
-/**
- * Medidor com peak hold: guarda o maior pico de amostra desde o último `resetar`. Não grava nada.
- */
+/** Medidor com peak hold: guarda o maior pico de amostra desde o último `resetar`. */
 export function criarPeakHold() {
     let atual = 0;
     let maximo = 0;
@@ -172,7 +172,7 @@ export function analisarSoma(plano, obterCanais) {
     for (const pista of plano.pistas) {
         const so = avaliarMix({
             ...plano,
-            pistas: [{ ...pista, grupos: pista.grupos }],
+            pistas: [pista],
             eventos: plano.eventos.filter((e) => e.trackId === pista.id),
         }, obterCanais);
         picoPorPista[pista.id] = so.picoAmostra;

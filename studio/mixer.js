@@ -1,8 +1,7 @@
 // @ts-check
-// Mixer do Studio (ST08b): ganho em dB (linear no documento), pan, mudo, solo de monitoração, grupos
-// e medidores de PICO DE AMOSTRA com peak hold. Todo ajuste confirmado é um comando `mixer` pela
-// sessão de edição (reversível). Os medidores só leem: nunca registram comando nem disparam autosave.
-// O solo é monitoração e fica fora do documento (conjunto fornecido pelo editor ao transporte).
+// Mixer do Studio (ST08b): ganho em dB, pan, mudo, solo, grupos e medidores de pico de amostra com peak hold.
+// Todo ajuste confirmado é um comando `mixer` pela sessão de edição. Os medidores só leem; o solo é
+// monitoração e fica fora do documento.
 
 import {
     criarPeakHold,
@@ -58,6 +57,7 @@ export function montarMixer(opcoes) {
     let refs = new Map();
     let rafId = 0;
     let rodando = false;
+    const somenteLeitura = () => !opcoes.sessao || !opcoes.editavel();
 
     const raiz = el('div', 'studio__mx');
     raiz.dataset.studioMixer = 'raiz';
@@ -84,7 +84,7 @@ export function montarMixer(opcoes) {
      * @param {{ alvo: 'pista' | 'grupo', id: string, campo: 'gain' | 'pan' | 'muted', valor: number | boolean }} ajuste
      */
     function ajustar(ajuste) {
-        if (!opcoes.sessao || !opcoes.editavel()) {
+        if (!opcoes.sessao || somenteLeitura()) {
             opcoes.mensagem('Projeto somente leitura: o mixer não pode ser alterado.', true);
             return false;
         }
@@ -114,7 +114,7 @@ export function montarMixer(opcoes) {
         i.type = 'text';
         i.value = valor;
         i.setAttribute('aria-label', rotulo);
-        i.disabled = !opcoes.sessao || !opcoes.editavel();
+        i.disabled = somenteLeitura();
         const aplicar = () => {
             if (i.value === valor) return;
             const r = interpretar(i.value);
@@ -151,6 +151,18 @@ export function montarMixer(opcoes) {
         b.disabled = desabilitar;
         b.addEventListener('click', () => aoAlternar(!ativo), { signal });
         linha.appendChild(b);
+    }
+
+    /**
+     * @param {HTMLElement} linha
+     * @param {'pista' | 'grupo'} alvo
+     * @param {{ id: string, gain: number }} item
+     */
+    function campoGanho(linha, alvo, item) {
+        campo(linha, 'Ganho (dB)', formatarDb(item.gain).replace(' dB', ''), (t) => {
+            const r = lerDbDigitado(t);
+            return r.ok ? { ok: true, aplicar: () => ajustar({ alvo, id: item.id, campo: 'gain', valor: r.linear }) } : r;
+        });
     }
 
     /** @param {string} id @param {string} rotulo @returns {HTMLElement} */
@@ -208,11 +220,8 @@ export function montarMixer(opcoes) {
             const linha = el('div', 'studio__mx-linha');
             linha.dataset.studioGrupo = g.id;
             linha.appendChild(el('span', 'studio__mx-nome', `Grupo ${g.name}`));
-            alternador(linha, 'Mudo', g.muted, (novo) => ajustar({ alvo: 'grupo', id: g.id, campo: 'muted', valor: novo }), !opcoes.sessao || !opcoes.editavel());
-            campo(linha, 'Ganho (dB)', formatarDb(g.gain).replace(' dB', ''), (t) => {
-                const r = lerDbDigitado(t);
-                return r.ok ? { ok: true, aplicar: () => ajustar({ alvo: 'grupo', id: g.id, campo: 'gain', valor: r.linear }) } : r;
-            });
+            alternador(linha, 'Mudo', g.muted, (novo) => ajustar({ alvo: 'grupo', id: g.id, campo: 'muted', valor: novo }), somenteLeitura());
+            campoGanho(linha, 'grupo', g);
             corpo.appendChild(linha);
         }
 
@@ -220,17 +229,14 @@ export function montarMixer(opcoes) {
             const linha = el('div', 'studio__mx-linha');
             linha.dataset.studioPista = p.id;
             linha.appendChild(el('span', 'studio__mx-nome', p.name));
-            alternador(linha, 'Mudo', p.muted, (novo) => ajustar({ alvo: 'pista', id: p.id, campo: 'muted', valor: novo }), !opcoes.sessao || !opcoes.editavel());
+            alternador(linha, 'Mudo', p.muted, (novo) => ajustar({ alvo: 'pista', id: p.id, campo: 'muted', valor: novo }), somenteLeitura());
             alternador(linha, 'Solo', opcoes.solo.ids.has(p.id), (novo) => {
                 if (novo) opcoes.solo.ids.add(p.id);
                 else opcoes.solo.ids.delete(p.id);
                 opcoes.solo.aoMudar();
                 renderizar();
             });
-            campo(linha, 'Ganho (dB)', formatarDb(p.gain).replace(' dB', ''), (t) => {
-                const r = lerDbDigitado(t);
-                return r.ok ? { ok: true, aplicar: () => ajustar({ alvo: 'pista', id: p.id, campo: 'gain', valor: r.linear }) } : r;
-            });
+            campoGanho(linha, 'pista', p);
             campo(linha, 'Pan', formatarPan(p.pan), (t) => {
                 const r = lerPanDigitado(t);
                 return r.ok ? { ok: true, aplicar: () => ajustar({ alvo: 'pista', id: p.id, campo: 'pan', valor: r.pan }) } : r;

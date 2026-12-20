@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { criarClipe, criarFonte, criarGeradorIdSequencial, criarPista, criarProjeto } from '../studio/projeto.mjs';
 import { criarEscutaPrivada } from '../studio/escuta.js';
 import { criarTransporte, ANTECEDENCIA_MINIMA_SEGUNDOS, MENSAGEM_JANELA_PERDIDA, MENSAGEM_SUSPENSAO } from '../studio/transporte.js';
-import { criarCurvaDoClipe, pontosDaCurva } from '../studio/curvas.mjs';
 
 const TAXA = 48000;
 const opc = { gerarId: criarGeradorIdSequencial('t'), agora: () => '2026-12-13T00:00:00.000Z' };
@@ -299,16 +298,6 @@ test('UI de posição usa quadros de animação sem agendar áudio', async () =>
     assert.equal(posicoes.at(-1), 5000); // 1000 + 12000 passa do fim da seleção: fica no fim
     assert.equal(m.ctx.fontes.length, fontesAntes);
     m.transporte.pausar();
-    const pendentes = m.quadros.cbs.length;
     m.quadros.cbs.splice(0).forEach((f) => f());
-    assert.ok(pendentes >= 0);
-    assert.equal(m.quadros.cbs.length, 0);
-});
-
-test('pontosDaCurva: fronteiras lineares e amostragem de potência constante', () => {
-    const lin = pontosDaCurva(criarCurvaDoClipe({ durationFrames: 1000, gain: 0.5, fadeIn: 100, fadeOut: 200 }), 1000, 2);
-    assert.deepEqual(lin.map((p) => [p.frame, p.valor]), [[0, 0], [100, 1], [800, 1], [1000, 0]]);
-    const pc = pontosDaCurva(criarCurvaDoClipe({ durationFrames: 1000, gain: 1, fadeIn: 100, fadeOut: 0 }, { tipoFadeIn: 'potencia-constante' }), 1000);
-    assert.ok(pc.length > 10);
-    assert.ok(Math.abs(pc.find((p) => p.frame === 50).valor - Math.SQRT1_2) < 1e-12);
+    assert.equal(m.quadros.cbs.length, 0, 'pausado não pede novos quadros');
 });

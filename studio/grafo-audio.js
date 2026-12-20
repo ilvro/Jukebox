@@ -1,7 +1,7 @@
 // @ts-check
-// Grafo de nós Web Audio da prévia do Studio (ST07b). Cada execução possui seus nós e os descarta explicitamente.
-// O contexto é injetado (nunca importa mixing/audio-context.js). Instantes saem de funções de quadro absoluto,
-// nunca de somas de durações arredondadas.
+// Grafo de nós Web Audio compartilhado pela prévia (transporte.js) e pelo render offline (renderizador.js),
+// com o preparo de PCM que os dois fazem antes de montá-lo. O contexto é injetado; instantes vêm de
+// funções de quadro, nunca de somas de durações arredondadas.
 
 import { pontosDaCurva, recortarCurva } from './curvas.mjs';
 import { pistaPrecisaPanner } from './plano-audio.mjs';
@@ -25,9 +25,62 @@ export function verificarCapacidadesMix(ctx, plano) {
 }
 
 /**
+ * @typedef {{ canais: Float32Array[], sampleRate: number, convertedFrames: number }} VariantePcm
+ *
+ * Adaptador de PCM: fontes do documento -> variante PCM do projeto, com pin por dono.
+ * @typedef {Object} FontesPcm
+ * @property {(fonte: import('./projeto.mjs').FonteProjeto) => VariantePcm | null} obterPcm
+ * @property {(fonte: import('./projeto.mjs').FonteProjeto, dono: string) => boolean} pinar
+ * @property {(fonte: import('./projeto.mjs').FonteProjeto, dono: string) => void} despinar
+ * @property {() => number} [bytesPinados] PCM pinado no cache (todos os donos); se ausente, usa a estimativa do plano.
+ * @property {number} [limiteBytes] Teto de trabalho para PCM pinado mais cópias em `AudioBuffer`.
+ */
+
+/**
+ * Fixa (pin) o PCM das fontes do plano. Cada fonte pinada entra em `pinadas`, para o chamador liberar
+ * mesmo quando a falha vem no meio.
+ * @param {{ projeto: import('./projeto.mjs').ProjetoStudioV1, plano: import('./plano-audio.mjs').PlanoAudio, fontesPcm: FontesPcm, dono: string, pinadas: import('./projeto.mjs').FonteProjeto[] }} p
+ * @returns {{ ok: true, variantes: Map<string, VariantePcm> } | { ok: false, codigo: 'PCM_INDISPONIVEL' | 'PIN_RECUSADO', mensagem: string }}
+ */
+export function pinarFontesDoPlano({ projeto, plano, fontesPcm, dono, pinadas }) {
+    const porId = new Map(projeto.sources.map((f) => [f.id, f]));
+    /** @type {Map<string, VariantePcm>} */
+    const variantes = new Map();
+    for (const id of plano.recursos.fontesPin) {
+        const fonte = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
+        const variante = fontesPcm.obterPcm(fonte);
+        if (!variante || variante.sampleRate !== plano.sampleRate) {
+            return { ok: false, codigo: 'PCM_INDISPONIVEL', mensagem: `O áudio decodificado de "${fonte.name}" não está na memória na taxa do projeto.` };
+        }
+        if (!fontesPcm.pinar(fonte, dono)) return { ok: false, codigo: 'PIN_RECUSADO', mensagem: `Não foi possível reservar memória para "${fonte.name}".` };
+        pinadas.push(fonte);
+        variantes.set(id, variante);
+    }
+    return { ok: true, variantes };
+}
+
+/**
+ * Parte da entrada do orçamento de memória comum à prévia e ao render: PCM pinado e fontes do plano.
+ * @param {import('./projeto.mjs').ProjetoStudioV1} projeto
+ * @param {import('./plano-audio.mjs').PlanoAudio} plano
+ * @param {FontesPcm} fontesPcm
+ * @returns {{ bytesPcmPinados: number, fontes: { quadros: number, canais: number }[] }}
+ */
+export function entradaFontesOrcamento(projeto, plano, fontesPcm) {
+    const porId = new Map(projeto.sources.map((f) => [f.id, f]));
+    return {
+        bytesPcmPinados: Math.max(fontesPcm.bytesPinados?.() ?? 0, plano.recursos.bytesPcmEstimados),
+        fontes: plano.recursos.fontesPin.map((id) => {
+            const f = /** @type {import('./projeto.mjs').FonteProjeto} */ (porId.get(id));
+            return { quadros: f.projectFrames, canais: f.channels };
+        }),
+    };
+}
+
+/**
  * Copia o PCM de uma variante (um Float32Array por canal) para um AudioBuffer do contexto.
  * @param {any} ctx
- * @param {{ canais: Float32Array[], sampleRate: number, convertedFrames: number }} variante
+ * @param {VariantePcm} variante
  * @returns {any}
  */
 export function criarBufferDaVariante(ctx, variante) {
@@ -49,20 +102,18 @@ export function criarExecucaoAudio(ctx, destino) {
     let viva = true;
     /** @type {Set<{ fonte: any, ganho: any }>} */
     const nos = new Set();
-    /** Barramentos de pista e nós de grupo: vivem até `cancelar()`. */
-    /** @type {Set<any>} */
+    /** Barramentos de pista e nós de grupo: vivem até `cancelar()`. @type {Set<any>} */
     const nosFixos = new Set();
     /** @type {Map<string, any>} entrada do barramento de cada pista */
     const barramentos = new Map();
     /** @type {Map<string, any>} nó de ganho de cada grupo */
     const nosGrupo = new Map();
 
-    /** Taps de medição (AnalyserNode só lê; não altera o roteamento nem o som). */
-    /** @type {Map<string, { analisador: any, origem: any, amostras: Float32Array }>} */
+    /** Taps de medição (AnalyserNode só lê; não altera o som). @type {Map<string, { analisador: any, origem: any, amostras: Float32Array }>} */
     const taps = new Map();
 
     /**
-     * Liga um analisador de leitura a `origem`. No-op em contextos sem `createAnalyser`.
+     * No-op em contextos sem `createAnalyser`.
      * @param {string} id
      * @param {any} origem
      */
@@ -75,8 +126,7 @@ export function criarExecucaoAudio(ctx, destino) {
     }
 
     /**
-     * Pico de amostra (maior |x|) das últimas `TAMANHO_JANELA_MEDICAO` amostras de cada tap.
-     * É pico de amostra, não true peak, e pode perder picos entre duas leituras muito espaçadas.
+     * Pico de amostra (não true peak) das últimas `TAMANHO_JANELA_MEDICAO` amostras de cada tap.
      * @returns {{ mestre: number, pistas: Record<string, number> } | null}
      */
     function lerPicos() {
@@ -149,12 +199,17 @@ export function criarExecucaoAudio(ctx, destino) {
         return soma;
     }
 
+    /** @param {any} no */
+    function desconectar(no) {
+        try { no.disconnect(); } catch { /* já desconectado */ }
+    }
+
     /** @param {{ fonte: any, ganho: any }} par */
     function liberar(par) {
         if (!nos.delete(par)) return;
         par.fonte.onended = null;
-        try { par.fonte.disconnect(); } catch { /* já desconectado */ }
-        try { par.ganho.disconnect(); } catch { /* já desconectado */ }
+        desconectar(par.fonte);
+        desconectar(par.ganho);
     }
 
     /**
@@ -211,21 +266,16 @@ export function criarExecucaoAudio(ctx, destino) {
         if (!viva) return;
         viva = false;
         for (const par of [...nos]) {
-            const { fonte } = par;
-            fonte.onended = null;
-            try { fonte.stop(); } catch { /* ainda não iniciada ou já parada */ }
-            nos.delete(par);
-            try { fonte.disconnect(); } catch { /* já desconectado */ }
-            try { par.ganho.disconnect(); } catch { /* já desconectado */ }
+            par.fonte.onended = null;
+            try { par.fonte.stop(); } catch { /* ainda não iniciada ou já parada */ }
+            liberar(par);
         }
         for (const t of taps.values()) {
             try { t.origem.disconnect(t.analisador); } catch { /* já desconectado */ }
-            try { t.analisador.disconnect(); } catch { /* já desconectado */ }
+            desconectar(t.analisador);
         }
         taps.clear();
-        for (const no of nosFixos) {
-            try { no.disconnect(); } catch { /* já desconectado */ }
-        }
+        nosFixos.forEach(desconectar);
         nosFixos.clear();
         barramentos.clear();
         nosGrupo.clear();

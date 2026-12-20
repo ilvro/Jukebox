@@ -8,7 +8,7 @@ import { compilarPlano, pistaPrecisaPanner } from '../studio/plano-audio.mjs';
 import { ganhoNoQuadro } from '../studio/curvas.mjs';
 import { avaliarMix, ganhosDePan } from '../studio/mix-referencia.mjs';
 import { criarExecucaoAudio, verificarCapacidadesMix, MENSAGEM_PAN_INDISPONIVEL } from '../studio/grafo-audio.js';
-import { estimarOrcamentoReproducao, LIMITE_BYTES_TRABALHO_PCM } from '../studio/recursos.mjs';
+import { estimarOrcamentoReproducao } from '../studio/recursos.mjs';
 import { criarEscutaPrivada } from '../studio/escuta.js';
 import { criarTransporte } from '../studio/transporte.js';
 
@@ -150,7 +150,7 @@ test('crossfade: comando explícito grava fades e curva; sobreposição sem coma
     assert.equal(aplicarComando(longe, { tipo: 'crossfade', clipeIds: ['a', 'b'] }).erro.codigo, CODIGOS_COMANDO.CLIPES_NAO_SOBREPOSTOS);
     const contido = montar({ fontes: [fonte('m1', 1)], pistas: [criarPista({ id: 'p1' }, opc)], clipes: [clipe('a', 'p1', 'm1', 0, 500), clipe('b', 'p1', 'm1', 100, 100)] });
     assert.equal(aplicarComando(contido, { tipo: 'crossfade', clipeIds: ['a', 'b'] }).ok, false);
-    // Dividir limpa a curva da borda cortada; documento com curva desconhecida é inválido.
+    // Documento com curva desconhecida é inválido.
     const ruim = clonarProjeto(r.documento);
     ruim.clips[0].fadeOutCurve = 'xyz';
     assert.equal(validarProjeto(ruim).valido, false);
@@ -239,7 +239,6 @@ test('orçamento de reprodução conta PCM pinado mais cópias em AudioBuffer', 
     assert.equal(cheio.ok, false);
     assert.equal(cheio.codigo, 'ORCAMENTO_EXCEDIDO');
     assert.equal(estimarOrcamentoReproducao({ bytesPcmPinados: 0, fontes: [{ quadros: 0, canais: 2 }] }).ok, false);
-    assert.ok(LIMITE_BYTES_TRABALHO_PCM > 0);
 });
 
 test('transporte recusa antes de criar contexto quando PCM pinado + buffers não cabem', async () => {
