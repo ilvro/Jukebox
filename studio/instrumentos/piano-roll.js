@@ -1,8 +1,9 @@
 // @ts-check
 // Piano roll (IN11b): visualização, edição de notas e escuta privada de uma partitura do documento.
-// Adaptador de UI: geometria e tradução de gestos em `piano-roll-geometria.mjs`, regras de notas em
-// `notas-comandos.mjs`. Cada gesto concluído (soltar o mouse, uma tecla, aplicar o formulário) vira UM lote de
-// comandos, aplicado como UMA transação e executado pela sessão do Studio (uma entrada de desfazer/refazer).
+// Adaptador de UI: geometria e tradução de gestos em `piano-roll-geometria.mjs`, desenho do canvas em
+// `piano-roll-desenho.js`, regras de notas em `notas-comandos.mjs`. Cada gesto concluído (soltar o mouse, uma
+// tecla, aplicar o formulário) vira UM lote de comandos, aplicado como UMA transação e executado pela sessão do
+// Studio (uma entrada de desfazer/refazer).
 // Esc durante um arrasto cancela sem aplicar nada e para toda voz de teste.
 //
 // Sincronia com a timeline: a vista horizontal (zoom e rolagem em quadros), o playhead e a seleção da régua são
@@ -15,10 +16,10 @@
 // `mixing/motor.js`). Fechar o painel, ocultar a página, trocar de partitura, desmontar ou abortar o sinal param
 // todas as vozes. O loop de frase reagenda a janela a cada volta (pode haver ~50 ms de folga entre voltas).
 
-import { aplicarZoomAncorado, deslocarVista, formatarQuadroComoTempo, janelaVisivel, marcasDaRegua, pixelParaQuadro, quadroParaPixel } from '../geometria.mjs';
-import { resumirColunas } from '../picos.mjs';
+import { aplicarZoomAncorado, deslocarVista, formatarQuadroComoTempo, janelaVisivel, pixelParaQuadro, quadroParaPixel } from '../geometria.mjs';
 import { normalizarSelecaoRegua } from '../reproducao.mjs';
 import { criarBancoLocal } from './bancos.js';
+import { ALTURA_REGUA, criarPintorPianoRoll, lerPaleta } from './piano-roll-desenho.js';
 import { lerExtensaoInstrumentos } from './documento.mjs';
 import { CODIGOS_EXPORTACAO_MIDI, exportarMidiDoDocumento } from './midi-exportar.mjs';
 import { LIMITES_MIDI } from './midi.mjs';
@@ -37,7 +38,6 @@ import {
     chaveEstadoPianoRoll,
     comandosDaEdicaoNumerica,
     descreverNota,
-    ehTeclaPreta,
     enquadrarAlturas,
     idsNoRetangulo,
     lerEstadoPianoRoll,
@@ -49,7 +49,6 @@ import {
     planejarMover,
     planejarRedimensionar,
     retanguloDaNota,
-    rotuloCurtoNota,
     serializarEstadoPianoRoll,
     textoConfianca,
     yDaAltura,
@@ -64,11 +63,9 @@ import {
  *   escuta: ReturnType<typeof import('../escuta.js').criarEscutaPrivada> | null,
  *   baixar?: (bytes: Uint8Array, nome: string) => void,
  * }} OpcoesPianoRoll
- * @typedef {[number, number, number, number]} Rgba
  */
 
 const ALTURA_AREA_PADRAO = 300;
-const ALTURA_REGUA = 34;
 const DURACAO_NOTA_TESTE_MS = 380;
 const ATRASO_PERSISTENCIA_MS = 250;
 const FATOR_ZOOM_RODA = 1.15;
@@ -144,24 +141,6 @@ function caixa(acao, texto) {
 function capturar(no, pointerId) {
     try { no.setPointerCapture(pointerId); } catch { /* sem captura */ }
 }
-
-// ---------- Cores (lidas das variáveis do Studio) ----------
-
-/** @param {string} texto @returns {Rgba | null} */
-function lerCor(texto) {
-    const m = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(texto);
-    if (!m) return null;
-    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-    return [Number(m[1]), Number(m[2]), Number(m[3]), a];
-}
-/** @param {Rgba} c @param {number} [alfa] */
-const css = (c, alfa = c[3]) => `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${Math.max(0, Math.min(1, alfa)).toFixed(3)})`;
-/** Mistura opaca `a`→`b` em `t`. @param {Rgba} a @param {Rgba} b @param {number} t @returns {Rgba} */
-const misturar = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1];
-/** @param {Rgba} c */
-const luminancia = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
-/** Compõe uma cor translúcida sobre um fundo opaco. @param {Rgba} c @param {Rgba} fundo @returns {Rgba} */
-const compor = (c, fundo) => misturar(fundo, [c[0], c[1], c[2], 1], c[3]);
 
 /**
  * @param {OpcoesPianoRoll} opcoes
@@ -591,10 +570,8 @@ export function montarPianoRoll(opcoes) {
         let bankHash;
         try { bankHash = hashDoTimbre(); } catch (erro) { mensagem(`Timbre indisponível: ${erro instanceof Error ? erro.message : String(erro)}`, true); pararFrase(); return; }
         const ids = f.notas ? new Set(f.notas) : null;
-        // O plano valida a partitura isolada: referências a tomada/partitura de origem ficariam soltas.
-        const { sourceTakeId: _t, derivedFromScoreId: _d, ...semReferencias } = p;
         /** @type {Partitura} */
-        const parte = { ...semReferencias, notes: ids ? p.notes.filter((n) => ids.has(n.id)) : p.notes };
+        const parte = { ...p, notes: ids ? p.notes.filter((n) => ids.has(n.id)) : p.notes };
         const r = await s.ouvir({ partitura: parte, bankHash, inicioFrame: f.inicio, fimFrame: f.fim, signal: f.ctrl.signal });
         if (frase !== f) return;
         if (!r.ok) { mensagem(r.mensagem, true); pararFrase(); return; }
@@ -641,63 +618,15 @@ export function montarPianoRoll(opcoes) {
         btnOuvir.setAttribute('aria-pressed', frase ? 'true' : 'false');
     }
 
-    // ---------- cores ----------
+    // ---------- canvas (o desenho em si fica em `piano-roll-desenho.js`) ----------
 
-    /** @type {Record<string, Rgba>} */
-    let paleta = {};
+    /** @type {import('./piano-roll-desenho.js').PaletaPianoRoll | null} */
+    let paleta = null;
     let paletaSuja = true;
-    function lerPaleta() {
-        /** @param {string} nome @param {Rgba} padrao @returns {Rgba} */
-        const ler = (nome, padrao) => {
-            sonda.style.color = '';
-            sonda.style.color = `var(${nome})`;
-            return lerCor(getComputedStyle(sonda).color) ?? padrao;
-        };
-        const fundo = ler('--pr-fundo', [18, 20, 26, 1]);
-        const superficie = ler('--pr-superficie', [24, 27, 34, 1]);
-        const texto = ler('--pr-texto', [238, 241, 247, 1]);
-        const escuro = luminancia(fundo) < 0.5;
-        const fundoOpaco = fundo[3] < 1 ? compor(fundo, escuro ? [0, 0, 0, 1] : [255, 255, 255, 1]) : fundo;
-        const superficieOpaca = compor(superficie, fundoOpaco);
-        paleta = {
-            fundo: fundoOpaco,
-            superficie: superficieOpaca,
-            texto,
-            borda: compor(ler('--pr-borda', [255, 255, 255, 0.12]), fundoOpaco),
-            nota: ler('--pr-nota', [110, 193, 228, 1]),
-            inferida: ler('--pr-nota-inferida', [224, 160, 48, 1]),
-            selecao: ler('--pr-selecao', [122, 183, 255, 1]),
-            playhead: ler('--pr-playhead', [255, 122, 89, 1]),
-            onda: ler('--pr-onda', texto),
-            erro: ler('--pr-erro', [255, 110, 96, 1]),
-            linhaBranca: escuro ? misturar(fundoOpaco, texto, 0.055) : fundoOpaco,
-            linhaPreta: escuro ? fundoOpaco : misturar(fundoOpaco, texto, 0.06),
-            gradeFina: misturar(fundoOpaco, texto, escuro ? 0.07 : 0.08),
-            gradeGrossa: misturar(fundoOpaco, texto, escuro ? 0.16 : 0.2),
-            oitava: misturar(fundoOpaco, texto, escuro ? 0.22 : 0.28),
-            teclaBranca: escuro ? [222, 226, 234, 1] : [252, 252, 253, 1],
-            teclaPreta: escuro ? [28, 31, 38, 1] : [40, 43, 50, 1],
-            escuro: [escuro ? 1 : 0, 0, 0, 1],
-        };
-        paletaSuja = false;
-    }
-
-    // ---------- canvas ----------
-
+    const pintor = criarPintorPianoRoll();
     let dpr = 1;
     let larguraNotas = 0;
     let alturaNotas = ALTURA_AREA_PADRAO;
-
-    /** @param {HTMLCanvasElement} cv @param {number} w @param {number} h */
-    function ajustarCanvas(cv, w, h) {
-        const W = Math.max(1, Math.round(w * dpr));
-        const H = Math.max(1, Math.round(h * dpr));
-        if (cv.width !== W) cv.width = W;
-        if (cv.height !== H) cv.height = H;
-        const ctx = cv.getContext('2d');
-        if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        return ctx;
-    }
 
     function medir() {
         dpr = Math.max(1, Math.min(3, globalThis.devicePixelRatio || 1));
@@ -720,348 +649,51 @@ export function montarPianoRoll(opcoes) {
         return { notas: r.notas, recusado: false, criadas: r.criadas };
     }
 
+    /** Tudo o que o pintor precisa, num retrato do estado atual. @returns {import('./piano-roll-desenho.js').CenaPianoRoll} */
+    function cena() {
+        if (!paleta || paletaSuja) {
+            paleta = lerPaleta(sonda);
+            paletaSuja = false;
+        }
+        const { notas, recusado, criadas } = notasParaDesenhar();
+        const ponteiroY = ponteiro && !gesto ? ponteiro.y : null;
+        return {
+            paleta,
+            dpr,
+            largura: larguraNotas,
+            altura: alturaNotas,
+            va,
+            vista: tempo.vista,
+            larguraPx: tempo.larguraPx,
+            sampleRate: taxa(),
+            playhead: tempo.playhead,
+            selecaoRegua: tempo.selecaoRegua,
+            quadroFrase: quadroDaFrase(),
+            notas,
+            destacadas: new Set([...selecao, ...criadas]),
+            alturasDestacadas: new Set(notasAtivas().filter((n) => selecao.has(n.id)).map((n) => n.pitch)),
+            recusado,
+            emGesto: Boolean(gesto && gesto.iniciado && gesto.tipo !== 'retangulo'),
+            retangulo: gesto && gesto.tipo === 'retangulo' && gesto.iniciado ? { x0: gesto.x0, y0: gesto.y0, x1: gesto.x, y1: gesto.y } : null,
+            ponteiroY,
+            linhaDoPonteiro: ponteiroY !== null && podeEditarNotas() && ferramenta === 'lapis',
+            onda: picos && ondaTrackId ? { picos, projeto, trackId: ondaTrackId } : null,
+            mensagemVazia: partituraAtiva() ? null : partituras().length ? 'Escolha uma partitura.' : 'Sem partituras: crie uma vazia ou importe um MIDI.',
+        };
+    }
+
     function desenhar() {
         if (destruido || !aberto) return;
-        if (paletaSuja) lerPaleta();
         medir();
         if (enquadrarPendente && area.clientHeight > 0) {
             enquadrarPendente = false;
             enquadrar(false);
         }
-        desenharRegua();
-        desenharTeclado();
-        desenharNotas();
+        const c = cena();
+        pintor.desenharRegua(cvRegua, c);
+        pintor.desenharTeclado(cvTeclado, cvTeclado.clientWidth || 130, c);
+        pintor.desenharNotas(cvNotas, c);
         atualizarCanto();
-    }
-
-    function desenharRegua() {
-        const w = larguraNotas;
-        const ctx = ajustarCanvas(cvRegua, w, ALTURA_REGUA);
-        if (!ctx) return;
-        const P = paleta;
-        const { vista } = tempo;
-        const sr = taxa();
-        ctx.fillStyle = css(P.superficie);
-        ctx.fillRect(0, 0, w, ALTURA_REGUA);
-        const sel = tempo.selecaoRegua;
-        if (sel) {
-            const x0 = Math.max(0, quadroParaPixel(sel.inicioFrame, vista));
-            const x1 = Math.min(w, quadroParaPixel(sel.fimFrame, vista));
-            if (x1 > x0) {
-                ctx.fillStyle = css(P.selecao, 0.25);
-                ctx.fillRect(x0, 0, x1 - x0, ALTURA_REGUA);
-            }
-        }
-        const { fino } = passosDaGrade(vista.quadrosPorPixel, sr);
-        const j = janelaVisivel(vista, tempo.larguraPx);
-        ctx.strokeStyle = css(P.gradeGrossa);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let q = Math.ceil(j.inicioFrame / fino) * fino, n = 0; q < j.fimFrame && n < 2000; q += fino, n += 1) {
-            const x = Math.round(quadroParaPixel(q, vista)) + 0.5;
-            ctx.moveTo(x, ALTURA_REGUA - 5);
-            ctx.lineTo(x, ALTURA_REGUA);
-        }
-        ctx.stroke();
-        ctx.strokeStyle = css(P.oitava);
-        ctx.beginPath();
-        for (const m of marcasDaRegua(vista, tempo.larguraPx, sr)) {
-            const x = Math.round(m.x) + 0.5;
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, ALTURA_REGUA);
-        }
-        ctx.stroke();
-        ctx.textBaseline = 'top';
-        for (const m of marcasDaRegua(vista, tempo.larguraPx, sr)) {
-            ctx.fillStyle = css(P.texto, 0.92);
-            ctx.font = '600 11px system-ui, sans-serif';
-            ctx.fillText(m.rotulo, m.x + 4, 4);
-            ctx.fillStyle = css(P.texto, 0.55);
-            ctx.font = '10px system-ui, sans-serif';
-            ctx.fillText(`q ${m.frame.toLocaleString('pt-BR')}`, m.x + 4, 18);
-        }
-        desenharPlayheads(ctx, ALTURA_REGUA, true);
-        ctx.fillStyle = css(P.borda);
-        ctx.fillRect(0, ALTURA_REGUA - 1, w, 1);
-    }
-
-    /** @param {CanvasRenderingContext2D} ctx @param {number} h @param {boolean} regua */
-    function desenharPlayheads(ctx, h, regua) {
-        const P = paleta;
-        const xTl = quadroParaPixel(tempo.playhead, tempo.vista);
-        if (xTl >= -1 && xTl <= larguraNotas + 1) {
-            ctx.strokeStyle = css(P.playhead, regua ? 0.9 : 0.55);
-            ctx.lineWidth = 1;
-            ctx.setLineDash(regua ? [] : [4, 4]);
-            ctx.beginPath();
-            ctx.moveTo(Math.round(xTl) + 0.5, 0);
-            ctx.lineTo(Math.round(xTl) + 0.5, h);
-            ctx.stroke();
-            ctx.setLineDash([]);
-        }
-        const qf = quadroDaFrase();
-        if (qf !== null) {
-            const x = quadroParaPixel(qf, tempo.vista);
-            if (x >= -2 && x <= larguraNotas + 2) {
-                ctx.fillStyle = css(P.selecao);
-                ctx.fillRect(Math.round(x) - 1, 0, 2, h);
-                if (regua) {
-                    ctx.beginPath();
-                    ctx.moveTo(x - 6, 0);
-                    ctx.lineTo(x + 6, 0);
-                    ctx.lineTo(x, 8);
-                    ctx.closePath();
-                    ctx.fill();
-                }
-            }
-        }
-    }
-
-    /** Alturas das notas selecionadas (destacadas no teclado). */
-    function alturasSelecionadas() {
-        return new Set(notasAtivas().filter((n) => selecao.has(n.id)).map((n) => n.pitch));
-    }
-
-    function desenharTeclado() {
-        const w = cvTeclado.clientWidth || 130;
-        const h = alturaNotas;
-        const ctx = ajustarCanvas(cvTeclado, w, h);
-        if (!ctx) return;
-        const P = paleta;
-        const { min, max } = alturasVisiveis(va, h);
-        const destaque = alturasSelecionadas();
-        const sobre = ponteiro && !gesto ? alturaNoY(ponteiro.y, va) : null;
-        ctx.fillStyle = css(P.teclaBranca);
-        ctx.fillRect(0, 0, w, h);
-        const largPreta = Math.round(w * 0.6);
-        ctx.font = `${Math.min(11, Math.max(8, va.linhaPx - 3))}px system-ui, sans-serif`;
-        ctx.textBaseline = 'middle';
-        for (let p = min; p <= max; p += 1) {
-            const y = yDaAltura(p, va);
-            const preta = ehTeclaPreta(p);
-            const realce = destaque.has(p) ? 0.55 : p === sobre ? 0.28 : 0;
-            if (preta) {
-                ctx.fillStyle = css(realce ? misturar(P.teclaPreta, P.selecao, realce) : P.teclaPreta);
-                ctx.fillRect(0, y + 1, largPreta, va.linhaPx - 2);
-            } else if (realce) {
-                ctx.fillStyle = css(misturar(P.teclaBranca, P.selecao, realce * 0.7));
-                ctx.fillRect(0, y, w, va.linhaPx);
-            }
-            const cls = p % 12;
-            // Divisória: inteira entre E/F e B/C; só na parte branca nas demais.
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-            if (cls === 0 || cls === 5) ctx.fillRect(0, y + va.linhaPx - 1, w, 1);
-            else if (!preta) ctx.fillRect(largPreta, y + va.linhaPx - 1, w - largPreta, 1);
-            const mostrarNome = cls === 0 || (va.linhaPx >= 13 && !preta) || destaque.has(p) || p === sobre;
-            if (mostrarNome && va.linhaPx >= 8) {
-                ctx.fillStyle = preta ? 'rgba(255, 255, 255, 0.9)' : cls === 0 ? 'rgba(20, 22, 28, 0.92)' : 'rgba(20, 22, 28, 0.55)';
-                if (cls === 0) ctx.font = `600 ${Math.min(11, Math.max(8, va.linhaPx - 3))}px system-ui, sans-serif`;
-                ctx.textAlign = preta ? 'left' : 'right';
-                ctx.fillText(nomeDaAltura(p, { ascii: true }), preta ? 4 : w - 6, y + va.linhaPx / 2 + 0.5);
-                ctx.font = `${Math.min(11, Math.max(8, va.linhaPx - 3))}px system-ui, sans-serif`;
-            }
-        }
-        ctx.textAlign = 'left';
-        ctx.fillStyle = css(P.borda);
-        ctx.fillRect(w - 1, 0, 1, h);
-    }
-
-    /** @type {CanvasPattern | null} */
-    let hachuraCache = null;
-    let hachuraDpr = 0;
-    /** Listras diagonais para notas de confiança baixa. @param {CanvasRenderingContext2D} ctx */
-    function padraoHachura(ctx) {
-        if (hachuraCache && hachuraDpr === dpr && !paletaSuja) return hachuraCache;
-        const c = document.createElement('canvas');
-        const t = Math.round(6 * dpr);
-        c.width = t;
-        c.height = t;
-        const g = c.getContext('2d');
-        if (!g) return null;
-        g.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-        g.lineWidth = Math.max(1, dpr * 1.2);
-        g.beginPath();
-        g.moveTo(-1, t + 1);
-        g.lineTo(t + 1, -1);
-        g.stroke();
-        hachuraCache = ctx.createPattern(c, 'repeat');
-        hachuraCache?.setTransform(new DOMMatrix([1 / dpr, 0, 0, 1 / dpr, 0, 0]));
-        hachuraDpr = dpr;
-        return hachuraCache;
-    }
-
-    function desenharOnda(/** @type {CanvasRenderingContext2D} */ ctx) {
-        if (!picos || !ondaTrackId) return;
-        const P = paleta;
-        const { vista } = tempo;
-        const j = janelaVisivel(vista, tempo.larguraPx);
-        const fontes = new Map(projeto.sources.map((f) => [f.id, f]));
-        const meio = alturaNotas / 2;
-        const amp = alturaNotas * 0.42;
-        ctx.fillStyle = css(P.onda, P.escuro[0] === 1 ? 0.13 : 0.16);
-        for (const c of projeto.clips) {
-            if (c.trackId !== ondaTrackId) continue;
-            const fim = c.startFrame + c.durationFrames;
-            if (fim <= j.inicioFrame || c.startFrame >= j.fimFrame) continue;
-            const f = fontes.get(c.sourceId);
-            if (!f || f.availability !== 'disponivel') continue;
-            const est = picos.obterEstado({ hash: f.hash, sampleRate: projeto.sampleRate, originalFrames: f.originalFrames, originalSampleRate: f.originalSampleRate, channels: f.channels, projectFrames: f.projectFrames });
-            if (est.estado !== 'pronto' || !est.piramide) continue;
-            const x0 = Math.max(0, Math.floor(quadroParaPixel(c.startFrame, vista)));
-            const x1 = Math.min(larguraNotas, Math.ceil(quadroParaPixel(fim, vista)));
-            const colunas = x1 - x0;
-            if (colunas <= 0) continue;
-            const q0 = vista.inicioFrame + x0 * vista.quadrosPorPixel;
-            const r = resumirColunas(est.piramide, c.sourceOffsetFrame + (q0 - c.startFrame), vista.quadrosPorPixel, colunas);
-            for (let i = 0; i < colunas; i += 1) {
-                const mx = r.max[i];
-                const mn = r.min[i];
-                if (Number.isNaN(mx)) continue;
-                const topo = meio - Math.min(1, Math.max(-1, mx)) * amp;
-                const base = meio - Math.min(1, Math.max(-1, mn)) * amp;
-                ctx.fillRect(x0 + i, topo, 1, Math.max(1, base - topo));
-            }
-        }
-    }
-
-    function desenharNotas() {
-        const w = larguraNotas;
-        const h = alturaNotas;
-        const ctx = ajustarCanvas(cvNotas, w, h);
-        if (!ctx) return;
-        const P = paleta;
-        const { vista } = tempo;
-        const sr = taxa();
-        const { min, max } = alturasVisiveis(va, h);
-        ctx.fillStyle = css(P.linhaBranca);
-        ctx.fillRect(0, 0, w, h);
-        // Linhas das alturas: faixas das teclas pretas, divisórias e oitavas (entre B e C).
-        for (let p = min; p <= max; p += 1) {
-            const y = yDaAltura(p, va);
-            if (ehTeclaPreta(p)) {
-                ctx.fillStyle = css(P.linhaPreta);
-                ctx.fillRect(0, y, w, va.linhaPx);
-            }
-            if (p % 12 === 0) {
-                ctx.fillStyle = css(P.oitava);
-                ctx.fillRect(0, Math.round(y + va.linhaPx) - 1, w, 1);
-            } else if (va.linhaPx >= 9 && (p % 12 === 5)) {
-                ctx.fillStyle = css(P.gradeFina);
-                ctx.fillRect(0, Math.round(y + va.linhaPx) - 1, w, 1);
-            }
-        }
-        if (ponteiro && !gesto && podeEditarNotas() && ferramenta === 'lapis') {
-            ctx.fillStyle = css(P.selecao, 0.07);
-            ctx.fillRect(0, yDaAltura(alturaNoY(ponteiro.y, va), va), w, va.linhaPx);
-        }
-        desenharOnda(ctx);
-        // Grade de tempo: passo fino (leve) e passo da régua (forte).
-        const { fino } = passosDaGrade(vista.quadrosPorPixel, sr);
-        const j = janelaVisivel(vista, tempo.larguraPx);
-        ctx.fillStyle = css(P.gradeFina);
-        for (let q = Math.ceil(j.inicioFrame / fino) * fino, n = 0; q < j.fimFrame && n < 2000; q += fino, n += 1) {
-            ctx.fillRect(Math.round(quadroParaPixel(q, vista)), 0, 1, h);
-        }
-        ctx.fillStyle = css(P.gradeGrossa);
-        for (const m of marcasDaRegua(vista, tempo.larguraPx, sr)) ctx.fillRect(Math.round(m.x), 0, 1, h);
-        const sel = tempo.selecaoRegua;
-        if (sel) {
-            const x0 = quadroParaPixel(sel.inicioFrame, vista);
-            const x1 = quadroParaPixel(sel.fimFrame, vista);
-            ctx.fillStyle = css(P.selecao, 0.08);
-            ctx.fillRect(x0, 0, x1 - x0, h);
-            ctx.fillStyle = css(P.selecao, 0.5);
-            ctx.fillRect(Math.round(x0), 0, 1, h);
-            ctx.fillRect(Math.round(x1) - 1, 0, 1, h);
-        }
-
-        // Notas: não selecionadas primeiro; seleção (e prévia) por cima.
-        const { notas, recusado, criadas } = notasParaDesenhar();
-        const destacadas = new Set([...selecao, ...criadas]);
-        const visiveis = notas.filter((n) => n.pitch >= min && n.pitch <= max && n.startFrame < j.fimFrame && n.startFrame + n.durationFrames > j.inicioFrame);
-        const ordem = [...visiveis.filter((n) => !destacadas.has(n.id)), ...visiveis.filter((n) => destacadas.has(n.id))];
-        const emGesto = gesto && gesto.iniciado && gesto.tipo !== 'retangulo';
-        const escuro = P.escuro[0] === 1;
-        const hachura = padraoHachura(ctx);
-        const tamFonte = Math.min(11, Math.max(8, va.linhaPx - 4));
-        ctx.textBaseline = 'middle';
-        for (const n of ordem) {
-            const r = retanguloDaNota(n, vista, va);
-            const x = Math.max(-4, r.x);
-            const wN = Math.max(2, Math.min(w + 4, r.x + r.w) - x);
-            const y = r.y + 1;
-            const hN = Math.max(2, r.h - 2);
-            const inferida = n.origin === 'inferida';
-            const base = inferida ? P.inferida : P.nota;
-            const marcada = destacadas.has(n.id);
-            // Intensidade pela velocidade: pp fica perto do fundo, ff na cor cheia.
-            const forca = 0.38 + 0.62 * (n.velocity / 127);
-            let fill = misturar(P.fundo, base, forca);
-            if (marcada) fill = misturar(fill, escuro ? [255, 255, 255, 1] : base, 0.22);
-            const raio = Math.min(3, hN / 3, wN / 3);
-            if (marcada) {
-                ctx.save();
-                ctx.shadowColor = css(P.selecao, 0.75);
-                ctx.shadowBlur = 8;
-            }
-            ctx.fillStyle = css(fill, emGesto && marcada ? 0.9 : 1);
-            ctx.beginPath();
-            ctx.roundRect(x, y, wN, hN, raio);
-            ctx.fill();
-            if (marcada) ctx.restore();
-            // Confiança baixa (< 60%): hachura, além do texto.
-            if (n.confidence !== undefined && n.confidence < 0.6 && hachura) {
-                ctx.fillStyle = hachura;
-                ctx.beginPath();
-                ctx.roundRect(x, y, wN, hN, raio);
-                ctx.fill();
-            }
-            // Brilho no topo e traço de velocidade na base, proporcional.
-            if (hN >= 6 && wN >= 6) {
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-                ctx.fillRect(x + raio, y + 1, wN - 2 * raio, 1);
-                ctx.fillStyle = css(misturar(base, [0, 0, 0, 1], 0.55), 0.6);
-                ctx.fillRect(x + 1, y + hN - 2, Math.max(1, (wN - 2) * (n.velocity / 127)), 2);
-            }
-            ctx.lineWidth = marcada ? 2 : 1;
-            ctx.strokeStyle = recusado && marcada ? css(P.erro) : marcada ? css(P.selecao) : css(misturar(base, [0, 0, 0, 1], escuro ? 0.5 : 0.35));
-            if (inferida && !marcada) ctx.setLineDash([4, 2]);
-            ctx.beginPath();
-            ctx.roundRect(x + (marcada ? 1 : 0.5), y + (marcada ? 1 : 0.5), wN - (marcada ? 2 : 1), hN - (marcada ? 2 : 1), raio);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            // Rótulo: nome e confiança (texto, além da cor).
-            if (hN >= 9 && wN >= 22) {
-                const rotulo = rotuloCurtoNota(n);
-                ctx.font = `600 ${tamFonte}px system-ui, sans-serif`;
-                ctx.save();
-                ctx.beginPath();
-                ctx.rect(x + 3, y, wN - 6, hN);
-                ctx.clip();
-                ctx.fillStyle = luminancia(fill) > 0.5 ? 'rgba(10, 14, 22, 0.88)' : 'rgba(255, 255, 255, 0.95)';
-                ctx.fillText(rotulo, Math.max(x, 0) + 4, y + hN / 2 + 0.5);
-                ctx.restore();
-            }
-        }
-        if (gesto && gesto.tipo === 'retangulo' && gesto.iniciado) {
-            const x0 = Math.min(gesto.x0, gesto.x);
-            const y0 = Math.min(gesto.y0, gesto.y);
-            ctx.fillStyle = css(P.selecao, 0.12);
-            ctx.fillRect(x0, y0, Math.abs(gesto.x - gesto.x0), Math.abs(gesto.y - gesto.y0));
-            ctx.strokeStyle = css(P.selecao, 0.9);
-            ctx.lineWidth = 1;
-            ctx.setLineDash([4, 3]);
-            ctx.strokeRect(x0 + 0.5, y0 + 0.5, Math.abs(gesto.x - gesto.x0), Math.abs(gesto.y - gesto.y0));
-            ctx.setLineDash([]);
-        }
-        desenharPlayheads(ctx, h, false);
-        if (!partituraAtiva()) {
-            ctx.fillStyle = css(P.texto, 0.7);
-            ctx.font = '13px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(partituras().length ? 'Escolha uma partitura.' : 'Sem partituras: crie uma vazia ou importe um MIDI.', w / 2, h / 2);
-            ctx.textAlign = 'left';
-        }
     }
 
     function atualizarCanto() {
