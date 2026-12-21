@@ -1546,3 +1546,118 @@
     margin: 0;
     opacity: 0.85;
 }
+
+/* Painel de interpretação (IN12) */
+.studio .studio__pr-interp {
+    border-top: 1px solid var(--pr-borda);
+    background: color-mix(in srgb, var(--pr-superficie) 70%, transparent);
+}
+
+.studio .studio__pr-interp-resumo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 6px 8px;
+    cursor: pointer;
+    font-size: 0.8rem;
+}
+
+.studio .studio__pr-interp-resumo:focus-visible {
+    outline: 2px solid var(--mc-foco, #7ab7ff);
+    outline-offset: -2px;
+}
+
+.studio .studio__pr-interp-titulo {
+    font-weight: 600;
+}
+
+.studio .studio__pr-interp-corpo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 8px 8px;
+    border-top: 1px solid var(--pr-borda);
+}
+
+.studio .studio__pr-interp-escopo {
+    font-size: 0.76rem;
+    opacity: 0.82;
+}
+
+.studio .studio__pr-interp-dica {
+    margin: 0;
+    font-size: 0.76rem;
+    opacity: 0.78;
+}
+
+.studio .studio__pr-interp-campos[hidden] {
+    display: none;
+}
+
+.studio .studio__pr-interp-forca {
+    width: 8em;
+    accent-color: var(--pr-selecao);
+}
+
+.studio .studio__pr-interp-valor {
+    min-width: 3em;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.76rem;
+    opacity: 0.85;
+}
+
+.studio .studio__pr-interp-nota {
+    font-size: 0.75rem;
+    opacity: 0.75;
+}
+
+.studio .studio__pr-interp-saida {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--pr-borda);
+    background: var(--pr-fundo);
+}
+
+.studio .studio__pr-interp-sumario {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 500;
+}
+
+.studio .studio__pr-interp-lista {
+    margin: 0;
+    padding-left: 1.25em;
+    max-height: 110px;
+    overflow: auto;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.9;
+}
+
+.studio .studio__pr-interp-lista:empty {
+    display: none;
+}
+
+.studio .studio__pr-interp-mais {
+    opacity: 0.7;
+    list-style: none;
+    margin-left: -1em;
+}
+
+.studio .studio__pr-interp-acoes {
+    padding-top: 2px;
+}
+
+.studio .studio__pr-btn--primario {
+    border-color: var(--pr-selecao);
+    background: color-mix(in srgb, var(--pr-selecao) 22%, var(--pr-fundo));
+    font-weight: 600;
+}
+
+.studio .studio__pr-btn--primario:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--pr-selecao) 34%, var(--pr-fundo));
+}

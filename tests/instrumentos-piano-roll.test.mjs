@@ -37,6 +37,11 @@ import {
     zoomVertical,
 } from '../studio/instrumentos/piano-roll-geometria.mjs';
 import { projetoExemplo } from './instrumentos-exemplos.mjs';
+import {
+    calcularInterpretacao,
+    intervalosDePedal,
+    parametrosPadraoInterpretacao,
+} from '../studio/instrumentos/piano-roll-interpretacao.mjs';
 
 const nota = (id, startFrame, durationFrames, pitch, extra = {}) => ({ id, startFrame, durationFrames, pitch, velocity: 90, channel: 0, origin: 'manual', ...extra });
 const vista = { inicioFrame: 0, quadrosPorPixel: 100 };
@@ -280,4 +285,66 @@ test('estado da vista do piano roll: ida e volta tolerante, fora do documento', 
     assert.equal(lerEstadoPianoRoll('{"v":9}'), null);
     assert.equal(lerEstadoPianoRoll('nada'), null);
     assert.equal(lerEstadoPianoRoll(serializarEstadoPianoRoll({ linhaPx: 999 })).linhaPx, LINHA_PX_MAX);
+});
+
+// ---------- Painel de interpretação (IN12 na UI) ----------
+
+test('painel de interpretação: prévia de quantizar, notas curtas, pedal, dinâmica e monofonia', () => {
+    const notas = [
+        nota('n1', 1200, 1000, 60, { velocity: 80 }),   // curta (< 50ms = 2400q)
+        nota('n2', 1200, 12000, 64, { velocity: 100 }), // sobrepõe n1 (acorde)
+        nota('n3', 24100, 12000, 67, { velocity: 90 }),
+    ];
+    const ctx = { notas, controles: [], ids: undefined, sampleRate: SR, selecaoRegua: null };
+    const base = parametrosPadraoInterpretacao();
+
+    // Quantizar com força 0 é neutro e não muda nada.
+    const q0 = calcularInterpretacao('quantizar', { ...base, forca: '0', grade: '0.125s' }, ctx);
+    assert.equal(q0.ok, true);
+    if (q0.ok) {
+        assert.equal(q0.neutra, true);
+        assert.equal(q0.afetadas.size, 0);
+    }
+
+    // Quantizar com força 1 puxa ataques para múltiplos de 6000q (0.125s).
+    const q1 = calcularInterpretacao('quantizar', { ...base, forca: '1', grade: '0.125s' }, ctx);
+    assert.equal(q1.ok, true);
+    if (q1.ok) {
+        assert.equal(q1.neutra, false);
+        assert.equal(q1.previa.notas.find((n) => n.id === 'n3')?.startFrame, 24000);
+    }
+
+    // Remover notas curtas lista a removida com nome da altura.
+    const curtas = calcularInterpretacao('curtas', { ...base, limiar: '50ms' }, ctx);
+    assert.equal(curtas.ok, true);
+    if (curtas.ok) {
+        assert.deepEqual(curtas.removidas.map((n) => n.id), ['n1']);
+        assert.ok(curtas.linhas.some((l) => l.includes('C4')));
+    }
+
+    // Dinâmica fora de 1..127 com limite=recusar aponta a nota problemática; com clamp lista limitada.
+    const dRec = calcularInterpretacao('dinamica', { ...base, offset: '50', limite: 'recusar' }, ctx);
+    assert.equal(dRec.ok, false);
+    if (!dRec.ok) assert.ok(dRec.problemas.includes('n2'));
+    const dClamp = calcularInterpretacao('dinamica', { ...base, offset: '50', limite: 'clamp' }, ctx);
+    assert.equal(dClamp.ok, true);
+    if (dClamp.ok) assert.ok(dClamp.linhas.some((l) => l.includes('Limitada:')));
+
+    // Monofonia detecta o acorde n1+n2 e prepara cópia com voz principal aguda (n2).
+    const mono = calcularInterpretacao('monofonia', { ...base, criterio: 'aguda' }, ctx);
+    assert.equal(mono.ok, true);
+    if (mono.ok) {
+        assert.equal(mono.acordes.length, 1);
+        assert.deepEqual(mono.removidas.map((n) => n.id), ['n1']);
+        assert.equal(mono.opcoesCopia?.criterio, 'aguda');
+    }
+
+    // Gerar pedal e extrair intervalos para a faixa visual.
+    const ped = calcularInterpretacao('gerar-pedal', { ...base, canal: '0', periodo: '0.5s', liberar: '10ms' }, ctx);
+    assert.equal(ped.ok, true);
+    if (ped.ok) {
+        const ivs = intervalosDePedal(ped.previa.controles);
+        assert.ok(ivs.length >= 1);
+        assert.ok(ivs.every((i) => i.up !== null && i.up > i.down));
+    }
 });

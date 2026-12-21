@@ -10,6 +10,10 @@
 //   à velocidade na base; inferidas em âmbar com borda tracejada; confiança < 60% com hachura (o texto da
 //   confiança vai no rótulo); seleção com borda e brilho; prévia recusada com borda de erro.
 // - Waveform da pista de referência ao fundo; playhead da timeline (tracejado) e da escuta (sólido).
+// - Prévia de interpretação: posição original das notas que mudam em contorno fantasma tracejado, as notas
+//   novas com borda na cor de seleção, removidas riscadas em vermelho, acordes do perfil monofônico em
+//   caixas âmbar numeradas e notas recusadas (ex. velocidade fora da faixa) com contorno de erro.
+// - Pedal (CC64): faixa na base da área, um bloco por intervalo pressionado ("Ped." + canal).
 
 import { janelaVisivel, marcasDaRegua, quadroParaPixel } from '../geometria.mjs';
 import { resumirColunas } from '../picos.mjs';
@@ -47,6 +51,12 @@ import { alturaNoY, alturasVisiveis, ehTeclaPreta, nomeDaAltura, passosDaGrade, 
  *   ponteiroY: number | null,
  *   linhaDoPonteiro: boolean,
  *   onda: { picos: import('../picos.js').ServicoPicos, projeto: import('../projeto.mjs').ProjetoStudioV1, trackId: string } | null,
+ *   alteradas: Set<string>,
+ *   previa: null | {
+ *     fantasmas: Nota[], removidas: Nota[], problemas: Set<string>,
+ *     acordes: Array<{ startFrame: number, endFrame: number, pitchMin: number, pitchMax: number, ids: string[] }>,
+ *   },
+ *   pedal: Array<{ channel: number, down: number, up: number | null }>,
  *   mensagemVazia: string | null,
  * }} CenaPianoRoll
  */
@@ -370,8 +380,47 @@ export function criarPintorPianoRoll() {
             ctx.fillRect(Math.round(x1) - 1, 0, 1, h);
         }
 
+        const previa = cena.previa;
+        /** Retângulo arredondado. @param {number} x @param {number} y @param {number} wR @param {number} hR @param {number} r */
+        const caminho = (x, y, wR, hR, r) => { ctx.beginPath(); ctx.roundRect(x, y, wR, hR, r); };
+        if (previa) {
+            // Acordes: caixa âmbar cobrindo do grave ao agudo, numerada.
+            ctx.font = '600 10px system-ui, sans-serif';
+            ctx.textBaseline = 'bottom';
+            previa.acordes.forEach((a, i) => {
+                const x0 = quadroParaPixel(a.startFrame, vista);
+                const x1 = quadroParaPixel(a.endFrame, vista);
+                if (x1 < -2 || x0 > w + 2) return;
+                const y0 = yDaAltura(a.pitchMax, va) - 3;
+                const y1 = yDaAltura(a.pitchMin, va) + va.linhaPx + 3;
+                ctx.fillStyle = css(P.inferida, 0.1);
+                caminho(x0 - 3, y0, x1 - x0 + 6, y1 - y0, 4);
+                ctx.fill();
+                ctx.strokeStyle = css(P.inferida, 0.85);
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([5, 3]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle = css(P.inferida);
+                ctx.fillText(`acorde ${i + 1}`, x0 - 2, y0 - 1);
+            });
+            // Fantasmas: onde as notas que mudam estão hoje.
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = css(P.texto, 0.55);
+            ctx.fillStyle = css(P.texto, 0.06);
+            for (const n of previa.fantasmas) {
+                const r = retanguloDaNota(n, vista, va);
+                if (r.x > w || r.x + r.w < 0) continue;
+                caminho(r.x + 0.5, r.y + 1.5, Math.max(2, r.w - 1), Math.max(2, r.h - 3), 3);
+                ctx.fill();
+                ctx.stroke();
+            }
+            ctx.setLineDash([]);
+        }
+
         // Notas: não selecionadas primeiro; seleção (e prévia) por cima.
-        const { notas, destacadas, recusado, emGesto } = cena;
+        const { notas, destacadas, recusado, emGesto, alteradas } = cena;
         const visiveis = notas.filter((n) => n.pitch >= min && n.pitch <= max && n.startFrame < j.fimFrame && n.startFrame + n.durationFrames > j.inicioFrame);
         const ordem = [...visiveis.filter((n) => !destacadas.has(n.id)), ...visiveis.filter((n) => destacadas.has(n.id))];
         const escuro = P.escuro;
@@ -416,11 +465,14 @@ export function criarPintorPianoRoll() {
                 ctx.fillStyle = css(misturar(base, [0, 0, 0, 1], 0.55), 0.6);
                 ctx.fillRect(x + 1, y + hN - 2, Math.max(1, (wN - 2) * (n.velocity / 127)), 2);
             }
-            ctx.lineWidth = marcada ? 2 : 1;
-            ctx.strokeStyle = recusado && marcada ? css(P.erro) : marcada ? css(P.selecao) : css(misturar(base, [0, 0, 0, 1], escuro ? 0.5 : 0.35));
-            if (inferida && !marcada) ctx.setLineDash([4, 2]);
+            const alterada = alteradas.has(n.id);
+            const problema = previa?.problemas.has(n.id) ?? false;
+            ctx.lineWidth = marcada || alterada || problema ? 2 : 1;
+            ctx.strokeStyle = problema || (recusado && marcada) ? css(P.erro) : marcada || alterada ? css(P.selecao) : css(misturar(base, [0, 0, 0, 1], escuro ? 0.5 : 0.35));
+            if (inferida && !marcada && !alterada && !problema) ctx.setLineDash([4, 2]);
             ctx.beginPath();
-            ctx.roundRect(x + (marcada ? 1 : 0.5), y + (marcada ? 1 : 0.5), wN - (marcada ? 2 : 1), hN - (marcada ? 2 : 1), raio);
+            const grossa = marcada || alterada || problema;
+            ctx.roundRect(x + (grossa ? 1 : 0.5), y + (grossa ? 1 : 0.5), wN - (grossa ? 2 : 1), hN - (grossa ? 2 : 1), raio);
             ctx.stroke();
             ctx.setLineDash([]);
             // Rótulo: nome e confiança (texto, além da cor).
@@ -434,6 +486,52 @@ export function criarPintorPianoRoll() {
                 ctx.fillStyle = luminancia(fill) > 0.5 ? 'rgba(10, 14, 22, 0.88)' : 'rgba(255, 255, 255, 0.95)';
                 ctx.fillText(rotulo, Math.max(x, 0) + 4, y + hN / 2 + 0.5);
                 ctx.restore();
+            }
+        }
+        if (previa && previa.removidas.length) {
+            // Removidas: contorno vermelho tracejado e risco diagonal.
+            for (const n of previa.removidas) {
+                const r = retanguloDaNota(n, vista, va);
+                if (r.x > w || r.x + r.w < 0) continue;
+                const y = r.y + 1;
+                const hN = Math.max(2, r.h - 2);
+                const wN = Math.max(3, r.w);
+                ctx.fillStyle = css(P.erro, 0.14);
+                caminho(r.x, y, wN, hN, 3);
+                ctx.fill();
+                ctx.strokeStyle = css(P.erro, 0.95);
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([3, 2]);
+                caminho(r.x + 0.75, y + 0.75, wN - 1.5, hN - 1.5, 3);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.beginPath();
+                ctx.moveTo(r.x + 2, y + hN - 2);
+                ctx.lineTo(r.x + wN - 2, y + 2);
+                ctx.stroke();
+            }
+        }
+        if (cena.pedal.length) {
+            // Pedal (CC64): faixa na base.
+            const alturaFaixa = 12;
+            const yF = h - alturaFaixa;
+            ctx.fillStyle = css(P.superficie, 0.85);
+            ctx.fillRect(0, yF, w, alturaFaixa);
+            ctx.fillStyle = css(P.borda);
+            ctx.fillRect(0, yF, w, 1);
+            ctx.font = '600 9px system-ui, sans-serif';
+            ctx.textBaseline = 'middle';
+            for (const iv of cena.pedal) {
+                const x0 = Math.max(0, quadroParaPixel(iv.down, vista));
+                const x1 = iv.up === null ? w : Math.min(w, quadroParaPixel(iv.up, vista));
+                if (x1 <= 0 || x0 >= w || x1 - x0 < 1) continue;
+                ctx.fillStyle = css(P.nota, 0.55);
+                caminho(x0, yF + 3, Math.max(1, x1 - x0), alturaFaixa - 5, 2);
+                ctx.fill();
+                if (x1 - x0 > 46) {
+                    ctx.fillStyle = css(P.texto, 0.9);
+                    ctx.fillText(`Ped. c${iv.channel}${iv.up === null ? ' (sem soltar)' : ''}`, x0 + 4, yF + alturaFaixa / 2 + 1);
+                }
             }
         }
         const ret = cena.retangulo;

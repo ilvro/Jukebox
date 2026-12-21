@@ -20,11 +20,15 @@ import { aplicarZoomAncorado, deslocarVista, formatarQuadroComoTempo, janelaVisi
 import { normalizarSelecaoRegua } from '../reproducao.mjs';
 import { criarBancoLocal } from './bancos.js';
 import { ALTURA_REGUA, criarPintorPianoRoll, lerPaleta } from './piano-roll-desenho.js';
+import { botao, caixa, el, novoIdDom, rotulado } from './piano-roll-dom.js';
 import { lerExtensaoInstrumentos } from './documento.mjs';
 import { CODIGOS_EXPORTACAO_MIDI, exportarMidiDoDocumento } from './midi-exportar.mjs';
 import { LIMITES_MIDI } from './midi.mjs';
 import { aplicarComandosAsNotas, aplicarComandosNotas, cmd, selecionarNotas } from './notas-comandos.mjs';
 import { criarPartituraVazia, criarRevisaoManual, importarMidi } from './revisoes.mjs';
+import { aplicarInterpretacao, criarCopiaMonofonica } from './interpretacao.mjs';
+import { montarPainelInterpretacao } from './piano-roll-interpretacao.js';
+import { intervalosDePedal } from './piano-roll-interpretacao.mjs';
 import { ANTECEDENCIA_ESCUTA_SEGUNDOS, criarSintetizador } from './sintese.js';
 import { IDS_TIMBRES_REFERENCIA } from './timbres-referencia.mjs';
 import {
@@ -93,49 +97,6 @@ const ATALHOS = [
     ['Esc', 'cancela o arrasto sem aplicar; sem arrasto, limpa a seleção'],
     ['Roda / Shift+roda / Ctrl+roda / Alt+roda', 'alturas / tempo / zoom do tempo / zoom das alturas'],
 ];
-
-let contadorIds = 0;
-
-/**
- * @template {keyof HTMLElementTagNameMap} K
- * @param {K} tag @param {string} [classe] @param {string} [texto]
- * @returns {HTMLElementTagNameMap[K]}
- */
-function el(tag, classe, texto) {
-    const e = document.createElement(tag);
-    if (classe) e.className = classe;
-    if (texto !== undefined) e.textContent = texto;
-    return e;
-}
-
-/** @param {string} texto @param {string} acao @param {string} [titulo] */
-function botao(texto, acao, titulo) {
-    const b = el('button', 'studio__pr-btn', texto);
-    b.type = 'button';
-    b.dataset.studioPr = acao;
-    if (titulo) b.title = titulo;
-    return b;
-}
-
-/** @param {string} texto @param {HTMLElement} controle @param {string} [classe] */
-function rotulado(texto, controle, classe = 'studio__pr-campo') {
-    const id = controle.id || `studio-pr-${++contadorIds}`;
-    controle.id = id;
-    const l = el('label', classe);
-    l.htmlFor = id;
-    l.append(el('span', 'studio__pr-campo-rotulo', texto), controle);
-    return l;
-}
-
-/** @param {string} acao @param {string} texto */
-function caixa(acao, texto) {
-    const c = el('input');
-    c.type = 'checkbox';
-    c.dataset.studioPr = acao;
-    const l = el('label', 'studio__pr-check');
-    l.append(c, ` ${texto}`);
-    return { l, c };
-}
 
 /** @param {number} pointerId @param {Element} no */
 function capturar(no, pointerId) {
@@ -269,7 +230,7 @@ export function montarPianoRoll(opcoes) {
     aviso.hidden = true;
 
     // Grade: canto | régua / teclado | notas.
-    const idAtalhos = `studio-pr-atalhos-${++contadorIds}`;
+    const idAtalhos = novoIdDom('studio-pr-atalhos');
     const canto = el('div', 'studio__pr-canto');
     const cantoNome = el('strong', 'studio__pr-canto-nome', '—');
     const cantoInfo = el('span', 'studio__pr-canto-info', 'altura');
@@ -302,7 +263,7 @@ export function montarPianoRoll(opcoes) {
     form.setAttribute('aria-label', 'Nota selecionada: edição numérica');
     form.noValidate = true;
     const tituloForm = el('span', 'studio__pr-form-titulo', 'Nenhuma nota selecionada');
-    tituloForm.id = `studio-pr-form-titulo-${++contadorIds}`;
+    tituloForm.id = novoIdDom('studio-pr-form-titulo');
     tituloForm.setAttribute('aria-live', 'polite');
     /** @param {string} campo @param {string} dica */
     const campoNumero = (campo, dica) => {
@@ -328,7 +289,7 @@ export function montarPianoRoll(opcoes) {
     btnAplicar.type = 'submit';
     btnAplicar.dataset.studioPr = 'aplicar';
     const erroForm = el('p', 'studio__pr-form-erro');
-    erroForm.id = `studio-pr-form-erro-${++contadorIds}`;
+    erroForm.id = novoIdDom('studio-pr-form-erro');
     erroForm.setAttribute('role', 'alert');
     /** @type {Record<string, HTMLInputElement>} */
     const campos = { inicio: inInicio, duracao: inDuracao, altura: inAltura, velocidade: inVelocidade, canal: inCanal };
@@ -347,7 +308,8 @@ export function montarPianoRoll(opcoes) {
     for (const [tecla, efeito] of ATALHOS) listaAtalhos.append(el('dt', '', tecla), el('dd', '', efeito));
     atalhos.append(el('summary', 'studio__pr-atalhos-resumo', 'Atalhos do piano roll'), listaAtalhos);
 
-    corpo.append(barra1, barra2, aviso, grelha, info, form, atalhos);
+    const slotInterp = el('div', 'studio__pr-interp-slot');
+    corpo.append(barra1, barra2, aviso, grelha, info, slotInterp, form, atalhos);
 
     // ---------- leitura do documento ----------
 
@@ -649,13 +611,34 @@ export function montarPianoRoll(opcoes) {
         return { notas: r.notas, recusado: false, criadas: r.criadas };
     }
 
+    /**
+     * Camada da prévia de interpretação (só sem gesto em curso): notas depois da transformação, posições
+     * originais das que mudam (fantasmas), removidas, acordes, notas recusadas e o pedal resultante.
+     */
+    function previaDeInterpretacao() {
+        const calc = interp.calculo();
+        if (!calc || (gesto && gesto.iniciado)) return null;
+        const atuais = notasAtivas();
+        if (!calc.ok) {
+            return { notas: atuais, alteradas: new Set(), controles: partituraAtiva()?.controls ?? [], previa: { fantasmas: [], removidas: [], acordes: calc.acordes, problemas: new Set(calc.problemas) } };
+        }
+        return {
+            notas: calc.previa.notas,
+            alteradas: calc.afetadas,
+            controles: calc.previa.controles,
+            previa: { fantasmas: atuais.filter((n) => calc.afetadas.has(n.id)), removidas: calc.removidas, acordes: calc.acordes, problemas: new Set() },
+        };
+    }
+
     /** Tudo o que o pintor precisa, num retrato do estado atual. @returns {import('./piano-roll-desenho.js').CenaPianoRoll} */
     function cena() {
         if (!paleta || paletaSuja) {
             paleta = lerPaleta(sonda);
             paletaSuja = false;
         }
-        const { notas, recusado, criadas } = notasParaDesenhar();
+        const pi = previaDeInterpretacao();
+        const { notas, recusado, criadas } = pi ? { notas: pi.notas, recusado: false, criadas: [] } : notasParaDesenhar();
+        const pedal = intervalosDePedal(pi ? pi.controles : partituraAtiva()?.controls ?? []);
         const ponteiroY = ponteiro && !gesto ? ponteiro.y : null;
         return {
             paleta,
@@ -678,6 +661,9 @@ export function montarPianoRoll(opcoes) {
             ponteiroY,
             linhaDoPonteiro: ponteiroY !== null && podeEditarNotas() && ferramenta === 'lapis',
             onda: picos && ondaTrackId ? { picos, projeto, trackId: ondaTrackId } : null,
+            alteradas: pi ? pi.alteradas : new Set(),
+            previa: pi ? pi.previa : null,
+            pedal,
             mensagemVazia: partituraAtiva() ? null : partituras().length ? 'Escolha uma partitura.' : 'Sem partituras: crie uma vazia ou importe um MIDI.',
         };
     }
@@ -890,7 +876,7 @@ export function montarPianoRoll(opcoes) {
         aviso.dataset.tipo = 'exportacao';
         aviso.setAttribute('role', 'alertdialog');
         const titulo = el('strong', 'studio__pr-aviso-titulo', bloqueada ? 'Exportação MIDI bloqueada' : 'Não foi possível exportar');
-        titulo.id = `studio-pr-aviso-titulo-${++contadorIds}`;
+        titulo.id = novoIdDom('studio-pr-aviso-titulo');
         aviso.setAttribute('aria-labelledby', titulo.id);
         const lista = el('ul', 'studio__pr-aviso-lista');
         lista.dataset.studioPr = 'bloqueios';
@@ -927,6 +913,54 @@ export function montarPianoRoll(opcoes) {
             agendar();
         }
     }
+
+    // ---------- interpretação (IN12) ----------
+
+    const interp = montarPainelInterpretacao({
+        host: slotInterp,
+        signal,
+        obterContexto: () => {
+            const p = partituraAtiva();
+            if (!p || !scoreId) return null;
+            const ids = selecao.size ? [...selecao].sort() : undefined;
+            const regua = tempo.selecaoRegua;
+            return {
+                chave: [projeto, scoreId, ids?.join('\u0000') ?? '', regua ? `${regua.inicioFrame}:${regua.fimFrame}` : ''],
+                contexto: { notas: p.notes, controles: p.controls, ids, sampleRate: p.sampleRate, selecaoRegua: regua, midiOrigin: p.midiOrigin },
+                bruta: p.origin === 'inferida',
+            };
+        },
+        podeEditar: () => podeEditarDocumento(),
+        aoMudar: () => agendar(),
+        aplicar: (calc, rotulo) => {
+            const p = partituraAtiva();
+            if (!p || !scoreId) return false;
+            if (p.origin === 'inferida') {
+                mensagem('A partitura inferida bruta é somente leitura: use "Criar revisão manual" e transforme a cópia.', true);
+                return false;
+            }
+            const r = aplicarInterpretacao(projeto, scoreId, calc.resultado);
+            if (r.ok && r.vazio) { mensagem(`${rotulo}: nada muda com estes parâmetros.`); return false; }
+            if (!executarResultado(/** @type {any} */ (r), `Interpretação: ${rotulo}`)) return false;
+            mensagem(`${rotulo}: aplicado (${calc.resumo.replace(/\.$/, '')}). Ctrl+Z desfaz.`);
+            return true;
+        },
+        criarCopia: (calc) => {
+            const p = partituraAtiva();
+            if (!p || !scoreId || !calc.opcoesCopia) return false;
+            const r = criarCopiaMonofonica(projeto, scoreId, { ...calc.opcoesCopia, id: idLivre(`${p.id}-mono`) });
+            if (!executarResultado(/** @type {any} */ (r), 'Criar cópia monofônica') || !r.ok) return false;
+            pararEscuta();
+            scoreId = /** @type {string} */ (r.scoreId);
+            selecao = new Set();
+            foco = null;
+            mensagem(`Cópia monofônica "${scoreId}" criada a partir de "${p.id}" (${calc.removidas.length} nota(s) fora); a original fica intacta.`);
+            agendarPersistencia();
+            renderizarControles();
+            agendar();
+            return true;
+        },
+    });
 
     // ---------- seleção e vista ----------
 
