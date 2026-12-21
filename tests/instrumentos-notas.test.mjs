@@ -126,6 +126,16 @@ test('editar velocidade e duração: absoluto, relativo e sem clamp silencioso',
     assert.equal(aplicarComandosAsNotas(base, [cmd.editar(['a'], {})]).erro.codigo, C.COMANDO_INVALIDO);
 });
 
+test('editar canal: absoluto, preserva id e confiança, recusa fora de 0-15', () => {
+    const base = [nota('a', 0, 100, 60, { origin: 'inferida', confidence: 0.7 }), nota('b', 0, 100, 61)];
+    const r = aplicarComandosAsNotas(base, [cmd.editar(['a'], { channel: 9 })]);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.notas.find((n) => n.id === 'a'), { ...base[0], channel: 9, origin: 'manual' });
+    assert.equal(r.notas.find((n) => n.id === 'b').channel, 0);
+    assert.equal(aplicarComandosAsNotas(base, [cmd.editar(['a'], { channel: 16 })]).erro.codigo, C.CANAL_INVALIDO);
+    assert.equal(aplicarComandosAsNotas(base, [cmd.editar(['a'], { channel: -1 })]).erro.codigo, C.CANAL_INVALIDO);
+});
+
 test('lote: um erro no meio não deixa efeito parcial e o caminho aponta o comando', () => {
     const base = [nota('a', 0, 100, 60), nota('b', 0, 100, 62)];
     const copia = JSON.stringify(base);

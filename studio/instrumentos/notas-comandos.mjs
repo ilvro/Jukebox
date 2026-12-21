@@ -28,8 +28,8 @@
 //   e vai do menor início ao maior fim; só une mesma altura e canal, contíguas (`início <= fim corrente`) ou
 //   sobrepostas. Alturas/canais diferentes são erro, salvo conversão explícita `converter: { pitch?, channel? }`
 //   (aplicada a todas antes de unir). Unir precisa de pelo menos 2 notas.
-// - Editar: valores absolutos (`velocity`, `durationFrames`) ou relativos (`deltaVelocity`, `deltaDurationFrames`),
-//   nunca os dois para o mesmo campo.
+// - Editar: valores absolutos (`velocity`, `durationFrames`, `channel`) ou relativos (`deltaVelocity`,
+//   `deltaDurationFrames`), nunca os dois para o mesmo campo. O canal só tem forma absoluta (0-15).
 
 import { clonarProjeto } from '../projeto.mjs';
 import { CODIGOS_REVISAO, novoId, transacao } from './revisoes.mjs';
@@ -48,7 +48,7 @@ import { CODIGOS_REVISAO, novoId, transacao } from './revisoes.mjs';
  *   | { tipo: 'apagar', ids: string[] }
  *   | { tipo: 'dividir', id: string, frame: number }
  *   | { tipo: 'unir', ids: string[], converter?: { pitch?: number, channel?: number } }
- *   | { tipo: 'editar', ids: string[], velocity?: number, durationFrames?: number, deltaVelocity?: number, deltaDurationFrames?: number }
+ *   | { tipo: 'editar', ids: string[], velocity?: number, durationFrames?: number, channel?: number, deltaVelocity?: number, deltaDurationFrames?: number }
  *   | { tipo: 'controle-adicionar', controles: Array<Omit<Controle, 'id'> & { id?: string }> }
  *   | { tipo: 'controle-remover', ids: string[] }} ComandoNotas
  */
@@ -321,14 +321,15 @@ export function aplicarComandosAsNotas(notasEntrada, comandos, opcoes = {}) {
                 if ((c.velocity !== undefined && c.deltaVelocity !== undefined) || (c.durationFrames !== undefined && c.deltaDurationFrames !== undefined)) {
                     return erro(C.COMANDO_INVALIDO, 'Use valor absoluto ou relativo para o mesmo campo, não os dois.');
                 }
-                if (c.velocity === undefined && c.deltaVelocity === undefined && c.durationFrames === undefined && c.deltaDurationFrames === undefined) {
-                    return erro(C.COMANDO_INVALIDO, 'editar precisa de velocity, durationFrames ou um delta.');
+                if (c.velocity === undefined && c.deltaVelocity === undefined && c.durationFrames === undefined && c.deltaDurationFrames === undefined && c.channel === undefined) {
+                    return erro(C.COMANDO_INVALIDO, 'editar precisa de velocity, durationFrames, channel ou um delta.');
                 }
                 for (const n of alvos) {
                     if (c.velocity !== undefined) n.velocity = c.velocity;
                     if (c.deltaVelocity !== undefined) n.velocity += c.deltaVelocity;
                     if (c.durationFrames !== undefined) n.durationFrames = c.durationFrames;
                     if (c.deltaDurationFrames !== undefined) n.durationFrames += c.deltaDurationFrames;
+                    if (c.channel !== undefined) n.channel = c.channel;
                     n.origin = 'manual';
                 }
                 const e = validarAlvos(alvos);

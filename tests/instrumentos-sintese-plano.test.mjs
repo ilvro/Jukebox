@@ -329,6 +329,16 @@ test('entradas inválidas viram erros, nunca exceção', () => {
     assert.equal(rp.erros[0].codigo, CODIGOS_SINTESE.PARTITURA_INVALIDA);
 });
 
+test('revisão com tomada e partitura de origem compila isolada; referências não mudam o plano', () => {
+    const notes = [nota('a', 60, 0, 1000)];
+    const base = ok(compilarPlanoSintese(partitura(notes), descritor()));
+    const revisao = { ...partitura(notes), sourceTakeId: 'tomada-1', derivedFromScoreId: 's0' };
+    assert.equal(ok(compilarPlanoSintese(revisao, descritor())).planHash, base.planHash);
+    // A estrutura das referências continua conferida.
+    const torta = compilarPlanoSintese({ ...partitura(notes), sourceTakeId: 7 }, descritor());
+    assert.equal(torta.erros[0].codigo, CODIGOS_SINTESE.PARTITURA_INVALIDA);
+});
+
 test('determinismo: mesma entrada, mesmo planHash; mudar nota, descritor ou taxa muda o hash', () => {
     const notes = [nota('a', 60, 0, 1000), nota('b', 64, 200, 3000)];
     const base = ok(compilarPlanoSintese(partitura(notes), descritor()));

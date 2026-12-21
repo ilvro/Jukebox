@@ -20,7 +20,7 @@
 // - Comprimento do render = maior fim audível; cauda = comprimento - maior liberação efetiva.
 // - Excesso (polifonia, extensão, vozes, duração, cauda) é erro explícito; nunca descarte nem roubo de voz.
 
-import { validarDadosInstrumentos } from './documento.mjs';
+import { validarDadosInstrumentos, CODIGOS_INSTRUMENTOS } from './documento.mjs';
 import { serializarCanonico, sha256Hex } from './derivados.mjs';
 import { validarDescritorInstrumento, hashDescritorInstrumento } from './instrumentos.mjs';
 
@@ -236,7 +236,11 @@ export function compilarPlanoSintese(partitura, descritor, opcoes = {}) {
     if (problemasDescritor.length) {
         return { ok: false, avisos, erros: problemasDescritor.map((p) => ({ codigo: CODIGOS_SINTESE.DESCRITOR_INVALIDO, caminho: p.caminho, mensagem: p.mensagem, detalhes: { codigoOriginal: p.codigo } })) };
     }
-    const problemasPartitura = validarDadosInstrumentos({ groups: [], takes: [], scores: [partitura], recipes: [] }, {}, 'dados');
+    // A partitura é validada isolada: as referências a tomada/partitura de origem pertencem ao documento
+    // (revisões manuais e partituras inferidas as têm) e não mudam o plano; a estrutura delas continua conferida.
+    const referenciasDoDocumento = new Set(/** @type {string[]} */ ([CODIGOS_INSTRUMENTOS.REFERENCIA_TOMADA_INEXISTENTE, CODIGOS_INSTRUMENTOS.REFERENCIA_PARTITURA_INEXISTENTE]));
+    const problemasPartitura = validarDadosInstrumentos({ groups: [], takes: [], scores: [partitura], recipes: [] }, {}, 'dados')
+        .filter((p) => !referenciasDoDocumento.has(p.codigo));
     if (problemasPartitura.length) {
         return { ok: false, avisos, erros: problemasPartitura.map((p) => ({ codigo: CODIGOS_SINTESE.PARTITURA_INVALIDA, caminho: p.caminho, mensagem: p.mensagem, detalhes: { codigoOriginal: p.codigo } })) };
     }

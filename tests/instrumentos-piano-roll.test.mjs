@@ -199,6 +199,7 @@ test('edição numérica vira um lote; o canal troca preservando id e confiança
     assert.deepEqual(ap.notas[0], { id: 'a', startFrame: 9600, durationFrames: 4800, pitch: 62, velocity: 100, channel: 0, origin: 'manual', confidence: 0.8 });
 
     const canal = comandosDaEdicaoNumerica(n, { canal: '9' }, SR);
+    assert.deepEqual(canal.comandos, [cmd.editar(['a'], { channel: 9 })]);
     const apc = aplicarComandosAsNotas([nota('z', 0, 10, 40), n], canal.comandos);
     assert.equal(apc.ok, true);
     assert.deepEqual(apc.notas.find((x) => x.id === 'a'), { ...n, channel: 9, origin: 'manual' });

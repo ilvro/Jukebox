@@ -407,7 +407,6 @@ export function acaoDaTecla(e, ctx) {
 /**
  * Comandos da edição numérica de UMA nota (um lote = uma entrada de histórico). Campos vazios ou iguais não
  * geram comando. Início e duração aceitam quadros, `1.5s`, `250ms` ou `m:ss.mmm`; altura, número ou nome.
- * O canal não tem comando próprio no domínio: é trocado por `apagar` + `adicionar` com o MESMO id, no mesmo lote.
  * Valores fora da faixa passam adiante para o domínio recusar com a mensagem dele.
  * @param {Nota} nota @param {CamposNota} campos @param {number} sampleRate
  * @returns {{ ok: true, comandos: ComandoNotas[] } | { ok: false, campo: CampoNota, mensagem: string }}
@@ -450,18 +449,12 @@ export function comandosDaEdicaoNumerica(nota, campos, sampleRate) {
     }
     /** @type {ComandoNotas[]} */
     const comandos = [];
-    if (canal !== nota.channel) {
-        /** @type {Omit<Nota, 'origin'>} */
-        const nova = { id: nota.id, startFrame: inicio, durationFrames: duracao, pitch: altura, velocity: velocidade, channel: canal };
-        if (nota.confidence !== undefined) nova.confidence = nota.confidence;
-        comandos.push(cmd.apagar([nota.id]), cmd.adicionar([nova]));
-        return { ok: true, comandos };
-    }
     if (inicio !== nota.startFrame || altura !== nota.pitch) comandos.push(cmd.mover([nota.id], moverDelta({ deltaFrames: inicio - nota.startFrame, deltaPitch: altura - nota.pitch })));
-    /** @type {{ durationFrames?: number, velocity?: number }} */
+    /** @type {{ durationFrames?: number, velocity?: number, channel?: number }} */
     const ed = {};
     if (duracao !== nota.durationFrames) ed.durationFrames = duracao;
     if (velocidade !== nota.velocity) ed.velocity = velocidade;
+    if (canal !== nota.channel) ed.channel = canal;
     if (Object.keys(ed).length > 0) comandos.push(cmd.editar([nota.id], ed));
     return { ok: true, comandos };
 }
