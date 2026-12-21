@@ -51,7 +51,7 @@ const falha = (codigo, mensagem, caminho = '$') => ({ ok: false, erro: { codigo,
  * @param {Set<string>} usados
  * @returns {string}
  */
-function novoId(opcoes, prefixo, usados) {
+export function novoId(opcoes, prefixo, usados) {
     for (let i = 0; i < 1000; i++) {
         const id = opcoes.gerarId ? opcoes.gerarId(prefixo) : `${prefixo}-${globalThis.crypto.randomUUID()}`;
         if (!usados.has(id)) {
@@ -69,7 +69,7 @@ function novoId(opcoes, prefixo, usados) {
  * @param {(dados: DadosInstrumentos) => ({ erro?: ErroRevisao } & Record<string, any>)} mutar Devolve `{ erro }` ou os campos extras do resultado.
  * @returns {any} Um `ResultadoRevisao` (tipado nas funções públicas).
  */
-function transacao(documento, mutar) {
+export function transacao(documento, mutar) {
     const leitura = lerExtensaoInstrumentos(documento);
     if (leitura.estado === 'futura') return falha(CODIGOS_REVISAO.SOMENTE_LEITURA, 'A extensão de instrumentos é de uma versão futura: somente leitura.', 'extensions.instrumentos');
     if (leitura.estado === 'invalida') {
