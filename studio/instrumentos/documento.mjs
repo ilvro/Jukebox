@@ -5,6 +5,7 @@
 import { carregarDocumentoProtegido, criarEnvelopeExtensao, clonarProjeto } from '../projeto.mjs';
 import { ehObjetoSimples as ehObjetoEstrito } from '../validacao.mjs';
 import { ehDuracaoQuadrosValida, ehInteiroSeguro, ehQuadroValido, ehTaxaAmostragemValida, somarQuadrosSeguros } from '../tempo.mjs';
+import { uniaoDosMembros } from './alinhamento.mjs';
 import { construirGrafoDerivados, detectarCiclo, prefixoNo } from './derivados.mjs';
 
 export const NAMESPACE_INSTRUMENTOS = 'instrumentos';
@@ -55,6 +56,7 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
     REVISAO_INEXISTENTE: 'REVISAO_INEXISTENTE',
     HASH_DIVERGENTE: 'HASH_DIVERGENTE',
     CICLO_DERIVADOS: 'CICLO_DERIVADOS',
+    GRUPO_NAO_COBRE_MEMBROS: 'GRUPO_NAO_COBRE_MEMBROS',
 });
 
 /**
@@ -71,6 +73,10 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
  * @property {string} role Papel musical (ex. `piano`, `baixo`, `percussao`).
  * @property {number} offsetFrames Inteiro seguro com sinal, em quadros do projeto.
  * @property {number} [lengthFrames] Comprimento do membro em quadros do projeto, quando conhecido.
+ * @property {number} [trimStartFrames] Quadros da mídia (taxa do projeto) ignorados no início; o membro mostra `[trim, trim + lengthFrames)`.
+ * @property {number} [originalSampleRate] Taxa original da mídia (quando difere da do projeto).
+ * @property {number} [originalFrames] Comprimento absoluto na taxa original (base das conversões, sem deriva).
+ * @property {string} [variantKey] Chave da variante PCM na taxa do projeto (ST03); o alinhamento não reamostra.
  */
 
 /**
@@ -82,7 +88,9 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
  * @property {MembroGrupo[]} members
  * @property {string} originSourceId Origem comum; deve ser um dos membros.
  * @property {number} sampleRate Taxa do projeto.
- * @property {number} lengthFrames Comprimento em quadros, incluindo padding de silêncio.
+ * @property {number} lengthFrames Comprimento em quadros, incluindo padding de silêncio; cobre a união dos membros.
+ * @property {number} [paddingStartFrames] Silêncio inicial explícito (início mais cedo dos membros).
+ * @property {number} [paddingEndFrames] Silêncio final explícito.
  */
 
 /**
@@ -421,6 +429,7 @@ export function validarDadosInstrumentos(dados, contexto = {}, base = BASE) {
         taxa(g, c, 'do grupo', true);
         exigir(ehDuracaoQuadrosValida(g.lengthFrames), CODIGOS_INSTRUMENTOS.DURACAO_INVALIDA, `${c}.lengthFrames`, 'lengthFrames deve ser um inteiro seguro maior que 0.');
         texto(g.originSourceId, `${c}.originSourceId`, 'originSourceId');
+        for (const k of ['paddingStartFrames', 'paddingEndFrames']) if (g[k] !== undefined) quadro(g[k], `${c}.${k}`, k);
         const membros = new Set();
         if (!Array.isArray(g.members) || g.members.length === 0) {
             exigir(false, CODIGOS_INSTRUMENTOS.COLECAO_INVALIDA, `${c}.members`, 'members deve ser uma lista não vazia.');
@@ -432,12 +441,21 @@ export function validarDadosInstrumentos(dados, contexto = {}, base = BASE) {
                 texto(m.role, `${cm}.role`, 'role (papel musical)');
                 quadroComSinal(m.offsetFrames, `${cm}.offsetFrames`, 'offsetFrames');
                 if (m.lengthFrames !== undefined) exigir(ehDuracaoQuadrosValida(m.lengthFrames), CODIGOS_INSTRUMENTOS.DURACAO_INVALIDA, `${cm}.lengthFrames`, 'lengthFrames do membro deve ser um inteiro seguro maior que 0.');
+                if (m.trimStartFrames !== undefined) quadro(m.trimStartFrames, `${cm}.trimStartFrames`, 'trimStartFrames');
+                if (m.originalSampleRate !== undefined) exigir(ehTaxaAmostragemValida(m.originalSampleRate), CODIGOS_INSTRUMENTOS.TAXA_AMOSTRAGEM_INVALIDA, `${cm}.originalSampleRate`, 'originalSampleRate deve ser um inteiro seguro positivo.');
+                if (m.originalFrames !== undefined) exigir(ehDuracaoQuadrosValida(m.originalFrames), CODIGOS_INSTRUMENTOS.DURACAO_INVALIDA, `${cm}.originalFrames`, 'originalFrames deve ser um inteiro seguro maior que 0.');
+                if (m.variantKey !== undefined) texto(m.variantKey, `${cm}.variantKey`, 'variantKey');
                 if (ehTexto(m.sourceId)) {
                     exigir(!membros.has(m.sourceId), CODIGOS_INSTRUMENTOS.ID_DUPLICADO, `${cm}.sourceId`, `Fonte repetida no grupo: "${m.sourceId}".`);
                     membros.add(m.sourceId);
                     if (fontes) exigir(fontes.has(m.sourceId), CODIGOS_INSTRUMENTOS.REFERENCIA_FONTE_INEXISTENTE, `${cm}.sourceId`, `O grupo referencia a fonte inexistente "${m.sourceId}".`);
                 }
             });
+        }
+        const uniao = Array.isArray(g.members) ? uniaoDosMembros(/** @type {MembroGrupo[]} */ (g.members.filter(ehObjetoSimples))) : null;
+        if (uniao && ehDuracaoQuadrosValida(g.lengthFrames)) {
+            const exigido = uniao.comprimento + (ehQuadroValido(g.paddingStartFrames) ? g.paddingStartFrames : 0) + (ehQuadroValido(g.paddingEndFrames) ? g.paddingEndFrames : 0);
+            exigir(g.lengthFrames >= exigido, CODIGOS_INSTRUMENTOS.GRUPO_NAO_COBRE_MEMBROS, `${c}.lengthFrames`, `lengthFrames (${g.lengthFrames}) não cobre a união dos membros mais o padding (${exigido} quadros).`);
         }
         if (ehTexto(g.originSourceId) && Array.isArray(g.members) && g.members.length > 0) {
             exigir(membros.has(g.originSourceId), CODIGOS_INSTRUMENTOS.REFERENCIA_FONTE_INEXISTENTE, `${c}.originSourceId`, `originSourceId "${g.originSourceId}" deve ser um dos membros do grupo.`);
