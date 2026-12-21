@@ -27,7 +27,7 @@ import { LIMITE_BYTES_ARQUIVO_DECODE, LIMITE_BYTES_TRABALHO_PCM, estimarBytesPcm
 import { calcularTamanhoWav } from '../wav.mjs';
 import { lerExtensaoInstrumentos } from './documento.mjs';
 import { serializarCanonico } from './derivados.mjs';
-import { criarReceita, registrarSaidaReceita } from './revisoes.mjs';
+import { atualizarReceita, criarReceita, listarIndisponibilidades, registrarSaidaReceita } from './revisoes.mjs';
 import { localizarClipesDoMembro } from './comparacao.mjs';
 
 export const MODOS_TROCA = Object.freeze(['substituir', 'dobrar']);
@@ -46,6 +46,8 @@ export const CODIGOS_TROCA = Object.freeze({
     ANCORAGEM_INVALIDA: 'ANCORAGEM_INVALIDA',
     ORCAMENTO_EXCEDIDO: 'ORCAMENTO_EXCEDIDO',
     RESULTADO_INVALIDO: 'RESULTADO_INVALIDO',
+    RECEITA_INEXISTENTE: 'RECEITA_INEXISTENTE',
+    CLIPE_INCONSISTENTE: 'CLIPE_INCONSISTENTE',
 });
 
 /** @typedef {import('./sintese-plano.mjs').PlanoSintese} PlanoSintese */
@@ -273,4 +275,154 @@ export function medirNivel(canais) {
         n += c.length;
     }
     return { pico, rms: n > 0 ? Math.sqrt(soma / n) : 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Recuperação sem banco e religação (IN14b)
+// ---------------------------------------------------------------------------
+
+/**
+ * Diagnóstico de um projeto reaberto: o que depende de banco/sintetizador e o que continua funcionando sem eles.
+ * Só lê. As notas e a receita permanecem editáveis; as fontes sintetizadas continuam tocando (são mídia comum);
+ * `religar` é a única ação que exige o banco.
+ * @param {any} documento
+ * @param {import('./revisoes.mjs').Capacidades} [capacidades] Bancos (hash do descritor) disponíveis agora.
+ * @returns {{ notasEditaveis: boolean, semBanco: Array<{ receitaId: string, bankHash: string, mensagem: string, scoreId: string, scoreRevision: number, desatualizada: boolean, fontes: Array<{ id: string, hash: string, disponivel: boolean }>, clipes: string[], acao: { tipo: 'religar', receitaId: string } }> }}
+ */
+export function diagnosticarRecuperacao(documento, capacidades = {}) {
+    const leitura = lerExtensaoInstrumentos(documento);
+    if (leitura.estado !== 'suportada') return { notasEditaveis: leitura.estado === 'ausente', semBanco: [] };
+    const dados = leitura.dados;
+    const semBanco = listarIndisponibilidades(documento, capacidades)
+        .filter((i) => i.tipo === 'banco')
+        .map((i) => {
+            const receita = /** @type {import('./documento.mjs').Receita} */ (dados.recipes.find((r) => r.id === i.id));
+            const partitura = dados.scores.find((p) => p.id === receita.scoreId);
+            const fontes = documento.sources.filter((/** @type {any} */ f) => receita.outputHashes.includes(f.hash));
+            const ids = new Set(fontes.map((/** @type {any} */ f) => f.id));
+            return {
+                receitaId: receita.id,
+                bankHash: receita.instrument.bankHash,
+                mensagem: `${i.mensagem} O áudio já sintetizado continua tocando; religue um banco para sintetizar de novo.`,
+                scoreId: receita.scoreId,
+                scoreRevision: receita.scoreRevision,
+                desatualizada: partitura !== undefined && partitura.revision !== receita.scoreRevision,
+                fontes: fontes.map((/** @type {any} */ f) => ({ id: f.id, hash: f.hash, disponivel: f.availability === 'disponivel' })),
+                clipes: documento.clips.filter((/** @type {any} */ c) => ids.has(c.sourceId)).map((/** @type {any} */ c) => c.id),
+                acao: /** @type {const} */ ({ tipo: 'religar', receitaId: receita.id }),
+            };
+        });
+    return { notasEditaveis: true, semBanco };
+}
+
+/**
+ * Religa uma receita: com a síntese refeita (mesmo banco de novo, ou outro escolhido EXPLICITAMENTE, ou notas
+ * editadas desde o último render), troca a fonte dos clipes que tocam a saída antiga pela nova num único lote.
+ * Versões anteriores permanecem: a receita antiga fica (`supersedes`) com suas saídas, a fonte antiga continua no
+ * projeto e `desfazer` restaura os clipes. Posição de cada clipe preservada em quadros de NOTA (o recorte de
+ * origem acompanha a nova latência); fades e ganho do clipe, e a pista, não mudam.
+ * Sem mudança real (mesma receita, mesmo áudio, clipes já nele) devolve `semMudanca: true` e nenhum comando.
+ * @param {any} projeto
+ * @param {{ receitaId: string, plano: PlanoSintese, saida: { hash: string, channels: number, frames: number, mimeType?: string, nome?: string }, instrumentoNome?: string, clipeIds?: string[] }} pedido
+ * @param {{ gerarId?: (prefixo?: string) => string }} [opcoes]
+ */
+export function planejarReligacao(projeto, pedido, opcoes = {}) {
+    const { plano, saida } = pedido;
+    const leitura = lerExtensaoInstrumentos(projeto);
+    if (leitura.estado === 'futura') return falha(CODIGOS_TROCA.EXTENSAO_BLOQUEADA, 'A extensão de instrumentos é de versão futura: somente leitura.', 'extensions.instrumentos');
+    if (leitura.estado === 'invalida') return falha(CODIGOS_TROCA.EXTENSAO_BLOQUEADA, leitura.problemas[0].mensagem, leitura.problemas[0].caminho);
+    if (leitura.estado === 'ausente') return falha(CODIGOS_TROCA.RECEITA_INEXISTENTE, `Receita inexistente: "${pedido.receitaId}".`, '$.receitaId');
+    const dados = leitura.dados;
+    const receita = dados.recipes.find((r) => r.id === pedido.receitaId);
+    if (!receita) return falha(CODIGOS_TROCA.RECEITA_INEXISTENTE, `Receita inexistente: "${pedido.receitaId}".`, '$.receitaId');
+    const partitura = dados.scores.find((p) => p.id === receita.scoreId);
+    if (!partitura) return falha(CODIGOS_TROCA.PARTITURA_INEXISTENTE, `Partitura inexistente: "${receita.scoreId}".`, '$.receitaId');
+    if (!saida || typeof saida.hash !== 'string' || saida.hash === '' || !Number.isSafeInteger(saida.channels) || saida.channels < 1) return falha(CODIGOS_TROCA.PARAMETRO_INVALIDO, 'A saída renderizada precisa de hash e canais.', '$.saida');
+    if (plano.scoreId !== partitura.id || plano.scoreRevision !== partitura.revision) return falha(CODIGOS_TROCA.PLANO_DESATUALIZADO, `O plano é da revisão ${plano.scoreRevision}, mas a partitura está na revisão ${partitura.revision}. Renderize de novo.`, '$.plano');
+    if (plano.sampleRate !== projeto.sampleRate) return falha(CODIGOS_TROCA.SAIDA_INCONSISTENTE, `O plano está em ${plano.sampleRate} Hz e o projeto em ${projeto.sampleRate} Hz.`, '$.plano.sampleRate');
+    if (saida.frames !== plano.lengthFrames) return falha(CODIGOS_TROCA.SAIDA_INCONSISTENTE, `A saída tem ${saida.frames} quadros; o plano prevê ${plano.lengthFrames}.`, '$.saida.frames');
+    if (plano.voices.length === 0 || plano.lengthFrames - plano.latencyFrames <= 0) return falha(CODIGOS_TROCA.SEM_AUDIO, 'A partitura não produz áudio audível.', '$.plano');
+
+    const fontesAntigas = new Map(projeto.sources.filter((/** @type {any} */ f) => receita.outputHashes.includes(f.hash)).map((/** @type {any} */ f) => [f.id, f]));
+    let clipes = projeto.clips.filter((/** @type {any} */ c) => fontesAntigas.has(c.sourceId));
+    if (pedido.clipeIds) {
+        const alvos = new Set(pedido.clipeIds);
+        const inexistente = pedido.clipeIds.find((id) => !clipes.some((/** @type {any} */ c) => c.id === id));
+        if (inexistente) return falha(CODIGOS_TROCA.ALVO_INEXISTENTE, `O clipe "${inexistente}" não toca uma saída desta receita.`, '$.clipeIds');
+        clipes = clipes.filter((/** @type {any} */ c) => alvos.has(c.id));
+    }
+    if (clipes.length === 0) return falha(CODIGOS_TROCA.ALVO_SEM_CLIPES, `Nenhum clipe do projeto toca uma saída da receita "${receita.id}".`, '$.receitaId');
+
+    const mudancas = {
+        scoreRevision: partitura.revision,
+        instrument: { bankHash: plano.descriptorHash, ...(pedido.instrumentoNome ?? receita.instrument.name ? { name: pedido.instrumentoNome ?? receita.instrument.name } : {}) },
+        sampleRate: plano.sampleRate,
+        latencyFrames: plano.latencyFrames,
+        tailFrames: plano.tailFrames,
+    };
+    const mesmaReceita = receita.scoreRevision === mudancas.scoreRevision && receita.instrument.bankHash === mudancas.instrument.bankHash
+        && receita.sampleRate === mudancas.sampleRate && receita.latencyFrames === mudancas.latencyFrames && receita.tailFrames === mudancas.tailFrames;
+    const jaNaSaida = clipes.every((/** @type {any} */ c) => projeto.sources.find((/** @type {any} */ f) => f.id === c.sourceId)?.hash === saida.hash);
+    if (mesmaReceita && receita.outputHashes.includes(saida.hash) && jaNaSaida) {
+        return { ok: /** @type {const} */ (true), semMudanca: /** @type {const} */ (true), receitaId: receita.id, mensagem: 'O áudio já corresponde a esta receita; nada a religar.' };
+    }
+
+    const ger = opcoes;
+    const existente = projeto.sources.find((/** @type {any} */ f) => f.hash === saida.hash);
+    const nova = existente ?? criarFonte({ hash: saida.hash, name: saida.nome ?? `${pedido.instrumentoNome ?? 'instrumento'}.wav`, mimeType: saida.mimeType ?? 'audio/wav', originalSampleRate: plano.sampleRate, channels: saida.channels, originalFrames: saida.frames, sampleRate: projeto.sampleRate }, ger);
+
+    /** @type {any[]} */
+    const novos = [];
+    /** @type {number[]} */
+    const indices = [];
+    for (const c of clipes) {
+        const antiga = fontesAntigas.get(c.sourceId);
+        const compensacaoAntiga = receita.latencyFrames;
+        const offset = c.sourceOffsetFrame - compensacaoAntiga + plano.latencyFrames;
+        if (offset < 0) return falha(CODIGOS_TROCA.CLIPE_INCONSISTENTE, `O clipe "${c.id}" começa antes da latência da receita antiga e não pode ser mapeado.`, '$.clipeIds');
+        const chegavaAoFim = c.sourceOffsetFrame + c.durationFrames >= antiga.projectFrames;
+        const fimNovo = Math.min(plano.lengthFrames, chegavaAoFim ? plano.lengthFrames : offset + c.durationFrames);
+        const duracao = fimNovo - offset;
+        if (duracao <= 0) return falha(CODIGOS_TROCA.CLIPE_INCONSISTENTE, `O trecho do clipe "${c.id}" não existe no novo áudio.`, '$.clipeIds');
+        novos.push({ ...structuredClone(c), sourceId: nova.id, sourceOffsetFrame: offset, durationFrames: duracao });
+        indices.push(projeto.clips.findIndex((/** @type {any} */ x) => x.id === c.id));
+    }
+
+    /** @type {Record<string, any>[]} */
+    const estrutura = [
+        ...(existente ? [] : [{ tipo: TIPOS_COMANDO.INSERIR_ESTRUTURA, fontes: [nova] }]),
+        { tipo: TIPOS_COMANDO.REMOVER_ESTRUTURA, clipes: clipes.map((/** @type {any} */ c) => c.id) },
+        { tipo: TIPOS_COMANDO.INSERIR_ESTRUTURA, clipes: novos, indices: { clipes: indices.map((i) => Math.max(0, i)) } },
+    ];
+    const intermediario = aplicarComando(projeto, { tipo: TIPOS_COMANDO.LOTE, comandos: estrutura });
+    if (!intermediario.ok) return { ok: false, erro: { codigo: CODIGOS_TROCA.RESULTADO_INVALIDO, caminho: intermediario.erro.caminho, mensagem: intermediario.erro.mensagem } };
+
+    let documento = intermediario.documento;
+    let receitaId = receita.id;
+    if (!mesmaReceita) {
+        const a = atualizarReceita(documento, receita.id, mudancas, ger);
+        if (!a.ok) return a;
+        documento = a.documento;
+        receitaId = a.recipeId;
+    }
+    const s = registrarSaidaReceita(documento, receitaId, saida.hash);
+    if (!s.ok) return s;
+
+    const comando = { tipo: TIPOS_COMANDO.LOTE, comandos: [...estrutura, s.direta] };
+    const final = aplicarComando(projeto, comando);
+    if (!final.ok) return { ok: false, erro: { codigo: CODIGOS_TROCA.RESULTADO_INVALIDO, caminho: final.erro.caminho, mensagem: final.erro.mensagem } };
+    return {
+        ok: /** @type {const} */ (true),
+        semMudanca: /** @type {const} */ (false),
+        comando,
+        documento: final.documento,
+        direta: final.direta,
+        inversa: final.inversa,
+        receitaId,
+        receitaAnteriorId: receita.id,
+        fonteId: nova.id,
+        fonteReaproveitada: existente !== undefined,
+        fontesAnteriores: [...new Set(clipes.map((/** @type {any} */ c) => c.sourceId))],
+        clipes: clipes.map((/** @type {any} */ c) => c.id),
+    };
 }
