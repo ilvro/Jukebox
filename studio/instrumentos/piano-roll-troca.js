@@ -153,11 +153,15 @@ export function montarPainelTroca(opcoes) {
         selModo.disabled = ocupado;
         btnAplicar.disabled = ocupado || !editavel || !disponivel || !scoreId || !alvos.length;
 
-        // Diagnóstico de recuperação sem banco (IN14b).
+        // Diagnóstico de recuperação sem banco (IN14b): só receita ativa (não substituída) gera alerta no cabeçalho.
+        const leitura = lerExtensaoInstrumentos(projeto);
+        const receitas = leitura.estado === 'suportada' ? leitura.dados.recipes : [];
+        const substituidas = new Set(receitas.map((r) => r.supersedes).filter(Boolean));
         const diag = diagnosticarRecuperacao(projeto, { bancos: opcoes.listarBancos() });
         const semBancoPorId = new Map(diag.semBanco.map((x) => [x.receitaId, x]));
-        if (diag.semBanco.length) {
-            badge.textContent = `${diag.semBanco.length} ${diag.semBanco.length === 1 ? 'receita sem banco' : 'receitas sem banco'} (áudio preservado)`;
+        const semBancoAtivas = diag.semBanco.filter((x) => !substituidas.has(x.receitaId));
+        if (semBancoAtivas.length) {
+            badge.textContent = `${semBancoAtivas.length} ${semBancoAtivas.length === 1 ? 'receita sem banco' : 'receitas sem banco'} (áudio preservado)`;
             badge.dataset.alerta = '1';
         } else {
             badge.textContent = 'substituir ou dobrar pista · religar banco';
@@ -165,9 +169,6 @@ export function montarPainelTroca(opcoes) {
         }
 
         // Lista receitas do projeto.
-        const leitura = lerExtensaoInstrumentos(projeto);
-        const receitas = leitura.estado === 'suportada' ? leitura.dados.recipes : [];
-        const substituidas = new Set(receitas.map((r) => r.supersedes).filter(Boolean));
         const partiturasPorId = new Map((leitura.estado === 'suportada' ? leitura.dados.scores : []).map((s) => [s.id, s]));
         listaReceitas.replaceChildren();
         if (!receitas.length) {

@@ -1243,7 +1243,7 @@ async function executarSuiteChromium(pw, baseUrl) {
             await page.click(q('[data-studio-pr="aplicar"]'));
             const erroNumerico = await page.evaluate(() => ({
                 invalido: document.querySelector('#in11b-host [data-studio-pr-campo="velocidade"]').getAttribute('aria-invalid'),
-                texto: document.querySelector('#in11b-host .studio__pr-form-erro').textContent,
+                texto: document.querySelector('#in11b-host .studio__pr-form .studio__pr-form-erro').textContent,
             }));
             const docAposErro = await notas();
             await page.fill(q('[data-studio-pr-campo="velocidade"]'), '100');
@@ -1366,6 +1366,196 @@ async function executarSuiteChromium(pw, baseUrl) {
             assert(montagem10.piano && montagem10.dentroDaTimeline && montagem10.nova, `O piano roll deve montar dentro da timeline do editor: ${JSON.stringify(montagem10)}`);
             if (viewportAnterior) await page.setViewportSize(viewportAnterior);
             registrar('IN11b', 'Piano roll: mouse e teclado com os mesmos comandos, desfazer, edição numérica, bruta somente leitura, exportação bloqueada, escuta privada sem voz sobrando, salvar/reabrir e montagem no editor', true, performance.now() - t0, r10);
+        }
+
+        // =========================================================================
+        // CASO 11: Interpretação (IN12) + Troca e recuperação sem banco (IN14a/b) na UI
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const r11 = await page.evaluate(async () => {
+                const { codificarWavPcm16 } = await import('/studio/wav.mjs');
+                const { criarProjeto, criarFonte, criarPista, criarClipe } = await import('/studio/projeto.mjs');
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarSessaoEdicao } = await import('/studio/gestos.mjs');
+                const { criarPartituraVazia, editarNotas } = await import('/studio/instrumentos/revisoes.mjs');
+                const { lerExtensaoInstrumentos } = await import('/studio/instrumentos/documento.mjs');
+                const { montarPianoRoll } = await import('/studio/instrumentos/piano-roll.js');
+
+                const sr = 48000;
+                const frames = sr; // 1 s
+                const seno = new Float32Array(frames);
+                for (let i = 0; i < frames; i += 1) seno[i] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / sr);
+                const wav = codificarWavPcm16({ canais: [seno], sampleRate: sr });
+                const registroMidias = criarRegistroMidias();
+                const reg = await registroMidias.registrarMidia({ bytes: wav.bytes, nome: 'piano-orig.wav', mimeType: 'audio/wav' });
+
+                const fonte = criarFonte({
+                    id: 'src_piano', name: 'piano-orig.wav', hash: reg.entrada.hash, mimeType: 'audio/wav',
+                    originalSampleRate: sr, channels: 1, originalFrames: frames, projectFrames: frames,
+                });
+                const pista = criarPista({ id: 'trk_piano', name: 'Piano original' });
+                const clipe = criarClipe({ id: 'clp_piano', trackId: pista.id, sourceId: fonte.id, startFrame: 0, sourceOffsetFrames: 0, durationFrames: frames });
+                let doc = criarProjeto({ id: 'prj_in12_in14', name: 'IN12/IN14', sampleRate: sr, sources: [fonte], tracks: [pista], clips: [clipe] });
+                const pVazia = criarPartituraVazia(doc, { id: 'sc_piano' });
+                if (!pVazia.ok) throw new Error(pVazia.erro.mensagem);
+                doc = pVazia.documento;
+                const ed = editarNotas(doc, 'sc_piano', {
+                    adicionar: [
+                        { id: 'n_curta', startFrame: 0, durationFrames: 1200, pitch: 60, velocity: 60, channel: 0, origin: 'manual' },
+                        { id: 'n_aguda', startFrame: 0, durationFrames: 12000, pitch: 67, velocity: 64, channel: 0, origin: 'manual' },
+                        { id: 'n_seg', startFrame: 24000, durationFrames: 12000, pitch: 72, velocity: 62, channel: 0, origin: 'manual' },
+                    ],
+                });
+                if (!ed.ok) throw new Error(ed.erro.mensagem);
+                doc = ed.documento;
+
+                const host = document.createElement('div');
+                host.style.cssText = 'position:fixed;inset:0;width:1100px;height:760px;overflow:auto;background:#12141a;z-index:9999;';
+                host.className = 'studio';
+                document.body.appendChild(host);
+
+                const esperar = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+                const tempoMock = {
+                    obter: () => ({ vista: { inicioFrame: 0, quadrosPorPixel: 100 }, duracaoFrames: sr * 2, larguraPx: 900, playheadFrame: 0, selecaoRegua: null }),
+                    aoMudar: () => () => {},
+                    definirVista: () => {},
+                    definirSelecaoRegua: () => {},
+                    buscarPlayhead: () => {},
+                };
+
+                const montar = (projetoInicial) => {
+                    const ac = new AbortController();
+                    const box = document.createElement('div');
+                    host.appendChild(box);
+                    let atual = projetoInicial;
+                    let pr = null;
+                    const sessao = criarSessaoEdicao({
+                        obterDocumento: () => atual,
+                        registrar: (d) => { atual = d; pr?.atualizarProjeto(d); return true; },
+                    });
+                    pr = montarPianoRoll({
+                        host: box,
+                        signal: ac.signal,
+                        projeto: atual,
+                        sessao,
+                        tempo: tempoMock,
+                        editavel: () => true,
+                        aoEditar: () => {},
+                        escuta: null,
+                        registroMidias,
+                        picos: null,
+                        armazenamento: null,
+                    });
+                    const details = box.querySelector('details.studio__pr');
+                    if (details) details.open = true;
+                    return { ac, box, sessao, pr, doc: () => atual };
+                };
+
+                // 1) IN12: painel de interpretação (prévia + aplicar + desfazer + cópia monofônica)
+                const m1 = montar(doc);
+                const interpDetails = m1.box.querySelector('[data-studio-pr="interp"]');
+                interpDetails.open = true;
+                interpDetails.dispatchEvent(new Event('toggle'));
+                await esperar();
+                const selTipo = m1.box.querySelector('[data-studio-pr="interp-tipo"]');
+                selTipo.value = 'curtas';
+                selTipo.dispatchEvent(new Event('change'));
+                await esperar();
+                const resumoPrevia = m1.box.querySelector('[data-studio-pr="interp-resumo"]')?.textContent ?? '';
+                const notasAntesAplicar = lerExtensaoInstrumentos(m1.doc()).dados.scores[0].notes.length;
+                m1.box.querySelector('[data-studio-pr="interp-aplicar"]').click();
+                await esperar();
+                const notasAposCurtas = lerExtensaoInstrumentos(m1.doc()).dados.scores[0].notes.length;
+                m1.sessao.desfazer();
+                await esperar();
+                const notasAposDesfazerCurtas = lerExtensaoInstrumentos(m1.doc()).dados.scores[0].notes.length;
+
+                // Monofonia -> criar cópia preservando original
+                selTipo.value = 'monofonia';
+                selTipo.dispatchEvent(new Event('change'));
+                await esperar();
+                m1.box.querySelector('[data-studio-pr="interp-copia"]').click();
+                await esperar();
+                const partiturasAposCopia = lerExtensaoInstrumentos(m1.doc()).dados.scores.length;
+
+                // 2) IN14a: trocar pista pela UI (substituir) + desfazer + refazer
+                const trocaDetails = m1.box.querySelector('[data-studio-pr="troca"]');
+                trocaDetails.open = true;
+                const selTimbre = m1.box.querySelector('[data-studio-pr="timbre"]');
+                selTimbre.value = 'caixa-de-musica-teste';
+                selTimbre.dispatchEvent(new Event('change'));
+                const selModo = m1.box.querySelector('[data-studio-pr-troca="modo"]');
+                selModo.value = 'substituir';
+                m1.box.querySelector('[data-studio-pr="troca-aplicar"]').click();
+                // Aguardar síntese offline + registro WAV
+                for (let i = 0; i < 60; i += 1) {
+                    if (lerExtensaoInstrumentos(m1.doc()).dados.recipes.length > 0) break;
+                    await esperar(50);
+                }
+                const docAposTroca = m1.doc();
+                const extTroca = lerExtensaoInstrumentos(docAposTroca).dados;
+                const statusTroca = m1.box.querySelector('[data-studio-pr="troca-status"]')?.textContent ?? '';
+                if (extTroca.recipes.length === 0) {
+                    throw new Error(`Troca não criou receita: status="${statusTroca}", btnDisabled=${m1.box.querySelector('[data-studio-pr="troca-aplicar"]')?.disabled}`);
+                }
+                const pistaOrigMuda = docAposTroca.tracks.find((t) => t.id === 'trk_piano')?.muted === true;
+                const pistasAposTroca = docAposTroca.tracks.length;
+                const receitasAposTroca = extTroca.recipes.length;
+                m1.sessao.desfazer();
+                await esperar();
+                const pistasAposDesfazerTroca = m1.doc().tracks.length;
+                const pistaOrigDesmutada = m1.doc().tracks.find((t) => t.id === 'trk_piano')?.muted === false;
+                m1.sessao.refazer();
+                await esperar();
+                const docSalvo = structuredClone(m1.doc());
+                m1.ac.abort();
+                m1.box.remove();
+
+                // 3) IN14b: reabrir projeto num piano roll novo (banco vazio = ausente) e religar
+                const m2 = montar(docSalvo);
+                await esperar();
+                const badgeSemBanco = m2.box.querySelector('[data-studio-pr="troca-badge"]')?.textContent ?? '';
+                const alertaSemBanco = m2.box.querySelector('[data-studio-pr="troca-alerta-banco"]')?.textContent ?? '';
+                const btnReligar = m2.box.querySelector('[data-studio-pr="troca-religar"]');
+                const temBtnReligar = Boolean(btnReligar);
+                // Trocar para cordas e religar
+                const selTimbre2 = m2.box.querySelector('[data-studio-pr="timbre"]');
+                selTimbre2.value = 'cordas-teste';
+                selTimbre2.dispatchEvent(new Event('change'));
+                btnReligar.click();
+                for (let i = 0; i < 60; i += 1) {
+                    if (lerExtensaoInstrumentos(m2.doc()).dados.recipes.length >= 2) break;
+                    await esperar(50);
+                }
+                const receitasAposReligar = lerExtensaoInstrumentos(m2.doc()).dados.recipes.length;
+                const badgeAposReligar = m2.box.querySelector('[data-studio-pr="troca-badge"]')?.textContent ?? '';
+                m2.ac.abort();
+                host.remove();
+
+                return {
+                    resumoPrevia,
+                    notasAntesAplicar,
+                    notasAposCurtas,
+                    notasAposDesfazerCurtas,
+                    partiturasAposCopia,
+                    pistaOrigMuda,
+                    pistasAposTroca,
+                    receitasAposTroca,
+                    pistasAposDesfazerTroca,
+                    pistaOrigDesmutada,
+                    badgeSemBanco,
+                    alertaSemBanco,
+                    temBtnReligar,
+                    receitasAposReligar,
+                    badgeAposReligar,
+                };
+            });
+            assert(/1 nota removida/.test(r11.resumoPrevia) && r11.notasAntesAplicar === 3 && r11.notasAposCurtas === 2 && r11.notasAposDesfazerCurtas === 3, `Interpretação (curtas) inesperada: ${JSON.stringify(r11)}`);
+            assert(r11.partiturasAposCopia === 2, `Cópia monofônica deve preservar original: ${JSON.stringify(r11)}`);
+            assert(r11.pistaOrigMuda && r11.pistasAposTroca === 2 && r11.receitasAposTroca === 1 && r11.pistasAposDesfazerTroca === 1 && r11.pistaOrigDesmutada, `Troca/desfazer inesperada: ${JSON.stringify(r11)}`);
+            assert(/1 receita sem banco/.test(r11.badgeSemBanco) && /continua tocando/.test(r11.alertaSemBanco) && r11.temBtnReligar && r11.receitasAposReligar === 2 && !/sem banco/.test(r11.badgeAposReligar), `Recuperação sem banco/religar inesperada: ${JSON.stringify(r11)}`);
+            registrar('IN12/IN14', 'Painel de interpretação (prévia/aplicar/desfazer/cópia) e troca/recuperação sem banco na UI', true, performance.now() - t0, r11);
         }
 
         // =========================================================================
