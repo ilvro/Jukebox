@@ -43,7 +43,7 @@ export const CODIGOS_DESCRITOR = Object.freeze({
  * @property {[number, number]} pitchRange Altura MIDI mínima e máxima, inclusivas (0-127).
  * @property {[number, number]} velocityRange Velocidade mínima e máxima, inclusivas (1-127).
  * @property {number} rootPitch Altura em que a amostra soa sem transposição.
- * @property {string} sampleHash SHA-256 hexadecimal (64 caracteres minúsculos) dos bytes do WAV.
+ * @property {string} sampleHash SHA-256 hexadecimal (64 caracteres minúsculos) dos bytes da amostra (arquivo WAV importado; PCM int16 LE nos timbres procedurais).
  * @property {number} sampleRate Taxa da amostra.
  * @property {number} sampleFrames Quadros da amostra (> 0).
  * @property {number} sampleBytes Tamanho do WAV em bytes (conta no tamanho do banco).
