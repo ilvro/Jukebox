@@ -26,6 +26,7 @@
 //   efeito-mover            { pistaId, efeitoId, indice }   nova posição na cadeia (ordem de processamento)
 //   efeito-bypass           { pistaId, efeitoId, bypass }
 //   efeito-parametro        { pistaId, efeitoId, parametro, valor }
+//   extensao-instrumentos   { envelope }   substitui (ou remove, com null) extensions.instrumentos (inversas e operações de instrumentos)
 //   lote      { comandos }                           composto atômico
 //   patch     { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
 
@@ -35,6 +36,7 @@ import { ehDuracaoQuadrosValida, ehQuadroValido } from './tempo.mjs';
 import { FORMAS_CURVA } from './curvas.mjs';
 import { PARAMETROS_AUTOMACAO, problemasDePontos } from './automacao.mjs';
 import { problemasDoEfeito, resolverParametros } from './efeitos-catalogo.mjs';
+import { TIPO_COMANDO_EXTENSAO_INSTRUMENTOS, aplicarComandoExtensaoInstrumentos } from './instrumentos/revisoes.mjs';
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} ProjetoStudioV1 */
 /** @typedef {import('./projeto.mjs').ClipeProjeto} ClipeProjeto */
@@ -64,6 +66,7 @@ export const TIPOS_COMANDO = Object.freeze({
     EFEITO_MOVER: 'efeito-mover',
     EFEITO_BYPASS: 'efeito-bypass',
     EFEITO_PARAMETRO: 'efeito-parametro',
+    EXTENSAO_INSTRUMENTOS: TIPO_COMANDO_EXTENSAO_INSTRUMENTOS,
     LOTE: 'lote',
     PATCH: 'patch',
 });
@@ -232,6 +235,18 @@ function diferencaEfeitos(de, para) {
         .map((p) => ({ tipo: TIPOS_COMANDO.EFEITOS, pistaId: p.id, efeitos: structuredClone(p.effects) }));
 }
 
+/**
+ * Comando `extensao-instrumentos` que restaura a extensão de `de` se ela difere da de `para`.
+ * @param {ProjetoStudioV1} de
+ * @param {ProjetoStudioV1} para
+ * @returns {Record<string, any>[]}
+ */
+function diferencaExtensaoInstrumentos(de, para) {
+    const a = de.extensions?.instrumentos;
+    if (iguais(a, para.extensions?.instrumentos)) return [];
+    return [{ tipo: TIPOS_COMANDO.EXTENSAO_INSTRUMENTOS, envelope: a === undefined ? null : structuredClone(a) }];
+}
+
 /** Ordem canônica da lista: parâmetro (gain, pan) e quadro. */
 const ordenarPontos = (/** @type {import('./automacao.mjs').PontoAutomacao[]} */ pontos) =>
     pontos.sort((a, b) => PARAMETROS_AUTOMACAO.indexOf(a.parametro) - PARAMETROS_AUTOMACAO.indexOf(b.parametro) || a.frame - b.frame);
@@ -270,7 +285,7 @@ function exigirEfeitoValido(efeito, caminho) {
 }
 
 /**
- * @typedef {{ clipes: ClipeProjeto[], pistas: ProjetoStudioV1['tracks'], grupos: ProjetoStudioV1['groups'], gerarId: (prefixo?: string) => string, criados: string[] }} Estado
+ * @typedef {{ clipes: ClipeProjeto[], pistas: ProjetoStudioV1['tracks'], grupos: ProjetoStudioV1['groups'], documento: ProjetoStudioV1, gerarId: (prefixo?: string) => string, criados: string[] }} Estado
  */
 
 /**
@@ -567,6 +582,12 @@ function executar(estado, comando, caminho) {
             efeito.parametros = novo.parametros;
             return;
         }
+        case TIPOS_COMANDO.EXTENSAO_INSTRUMENTOS: {
+            const resultado = aplicarComandoExtensaoInstrumentos(estado.documento, /** @type {any} */ (comando));
+            if (!resultado.ok) falhar(resultado.erro.codigo, `${caminho}.envelope`, resultado.erro.mensagem);
+            estado.documento.extensions = resultado.documento.extensions;
+            return;
+        }
         case TIPOS_COMANDO.LOTE: {
             if (!Array.isArray(comando.comandos) || comando.comandos.length === 0) {
                 parametroInvalido(`${caminho}.comandos`, 'lote exige lista não vazia de comandos.');
@@ -596,6 +617,7 @@ export function aplicarComando(documento, comando, opcoes = {}) {
             clipes: copia.clips,
             pistas: copia.tracks,
             grupos: copia.groups,
+            documento: copia,
             gerarId: opcoes.gerarId ?? ((prefixo = 'item') => `${prefixo}-${Math.random().toString(36).slice(2, 10)}`),
             criados: /** @type {string[]} */ ([]),
         };
@@ -625,8 +647,8 @@ export function aplicarComando(documento, comando, opcoes = {}) {
         return {
             ok: true,
             documento: copia,
-            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia)]),
-            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento)]),
+            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia), ...diferencaExtensaoInstrumentos(documento, copia)]),
+            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento), ...diferencaExtensaoInstrumentos(copia, documento)]),
             criados: estado.criados,
         };
     } catch (erro) {

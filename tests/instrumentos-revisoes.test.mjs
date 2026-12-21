@@ -17,6 +17,8 @@ import {
     listarIndisponibilidades,
     registrarSaidaReceita,
 } from '../studio/instrumentos/revisoes.mjs';
+import { aplicarComando, TIPOS_COMANDO } from '../studio/comandos.mjs';
+import { criarHistorico } from '../studio/historico.mjs';
 import { projetoExemplo } from './instrumentos-exemplos.mjs';
 
 const gerar = () => ({ gerarId: criarGeradorIdSequencial('g') });
@@ -237,4 +239,47 @@ test('comandos são JSON puro (cabem no histórico) e a aplicação não muta o 
     const copia = structuredClone(r.documento);
     aplicarComandoExtensaoInstrumentos(r.documento, r.inversa);
     assert.deepEqual(r.documento, copia);
+});
+
+test('comando de extensão passa por aplicarComando e histórico: desfazer e refazer exatos', () => {
+    const base = projetoExemplo();
+    const r1 = ok(incorporarAnalise(base, analise(), gerar()));
+    const historico = criarHistorico({ documento: base });
+
+    // primeira aplicação sobre extensão ausente
+    const a = historico.executar(base, r1.direta, { rotulo: 'analisar' });
+    assert.equal(a.ok, true, JSON.stringify(a.erro));
+    assert.deepEqual(a.documento, r1.documento);
+    assert.equal(a.inversa.tipo, TIPOS_COMANDO.EXTENSAO_INSTRUMENTOS);
+    assert.deepEqual(a.criados, []);
+
+    const r2 = ok(avaliarTomada(a.documento, dadosDe(a.documento).takes[0].id, 'aceita'));
+    const b = historico.executar(a.documento, r2.direta, { rotulo: 'avaliar' });
+    assert.deepEqual(b.documento, r2.documento);
+
+    const d1 = historico.desfazer(b.documento);
+    assert.deepEqual(d1.documento, a.documento);
+    const d2 = historico.desfazer(d1.documento);
+    assert.deepEqual(d2.documento, base);
+    assert.equal('instrumentos' in d2.documento.extensions, false);
+    const f1 = historico.refazer(d2.documento);
+    assert.deepEqual(f1.documento, a.documento);
+    const f2 = historico.refazer(f1.documento);
+    assert.deepEqual(f2.documento, b.documento);
+});
+
+test('comando de extensão funciona dentro de lote e erros viram ErroComando', () => {
+    const r1 = ok(incorporarAnalise(projetoExemplo(), analise(), gerar()));
+    const lote = aplicarComando(projetoExemplo(), { tipo: 'lote', comandos: [r1.direta] });
+    assert.equal(lote.ok, true);
+    assert.deepEqual(lote.documento, r1.documento);
+    assert.deepEqual(aplicarComando(lote.documento, lote.inversa).documento, projetoExemplo());
+
+    const ruim = aplicarComando(projetoExemplo(), { tipo: 'extensao-instrumentos', envelope: { schemaVersion: 1, data: { groups: [], takes: [], scores: 'x', recipes: [] } } });
+    assert.equal(ruim.ok, false);
+    assert.equal(ruim.erro.codigo, CODIGOS_REVISAO.RESULTADO_INVALIDO);
+    assert.match(ruim.erro.caminho, /envelope$/);
+    // comando que não muda nada tem inversa vazia (patch) e não quebra
+    const mesmo = aplicarComando(r1.documento, r1.direta);
+    assert.equal(mesmo.ok, true);
 });
