@@ -32,6 +32,7 @@ import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
 import { criarFontesPcmDeMidias, criarTransporte } from './transporte.js';
 import { montarPainelStems } from './instrumentos/comparacao.js';
+import { montarPianoRoll } from './instrumentos/piano-roll.js';
 import { montarDialogoRender } from './render-ui.js';
 import { criarControleReproducao } from './reproducao.js';
 import {
@@ -349,6 +350,7 @@ function atualizarTimeline(slot, corpo, signal) {
                 return { originalSampleRate: r.variante.originalSampleRate, channels: r.variante.channels, originalFrames: r.variante.originalFrames, canais: r.variante.canais };
             },
         }),
+        painelPianoRoll: (args) => montarPianoRoll({ ...args, escuta: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).escuta }),
         medicao: { lerPicos: () => montagemAtual?.transporte.lerPicos() ?? null },
         reproducao: {
             tocar: () => montagemAtual?.reproducao.tocar() ?? Promise.resolve(null),

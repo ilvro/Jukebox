@@ -86,6 +86,31 @@ const ROTULO_PARAMETRO = { gain: 'Ganho', pan: 'Pan' };
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos; sem ele, só placeholder.
  * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelStems] Fábrica do painel "Stems sincronizados" (IN03b); sem ela não há painel.
+ * @property {((args: ArgsPainelPianoRoll) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelPianoRoll] Fábrica do piano roll (IN11b), montado sob as pistas e alinhado à régua; sem ela não há piano roll.
+ */
+
+/**
+ * Estado de tempo da timeline compartilhado com o piano roll (a mesma vista em quadros).
+ * @typedef {{ vista: import('./geometria.mjs').VistaTimeline, larguraPx: number, playhead: number, selecaoRegua: { inicioFrame: number, fimFrame: number } | null }} EstadoTempoTimeline
+ */
+
+/**
+ * @typedef {Object} ArgsPainelPianoRoll
+ * @property {HTMLElement} host
+ * @property {Projeto} projeto
+ * @property {ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null} sessao
+ * @property {() => boolean} editavel
+ * @property {(documento: Projeto) => void} aoEditar
+ * @property {AbortSignal} signal
+ * @property {Armazenamento | null} armazenamento Mesmo armazenamento da vista da timeline.
+ * @property {import('./picos.js').ServicoPicos | null} picos
+ * @property {{
+ *   obter: () => EstadoTempoTimeline,
+ *   definirVista: (vista: import('./geometria.mjs').VistaTimeline) => void,
+ *   definirPlayhead: (quadro: number) => void,
+ *   definirSelecaoRegua: (sel: { inicioFrame: number, fimFrame: number } | null) => void,
+ *   aoMudar: (fn: (estado: EstadoTempoTimeline) => void) => () => void,
+ * }} tempo Vista horizontal, playhead e seleção da régua da timeline (zoom e rolagem horizontais são os mesmos).
  */
 
 /** @returns {Armazenamento | null} */
@@ -362,8 +387,10 @@ export function montarTimeline(opcoes) {
     if (opcoes.aoRenderizar) barraTransporte.append(btnRenderizar);
     if (!reproducao) for (const n of controlesReproducao) n.hidden = true;
 
+    const slotPianoRoll = el('div', 'studio__tl-slot-piano-roll');
+    slotPianoRoll.hidden = !opcoes.painelPianoRoll;
     const centro = el('div', 'studio__tl-centro');
-    centro.append(barra, barraTransporte, barraEdicao, barraAutomacao, quadro);
+    centro.append(barra, barraTransporte, barraEdicao, barraAutomacao, quadro, slotPianoRoll);
 
     // Lateral: propriedades e mixer recolhíveis.
     const corpoProps = el('div', 'studio__tl-painel-corpo');
@@ -893,6 +920,36 @@ export function montarTimeline(opcoes) {
         else painelStems = opcoes.painelStems({ host: slotStems, projeto, sessao, editavel, mensagem: mostrarMensagem, aoEditar: (doc) => atualizarProjeto(doc), signal });
     }
 
+    /** @type {{ atualizarProjeto: (projeto: Projeto) => void } | null} */
+    let painelPianoRoll = null;
+    /** @type {Set<(estado: EstadoTempoTimeline) => void>} */
+    const ouvintesTempo = new Set();
+    /** @returns {EstadoTempoTimeline} */
+    const estadoTempo = () => ({ vista: { ...vista }, larguraPx, playhead, selecaoRegua: selecaoRegua ? { ...selecaoRegua } : null });
+    function notificarTempo() {
+        if (ouvintesTempo.size === 0) return;
+        const estado = estadoTempo();
+        for (const fn of [...ouvintesTempo]) fn(estado);
+    }
+
+    function renderizarPianoRoll() {
+        if (!opcoes.painelPianoRoll) return;
+        if (painelPianoRoll) {
+            painelPianoRoll.atualizarProjeto(projeto);
+            return;
+        }
+        painelPianoRoll = opcoes.painelPianoRoll({
+            host: slotPianoRoll, projeto, sessao, editavel, aoEditar: (doc) => atualizarProjeto(doc), signal, armazenamento, picos,
+            tempo: {
+                obter: estadoTempo,
+                definirVista: (v) => { vista = normalizarVista(v, larguraPx); mudouVista(); },
+                definirPlayhead: (q) => { definirPlayhead(q); if (reproducao) reproducao.buscar(q); },
+                definirSelecaoRegua: (sel) => definirSelecaoRegua(sel),
+                aoMudar: (fn) => { ouvintesTempo.add(fn); return () => { ouvintesTempo.delete(fn); }; },
+            },
+        });
+    }
+
     function atualizarBarra() {
         const j = janelaVisivel(vista, larguraPx);
         leituraJanela.textContent =
@@ -921,6 +978,7 @@ export function montarTimeline(opcoes) {
         const xPlayhead = quadroParaPixel(playhead, vista);
         linhaPlayhead.hidden = xPlayhead < 0 || xPlayhead > larguraPx;
         posicionarPlayhead(xPlayhead);
+        notificarTempo();
     }
 
     /** @param {number} x Posição em px dentro da faixa. */
@@ -1191,6 +1249,7 @@ export function montarTimeline(opcoes) {
         }
         linhaPlayhead.hidden = false;
         posicionarPlayhead(quadroParaPixel(quadro, vista));
+        notificarTempo();
     }
 
     function atualizarSelecaoRegua() {
@@ -1668,6 +1727,7 @@ export function montarTimeline(opcoes) {
         cancelarPicos?.();
         cancelarPosicao?.();
         cancelarEstadoReproducao?.();
+        ouvintesTempo.clear();
         host.textContent = '';
     }
     signal.addEventListener('abort', destruir, { once: true });
@@ -1693,6 +1753,7 @@ export function montarTimeline(opcoes) {
         renderizarPistas();
         renderizarMixer();
         renderizarStems();
+        renderizarPianoRoll();
         agendarRender();
     }
 
@@ -1703,6 +1764,7 @@ export function montarTimeline(opcoes) {
     renderizarPistas();
     renderizarMixer();
     renderizarStems();
+    renderizarPianoRoll();
     renderizar();
 
     return {
