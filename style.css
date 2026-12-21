@@ -2370,6 +2370,9 @@ dialog.default-presets-dialog::backdrop {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* The virtualizer owns the spacers; browser anchoring must not move the
+       viewport when cards are replaced during a scroll. */
+    overflow-anchor: none;
     padding: 4px 8px 36px 0;
 }
 
@@ -2421,9 +2424,9 @@ dialog.default-presets-dialog::backdrop {
     opacity: 1;
     z-index: 0;
     cursor: pointer;
-    content-visibility: auto;
+    /* Offscreen cards are already detached by the virtualizer. Keep mounted
+       cards measurable instead of alternating between intrinsic and real size. */
     contain: layout paint style;
-    contain-intrinsic-size: 220px 210px;
     transition: opacity var(--tempo-medio);
 }
 

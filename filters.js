@@ -8,6 +8,7 @@ import { openDialog } from './scenes.js';
 
 // Filtering + virtualized grid ================================================================================================
 const songGrid = document.getElementById('song-grid');
+const scrollContainer = songGrid.closest('.song-grid-container');
 const genreMenu = document.getElementById('filter-dropdown');
 const filterDimmer = document.getElementById('filter-dimmer');
 const viewModeButton = document.getElementById('view-mode-button');
@@ -111,8 +112,17 @@ function getCompactRowHeight() {
 }
 
 function getGridPaddingTop() {
-    if (mobileViewQuery.matches) return 12;
-    return isCompactView ? 8 : 20;
+    return parseFloat(getComputedStyle(songGrid).paddingTop) || 0;
+}
+
+function getRowGap() {
+    return parseFloat(getComputedStyle(gridWindow).rowGap) || 0;
+}
+
+function getViewportBounds() {
+    if (!scrollContainer) return { top: 0, bottom: window.innerHeight };
+    const top = scrollContainer.getBoundingClientRect().top + scrollContainer.clientTop;
+    return { top, bottom: top + scrollContainer.clientHeight };
 }
 
 function storeViewMode() {
@@ -126,10 +136,10 @@ function storeViewMode() {
 
 function setCompactView(enabled, { persist = true } = {}) {
     const previousColumns = getColumnCount();
-    const previousRowHeight = rowHeight;
+    const previousRowHeight = rowHeight + getRowGap();
     const previousGridRect = songGrid.getBoundingClientRect();
     const previousPaddingTop = getGridPaddingTop();
-    const previousVisibleOffset = Math.max(0, -(previousGridRect.top + previousPaddingTop));
+    const previousVisibleOffset = Math.max(0, getViewportBounds().top - previousGridRect.top - previousPaddingTop);
     const anchorIndex = Math.min(
         Math.max(0, filteredSongs.length - 1),
         Math.floor(previousVisibleOffset / previousRowHeight) * previousColumns
@@ -157,9 +167,9 @@ function setCompactView(enabled, { persist = true } = {}) {
     // down a large library instead of jumping to a different part of it.
     if (persist && previousVisibleOffset > 0) {
         const nextColumns = getColumnCount();
-        const nextVisibleOffset = Math.floor(anchorIndex / nextColumns) * rowHeight;
+        const nextVisibleOffset = Math.floor(anchorIndex / nextColumns) * (rowHeight + getRowGap());
         requestAnimationFrame(() => {
-            window.scrollBy(0, nextVisibleOffset - previousVisibleOffset);
+            (scrollContainer || window).scrollBy(0, nextVisibleOffset - previousVisibleOffset);
         });
     }
 }
@@ -257,22 +267,24 @@ function renderVirtualGrid() {
 
     const columns = getColumnCount();
     const totalRows = Math.ceil(filteredSongs.length / columns);
-    const totalHeight = totalRows * rowHeight;
+    const rowStride = rowHeight + getRowGap();
+    const totalHeight = Math.max(0, totalRows * rowStride - getRowGap());
+    const viewport = getViewportBounds();
     const gridRect = songGrid.getBoundingClientRect();
     const gridTop = gridRect.top + getGridPaddingTop();
-    const visibleTop = Math.max(0, Math.min(totalHeight, -gridTop));
-    const visibleBottom = Math.max(visibleTop, Math.min(totalHeight, window.innerHeight - gridTop));
-    const firstVisibleRow = Math.floor(visibleTop / rowHeight);
-    const lastVisibleRow = Math.ceil(visibleBottom / rowHeight);
-    const startRow = Math.min(totalRows, Math.max(0, firstVisibleRow - OVERSCAN_ROWS));
+    const visibleTop = Math.max(0, Math.min(totalHeight, viewport.top - gridTop));
+    const visibleBottom = Math.max(visibleTop, Math.min(totalHeight, viewport.bottom - gridTop));
+    const firstVisibleRow = Math.floor(visibleTop / rowStride);
+    const lastVisibleRow = Math.ceil(visibleBottom / rowStride);
+    const startRow = Math.min(Math.max(0, totalRows - 1), Math.max(0, firstVisibleRow - OVERSCAN_ROWS));
     const endRow = Math.min(totalRows, lastVisibleRow + OVERSCAN_ROWS);
     const start = startRow * columns;
     const end = Math.min(filteredSongs.length, endRow * columns);
     const songsToRender = filteredSongs.slice(start, end);
     const signature = songsToRender.map(song => song.dataset.songId).join('|');
 
-    topSpacer.style.height = `${startRow * rowHeight}px`;
-    bottomSpacer.style.height = `${Math.max(0, totalRows - endRow) * rowHeight}px`;
+    topSpacer.style.height = `${startRow * rowStride}px`;
+    bottomSpacer.style.height = `${Math.max(0, totalRows - endRow) * rowStride}px`;
 
     if (
         start === renderedStart &&
@@ -281,6 +293,7 @@ function renderVirtualGrid() {
         signature === renderedSignature
     ) {
         applyVisibleThumbnails(songsToRender);
+        measureRenderedRows(columns);
         return;
     }
 
@@ -290,12 +303,15 @@ function renderVirtualGrid() {
     renderedSignature = signature;
     applyVisibleThumbnails(songsToRender);
     gridWindow.replaceChildren(...songsToRender);
+    measureRenderedRows(columns);
+}
 
+function measureRenderedRows(columns) {
     // Measure the real card height after the first render. Titles and images
     // keep a stable row size, but this avoids relying on a magic CSS height.
     requestAnimationFrame(() => {
         const firstRow = [...gridWindow.children].slice(0, columns);
-        const measuredHeight = Math.max(0, ...firstRow.map(item => item.offsetHeight));
+        const measuredHeight = Math.max(0, ...firstRow.map(item => item.getBoundingClientRect().height));
         if (measuredHeight > 0 && Math.abs(measuredHeight - rowHeight) > 1) {
             rowHeight = measuredHeight;
             scheduleVirtualRender();
@@ -388,7 +404,7 @@ document.addEventListener('input', event => {
     }
 });
 
-// Scroll may happen on the document or on a future nested grid container.
+// Capture scrolling in the library panel as well as document scrolling.
 window.addEventListener('scroll', () => scheduleVirtualRender(), { capture: true, passive: true });
 window.addEventListener('resize', () => scheduleVirtualRender(), { passive: true });
 let observedGridWidth = 0;
@@ -398,6 +414,9 @@ new ResizeObserver(entries => {
     observedGridWidth = nextWidth;
     scheduleVirtualRender();
 }).observe(songGrid);
+if (scrollContainer) {
+    new ResizeObserver(() => scheduleVirtualRender()).observe(scrollContainer);
+}
 
 // Folders =====================================================================================================================
 export function getActiveFolder() {
@@ -420,7 +439,7 @@ export function setSongFolder(song, folder) {
 
 function setActiveFolder(folder) {
     activeFolder = folder;
-    window.scrollTo({ top: 0 });
+    (scrollContainer || window).scrollTo({ top: 0 });
     renderFolderMenu();
     scheduleFilters();
 }
