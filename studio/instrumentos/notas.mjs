@@ -29,6 +29,7 @@ export const CODIGOS_NOTAS_MIDI = Object.freeze({
     TAXA_INVALIDA: 'TAXA_INVALIDA',
     CONVERSAO_INVALIDA: 'CONVERSAO_INVALIDA',
     NOTA_DURACAO_AJUSTADA: 'NOTA_DURACAO_AJUSTADA',
+    ITEM_ANTES_DA_ORIGEM: 'ITEM_ANTES_DA_ORIGEM',
 });
 
 /**
@@ -45,6 +46,8 @@ export function pedalPressionado(valor) {
  * @property {number[]} [pistas] Índices de pista (omitido = todas).
  * @property {number[]} [canais] Canais 0-15 (omitido = todos).
  * @property {number} [deslocamentoFrames] Âncora em quadros, somada depois do arredondamento.
+ * @property {'recusar' | 'descartar'} [antesDaOrigem] Itens que caem em quadro negativo (por um deslocamento negativo):
+ *   `recusar` (padrão) falha a importação; `descartar` os omite com um aviso `ITEM_ANTES_DA_ORIGEM` por item.
  * @property {string} [prefixoId] Padrão `midi`.
  */
 
@@ -75,7 +78,18 @@ export function importarNotasMidi(resultado, opcoes) {
     if (!mapaRes.ok) return { ok: false, erro: mapaRes.erro };
     const { mapa } = mapaRes;
     const prefixo = opcoes.prefixoId ?? 'midi';
-    const conv = { deslocamentoFrames: opcoes.deslocamentoFrames };
+    const desloc = opcoes.deslocamentoFrames ?? 0;
+    if (!Number.isSafeInteger(desloc)) return { ok: false, erro: { codigo: CODIGOS_NOTAS_MIDI.CONVERSAO_INVALIDA, caminho: 'deslocamentoFrames', mensagem: 'deslocamentoFrames deve ser um inteiro seguro.' } };
+    const descartar = opcoes.antesDaOrigem === 'descartar';
+    /** @param {number} tick Quadro com o deslocamento já somado (pode ser negativo; quem chama decide). */
+    const quadro = (tick) => tickParaQuadro(mapa, tick, sampleRate) + desloc;
+    /** @param {number} frame @param {string} caminho @returns {boolean} true = descartar o item */
+    const antes = (frame, caminho) => {
+        if (frame >= 0) return false;
+        if (!descartar) throw new RangeError(`${caminho} cai no quadro ${frame} (antes de 0); use antesDaOrigem: 'descartar' ou outra âncora.`);
+        avisos.push({ codigo: CODIGOS_NOTAS_MIDI.ITEM_ANTES_DA_ORIGEM, caminho, mensagem: `Item no quadro ${frame} fica antes do início do projeto e foi omitido.` });
+        return true;
+    };
     const sel = selecionarEventos(resultado, { pistas: opcoes.pistas, canais: opcoes.canais });
     /** @type {ProblemaNotas[]} */
     const avisos = [...resultado.avisos, ...mapaRes.avisos];
@@ -88,8 +102,10 @@ export function importarNotasMidi(resultado, opcoes) {
 
     try {
         for (const n of sel.notas) {
-            const inicio = tickParaQuadro(mapa, n.tickInicio, sampleRate, conv);
-            const fim = tickParaQuadro(mapa, n.tickFim, sampleRate, conv);
+            const caminhoNota = `pistas[${n.pista}].eventos[${n.ordemOn}]`;
+            const inicio = quadro(n.tickInicio);
+            if (antes(inicio, caminhoNota)) continue;
+            const fim = quadro(n.tickFim);
             let duracao = fim - inicio;
             if (duracao < 1) {
                 duracao = 1;
@@ -99,7 +115,8 @@ export function importarNotasMidi(resultado, opcoes) {
             notas.push({ id: `${prefixo}-n-p${n.pista}-e${n.ordemOn}`, startFrame: inicio, durationFrames: duracao, pitch: n.altura, velocity: n.velocidade, channel: n.canal, origin: 'manual' });
         }
         for (const e of sel.controles) {
-            const frame = tickParaQuadro(mapa, e.tick, sampleRate, conv);
+            const frame = quadro(e.tick);
+            if (antes(frame, `pistas[${e.pista}].eventos[${e.ordem}]`)) continue;
             const base = { id: `${prefixo}-c-p${e.pista}-e${e.ordem}`, frame, channel: /** @type {number} */ (e.canal) };
             if (e.tipo === 'cc') {
                 if (e.controlador === CC_PEDAL_SUSTAIN) pedal += 1;
@@ -155,7 +172,15 @@ export function criarPartituraDeMidi(resultado, opcoes) {
         notes: r.notas,
         controls: r.controles,
         origin: 'manual',
-        midiOrigin: { bytesBase64: bytesParaBase64(resultado.bytes), division: resultado.divisao, tempoMap: r.tempoMap },
+        midiOrigin: {
+            bytesBase64: bytesParaBase64(resultado.bytes),
+            division: resultado.divisao,
+            tempoMap: r.tempoMap,
+            // Para exportar com o mapa original: onde está o tick 0 no projeto e o que foi importado.
+            anchorFrames: opcoes.deslocamentoFrames ?? 0,
+            ...(opcoes.pistas ? { importedPistas: [...opcoes.pistas] } : {}),
+            ...(opcoes.canais ? { importedCanais: [...opcoes.canais] } : {}),
+        },
     };
     if (opcoes.sourceTakeId !== undefined) partitura.sourceTakeId = opcoes.sourceTakeId;
     return { ok: true, partitura, avisos: r.avisos, resumo: r.resumo };

@@ -6,6 +6,9 @@
 import { clonarProjeto } from '../projeto.mjs';
 import { NAMESPACE_INSTRUMENTOS as NAMESPACE, criarDadosVazios, criarEnvelopeInstrumentos, lerExtensaoInstrumentos, validarDadosInstrumentos } from './documento.mjs';
 import { reconciliarRevisoes } from './derivados.mjs';
+import { lerMidi, selecionarEventos } from './midi.mjs';
+import { criarPartituraDeMidi } from './notas.mjs';
+import { mapaDoMidi, tickParaQuadro } from './tempo-midi.mjs';
 
 /** @typedef {import('./documento.mjs').DadosInstrumentos} DadosInstrumentos */
 /** @typedef {import('./documento.mjs').Tomada} Tomada */
@@ -24,6 +27,8 @@ export const CODIGOS_REVISAO = Object.freeze({
     INEXISTENTE: 'INEXISTENTE',
     PARTITURA_BRUTA_IMUTAVEL: 'PARTITURA_BRUTA_IMUTAVEL',
     COMANDO_INVALIDO: 'COMANDO_INVALIDO',
+    MIDI_INVALIDO: 'MIDI_INVALIDO',
+    OPCAO_INVALIDA: 'OPCAO_INVALIDA',
 });
 
 /**
@@ -347,4 +352,61 @@ export function listarIndisponibilidades(documento, capacidades = {}) {
         }
     });
     return lista;
+}
+
+/**
+ * Importa um MIDI como nova partitura manual (revisão 1) com `midiOrigin` (bytes, divisão, mapa de tempo, âncora).
+ * Âncora: `primeira-nota` (padrão) põe o começo da primeira nota importada em `quadroAncora` (padrão 0);
+ * `tick-zero` põe o tick 0 do arquivo em `quadroAncora`. O mapa MIDI não mexe na grade adaptativa nem em outras
+ * partituras. Itens que a âncora deixaria antes do quadro 0 (ex. controles anteriores à primeira nota) são
+ * omitidos com um aviso `ITEM_ANTES_DA_ORIGEM` por item. MIDI em leitura protegida (tipo 2/SMPTE) é recusado.
+ * @param {any} documento
+ * @param {Uint8Array | ArrayBuffer} bytesMidi
+ * @param {OpcoesRevisao & { id?: string, ancora?: 'primeira-nota' | 'tick-zero', quadroAncora?: number, pistas?: number[], canais?: number[], sourceTakeId?: string }} [opcoes]
+ * @returns {ResultadoRevisao<{ scoreId: string, deslocamentoFrames: number, avisos: Array<{ codigo: string, caminho: string, mensagem: string }>, resumo: import('./notas.mjs').ResumoImportacaoMidi }>}
+ */
+export function importarMidi(documento, bytesMidi, opcoes = {}) {
+    const ancora = opcoes.ancora ?? 'primeira-nota';
+    const quadroAncora = opcoes.quadroAncora ?? 0;
+    if (ancora !== 'primeira-nota' && ancora !== 'tick-zero') return falha(CODIGOS_REVISAO.OPCAO_INVALIDA, "ancora deve ser 'primeira-nota' ou 'tick-zero'.", '$.ancora');
+    if (!Number.isSafeInteger(quadroAncora) || quadroAncora < 0) return falha(CODIGOS_REVISAO.OPCAO_INVALIDA, 'quadroAncora deve ser um inteiro seguro >= 0.', '$.quadroAncora');
+    const midi = lerMidi(bytesMidi);
+    if (!midi.ok) return { ok: false, erro: { codigo: CODIGOS_REVISAO.MIDI_INVALIDO, caminho: midi.erro.caminho, mensagem: midi.erro.mensagem, problemas: [midi.erro] } };
+    if (midi.classificacao !== 'editavel') return falha(CODIGOS_REVISAO.SOMENTE_LEITURA, midi.explicacao ?? 'MIDI em leitura protegida.', '$.midi');
+    const mapa = mapaDoMidi(midi);
+    if (!mapa.ok) return falha(CODIGOS_REVISAO.MIDI_INVALIDO, mapa.erro.mensagem, '$.midi');
+    const sampleRate = documento.sampleRate;
+    /** @type {Array<{ codigo: string, caminho: string, mensagem: string }>} */
+    const avisosExtra = [];
+    let deslocamentoFrames = quadroAncora;
+    if (ancora === 'primeira-nota') {
+        const { notas } = selecionarEventos(midi, { pistas: opcoes.pistas, canais: opcoes.canais });
+        if (notas.length > 0) deslocamentoFrames = quadroAncora - tickParaQuadro(mapa.mapa, notas[0].tickInicio, sampleRate);
+        else avisosExtra.push({ codigo: 'SEM_NOTAS_PARA_ANCORAR', caminho: 'ancora', mensagem: 'Nenhuma nota selecionada: o tick 0 foi posto em quadroAncora.' });
+    }
+    return transacao(documento, (dados) => {
+        const usados = new Set([...dados.takes, ...dados.scores, ...dados.recipes].map((x) => x.id));
+        if (opcoes.id !== undefined && usados.has(opcoes.id)) return { erro: { codigo: CODIGOS_REVISAO.ID_EXISTENTE, caminho: '$.id', mensagem: `Já existe "${opcoes.id}".` } };
+        const scoreId = opcoes.id ?? novoId(opcoes, 'partitura', usados);
+        const r = criarPartituraDeMidi(midi, { id: scoreId, sampleRate, deslocamentoFrames, antesDaOrigem: 'descartar', pistas: opcoes.pistas, canais: opcoes.canais, sourceTakeId: opcoes.sourceTakeId });
+        if (!r.ok) return { erro: { codigo: CODIGOS_REVISAO.MIDI_INVALIDO, caminho: r.erro.caminho, mensagem: r.erro.mensagem } };
+        dados.scores.push(r.partitura);
+        return { scoreId, deslocamentoFrames, avisos: [...avisosExtra, ...r.avisos], resumo: r.resumo };
+    });
+}
+
+/**
+ * Cria uma partitura manual vazia (sem `midiOrigin`), revisão 1.
+ * @param {any} documento
+ * @param {OpcoesRevisao & { id?: string }} [opcoes]
+ * @returns {ResultadoRevisao<{ scoreId: string }>}
+ */
+export function criarPartituraVazia(documento, opcoes = {}) {
+    return transacao(documento, (dados) => {
+        const usados = new Set([...dados.takes, ...dados.scores, ...dados.recipes].map((x) => x.id));
+        if (opcoes.id !== undefined && usados.has(opcoes.id)) return { erro: { codigo: CODIGOS_REVISAO.ID_EXISTENTE, caminho: '$.id', mensagem: `Já existe "${opcoes.id}".` } };
+        const scoreId = opcoes.id ?? novoId(opcoes, 'partitura', usados);
+        dados.scores.push({ id: scoreId, revision: 1, sampleRate: documento.sampleRate, origin: 'manual', notes: [], controls: [] });
+        return { scoreId };
+    });
 }

@@ -157,6 +157,9 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
  * @property {string} bytesBase64
  * @property {unknown} [division]
  * @property {unknown} [tempoMap]
+ * @property {number} [anchorFrames] Quadro do projeto onde cai o tick 0 do arquivo (IN09b).
+ * @property {number[]} [importedPistas] Pistas importadas (omitido = todas).
+ * @property {number[]} [importedCanais] Canais importados (omitido = todos).
  */
 
 /**
