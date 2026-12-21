@@ -1,8 +1,8 @@
 # Studio — edição e preparação de áudio
 
-[Ordem de entrega e contratos](README.md) · [Instrumentos](instrumentos.md) · [Música adaptativa](musica-adaptativa.md)
+[Ordem de entrega e contratos](README.md) · [Tutorial](studio-tutorial.md) · [Validação](studio-validacao.md) · [Instrumentos](instrumentos.md) · [Música adaptativa](musica-adaptativa.md)
 
-Plano técnico revisto em 12/12/2026, conferido contra o código desta revisão. **Fases 1–4 (ST01–13) implementadas em código e testes automatizados** (386 testes). As caixas abertas aguardam validação no navegador/WebKitGTK descrita na nota de cada ficha (áudio real, render offline, IndexedDB real, escrita de presets e equivalência real de efeitos). ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
+Plano técnico revisto em 13/12/2026, conferido contra o código desta revisão. **Fases 1–5 (ST01–14) implementadas em código, documentação e testes automatizados** (`npm run typecheck`: 0 erros; `npm test`: 394 testes; `node scripts/validar-studio.mjs`: 8/8 verificações reais em Chromium 145 headless, registradas em [`docs/studio-validacao.md`](studio-validacao.md), com guia de uso em [`docs/studio-tutorial.md`](studio-tutorial.md)). As caixas permanecem abertas até concluir a homologação humana/nativa pendente (escuta auditiva real em dispositivo físico, app desktop Mesa/WebKitGTK após `desktop:prep` e sessão contínua de 30 minutos). ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
 
 **Objetivo** — abrir um espaço dedicado no Jukebox, montar uma trilha com várias pistas e publicar áudio independente do projeto. Voltar à biblioteca preserva a cena configurada. Salvar o projeto não publica áudio.
 
@@ -311,6 +311,7 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
   - **Depende de:** ST14b. **Arquivos:** tutorial em `docs/`, este plano e `docs/README.md`.
   - **Como:** documentar atalhos, escuta simultânea, quota, religação, cópia de segurança, limites medidos, diferença salvar/publicar e formato de preset. Registrar desvios de arquitetura, sem reclassificar limitações como funcionalidade pronta. Marcar marcos apenas quando todas as fichas e aceites estiverem comprovados.
   - **Pronto quando:** executar o roteiro comum sem consultar código; publicar e reabrir em outro perfil com Studio fechado. **Commit:** `(docs) document studio workflow and verified limits`.
+  - **Nota (13/12/2026):** Criado [`docs/studio-tutorial.md`](studio-tutorial.md) cobrindo abertura/fechamento (`/` e `/?casca=1`), atalhos conferidos contra `studio/editor.js`, `studio/timeline.js` e `superficie.mjs`, escuta privada e simultânea, diferença entre salvar projeto e publicar áudio, efeitos habilitados/bloqueados e políticas de cauda, quota/conflitos, abertura parcial e religação estrita por SHA-256, backup inicial e pacote `.jukebox-studio`, formato de presets MP3/WAV, limites reais medidos em [`docs/studio-validacao.md`](studio-validacao.md), desvios de arquitetura e roteiro passo a passo. Atualizados o cabeçalho deste plano e [`docs/README.md`](README.md). Todas as caixas de marcos/fichas que dependem de escuta auditiva física, validação nativa na Mesa/WebKitGTK (`desktop:prep`) e sessão contínua de 30 minutos seguem abertas até execução real desses aceites.
 
 ## Matriz de validação
 
