@@ -162,8 +162,8 @@ app.post('/download/youtube/audio', async (req, res) => {
             noCheckCertificates: true,
             preferFreeFormats: true,
             noCacheDir: true,
-            noPart: true,
-            extractorArgs: 'youtube:player_client=android,web' // bypasses 403
+            // Let yt-dlp select supported YouTube clients as the service changes.
+            noPart: true
         }, {
             youtubeDLPath: ytdlpPath,
             cwd: audioEditDirectory
