@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Música adaptativa](musica-adaptativa.md)
 
-Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Nenhuma tarefa implementada nem modelo homologado.** IN01–18 são marcos estáveis; fichas com sufixo são as unidades de execução. Não marcar um marco antes de concluir suas fichas e evidências.
+Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Estado em 13/12/2026:** Fase 1 (IN01a–IN03b) implementada em código, com testes unitários e caso IN03b no roteiro headless do Studio; nenhum modelo homologado e nenhuma escuta registrada. IN01b segue aberta até outro ambiente reproduzir as medidas. IN01–18 são marcos estáveis; fichas com sufixo são as unidades de execução. Não marcar um marco antes de concluir suas fichas e evidências.
 
 **Objetivo** — escolher um trecho, ouvir uma parte isolada e recriar sua execução com outro timbre. Preparação acontece no Studio; publicação contém áudio pronto e toca sem modelo, sintetizador, banco de sons ou conexão.
 
@@ -89,38 +89,44 @@ O título de cada ficha indica o objetivo. `Ler`, quando não repetido, inclui c
 
 ### IN01 — Conjunto de avaliação
 
-- [ ] **IN01a — Fixtures reproduzíveis.**
+- [x] **IN01a — Fixtures reproduzíveis.**
   - **Depende de:** —. **Ler:** roteiro comum em `README.md` e testes de áudio existentes.
   - **Arquivos:** criar `scripts/gerar-fixtures-instrumentos.mjs`, inventário em `tests/fixtures/instrumentos/README.md` e fixtures pequenas de notas/metadados.
   - **Como:** gerar a cena de 16 s/48 kHz, versão 44,1 kHz, silêncio inicial e cauda; incluir baixo, acordes/pedal, vibrato, bateria e sobreposição difícil. Guardar seed, fontes/bancos licenciados e comandos de geração. Áudio volumoso é gerado localmente fora de `sample/`, sem entrar na cópia desktop; não baixar modelos no teste padrão.
   - **Testes/pronto quando:** inventário confere hashes, canais, notas e 768.000 quadros da versão seca de 48 kHz. **Commit:** `(test) add reproducible instrument replacement fixtures`.
+  - **Nota:** `scripts/gerar-fixtures-instrumentos.mjs` (seed 20261213, mulberry32, síntese procedural própria sem bancos de terceiros), `tests/fixtures/instrumentos/{cena.json,piano.mid,README.md}` e `tests/instrumentos-fixtures.test.mjs`. Variantes `seca-48000` (768.000 quadros), `seca-44100` (705.600), `silencio-48000` (+24.000) e `cauda-48000` (+192.000, Schroeder RT60 2,5 s). Duas execuções deram os 28 hashes SHA-256 idênticos; WAVs (62 MB) ficam em `~/.cache/jukebox/fixtures-instrumentos`, e o gerador recusa saída dentro do repositório. O teste padrão confere hashes das variantes secas; silêncio/cauda só com `INSTRUMENTOS_FIXTURES_COMPLETO=1` (11/11 em ~6 s).
 - [ ] **IN01b — Protocolo e baseline manual.**
   - **Depende de:** IN01a. **Arquivos:** criar `docs/instrumentos-validacao.md`, `scripts/avaliar-instrumentos.mjs`.
   - **Como:** separar material de ajuste/avaliação; registrar baseline de troca manual conhecida, tempo de correção e rejeição válida em mistura difícil. Definir pareamento determinístico de notas e normalização de comparação sem alterar fontes. Executar protocolo ao fim deste plano, sem preencher resultados presumidos.
   - **Pronto quando:** outro ambiente reproduz medidas e ordem de escuta a partir do inventário. **Commit:** `(test) define instrument evaluation and manual baseline`.
+  - **Nota:** `docs/instrumentos-validacao.md` e `scripts/avaliar-instrumentos.mjs` com `tests/instrumentos-avaliacao.test.mjs`. Pareamento guloso estável (|Δataque|, |Δduração|, índices) com janela inclusiva de 50 ms; erros de oitava contados à parte; SI-SDR com silêncio por erro absoluto; ordem de escuta Fisher-Yates com seed 20261214. Baselines e rejeição válida estão **pendentes**: nenhum resultado foi presumido. Falta reproduzir as medidas em outro ambiente para fechar a ficha.
 
 ### IN02 — Documento e rastreabilidade
 
-- [ ] **IN02a — Extensão e validação pura.**
+- [x] **IN02a — Extensão e validação pura.**
   - **Depende de:** IN01b, ST02 e ST04. **Ler:** `studio/projeto.mjs`, `validacao.mjs` previstos em ST02.
   - **Arquivos:** criar `studio/instrumentos/documento.mjs`, `derivados.mjs`, `tests/instrumentos-documento.test.mjs`.
   - **Como:** implementar envelopes e IDs definidos acima; validar referências, intervalos, DAG e distinção dado ausente/erro estrutural. Preservar extensões futuras em leitura protegida; não armazenar blobs nem estado de jobs no JSON musical.
   - **Testes/pronto quando:** round-trip, ciclo e referência inválida localizados; hashes/revisões mudam somente derivados dependentes. **Commit:** `(feature) define versioned instrument editing documents`.
-- [ ] **IN02b — Salvar análises e correções sem sobrescrever.**
+  - **Nota:** `studio/instrumentos/documento.mjs` (tipos, validação com caminhos, leitura `ausente/suportada/invalida/futura`, chaves proibidas de blob/job/seleção) e `derivados.mjs` (SHA-256 síncrono puro conferido com `node:crypto`, serialização canônica, grafo e detecção de ciclo localizada, invalidação só de dependentes); `tests/instrumentos-documento.test.mjs` e `tests/instrumentos-exemplos.mjs`.
+- [x] **IN02b — Salvar análises e correções sem sobrescrever.**
   - **Depende de:** IN02a. **Arquivos:** documento/derivados e repositório ST04; criar `tests/instrumentos-revisoes.test.mjs`.
   - **Como:** incorporar análises como novas tomadas; revisão manual e inferência bruta têm identidades distintas. Atualização de receita não remove áudio publicado. Comandos de extensão passam pelo histórico ST06 quando ele estiver disponível; salvamento usa conflito transacional de ST04.
   - **Testes/pronto quando:** reanalisar e cancelar não apaga notas editadas; abrir sem modelo/banco conserva documento e identifica indisponibilidade. **Commit:** `(feature) preserve instrument analysis and manual revisions`.
+  - **Nota:** `studio/instrumentos/revisoes.mjs`: análise nova sempre vira nova tomada; partitura inferida bruta é imutável e a revisão manual é outra partitura (`derivedFromScoreId`); `atualizarReceita` cria receita com `supersedes` e conserva saídas publicadas; `listarIndisponibilidades` só lê. Comando `extensao-instrumentos` integrado a `studio/comandos.mjs` e ao histórico ST06 (desfazer/refazer com `deepEqual`). `tests/instrumentos-revisoes.test.mjs`.
 
 ### IN03 — Stems e alinhamento
 
-- [ ] **IN03a — Operações de grupo em quadros.**
+- [x] **IN03a — Operações de grupo em quadros.**
   - **Depende de:** IN02b, ST06 e ST08. **Arquivos:** criar `studio/instrumentos/alinhamento.mjs`, `tests/instrumentos-alinhamento.test.mjs`.
   - **Como:** escolher origem, converter pela variante ST03 e aplicar deslocamento/padding explícitos. Comprimento comum é união dos intervalos após ajuste. Preservar offsets relativos em cortes de grupo; medir atraso com impulsos conhecidos, sem inferir correção só por nome/duração.
   - **Testes/pronto quando:** soma PCM conhecida coincide até 1e−6 em float; grupos com silêncio e taxas diferentes não acumulam deriva. **Commit:** `(feature) align synchronized instrument stems in project frames`.
-- [ ] **IN03b — Importação e revisão visual.**
+  - **Nota:** `studio/instrumentos/alinhamento.mjs` e `tests/instrumentos-alinhamento.test.mjs`. Membro ocupa `[offsetFrames, offsetFrames+lengthFrames)` na linha do grupo, com `trimStartFrames` e `variantKey` (`criarChaveDerivadoPcm`); conversão sempre do valor absoluto por `converterQuadrosEntreTaxas` (1000 cortes 44,1→48 kHz sem deriva; encadeado daria 477 quadros); atraso por correlação direta em janela declarada (O(janela × amostras não nulas), adequado a impulsos; FFT fica para depois). Validação exige que o grupo cubra os membros (`GRUPO_NAO_COBRE_MEMBROS`).
+- [x] **IN03b — Importação e revisão visual.**
   - **Depende de:** IN03a. **Arquivos:** criar `studio/instrumentos/comparacao.js`; integrar biblioteca/timeline ST05–08.
   - **Como:** selecionar referência, nomear papéis, deslocar por quadro ou marcador; solo/mudo privados e soma conjunta. Mostrar deriva medida e impedir aceitação como sincronizado quando exceder tolerância. Não esticar automaticamente.
   - **Testes/pronto quando:** salvar/reabrir grupo, remover piano e conservar baixo/percussão; desfazer restaura todas as pistas. **Commit:** `(feature) review and group imported instrument stems`.
+  - **Nota:** comandos `inserir-estrutura`/`remover-estrutura` em `studio/comandos.mjs` (inversa exata, recusa de referência pendente); planejador `studio/instrumentos/comparacao.mjs` (importar, deslocar, remover, trocar origem, papel, medir e aceitar, sempre um lote); painel `studio/instrumentos/comparacao.js` na lateral da timeline, com solo e mudo privados (`mudoPrivado` em `plano-audio.mjs`/`transporte.js`, só na escuta). Aceitação recusada sem medição ou com deriva acima de 1 quadro. `tests/instrumentos-comparacao.test.mjs` e caso IN03b em `scripts/validar-studio.mjs` (9/9 no Chromium 145 headless). Sem escuta física nem WebKitGTK; a importação pelo input do editor real não foi exercitada no roteiro.
 
 ## Fase 2 — MIDI, síntese e primeira troca
 
