@@ -214,3 +214,15 @@ test('erro de validação no documento não gera comandos nem documento novo', (
     assert.equal(r.erro.caminho, 'comandos[1]');
     assert.deepEqual(score(doc, 'manual').notes.find((n) => n.id === 'n1').pitch, 48);
 });
+
+test('comandos de controle: adicionar/remover validam e só rodam quando explícitos', () => {
+    const ctl = [{ id: 'c1', type: 'controle', controller: 64, frame: 0, channel: 0, value: 127 }];
+    const r = aplicarComandosAsNotas([], [cmd.adicionarControles([{ type: 'pitch-bend', frame: 10, channel: 0, value: -100 }]), cmd.removerControles(['c1'])], { controles: ctl });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.controles.map((c) => c.id), ['ctl-2']);
+    assert.deepEqual([r.controlesCriados, r.controlesRemovidos], [['ctl-2'], ['c1']]);
+    assert.equal(aplicarComandosAsNotas([], [cmd.adicionarControles([{ type: 'pitch-bend', frame: 10, channel: 0, value: 9000 }])]).erro.codigo, C.CONTROLE_INVALIDO);
+    assert.equal(aplicarComandosAsNotas([], [cmd.removerControles(['x'])]).erro.codigo, C.CONTROLE_INEXISTENTE);
+    assert.equal(aplicarComandosAsNotas([], [cmd.adicionarControles([{ id: 'c1', type: 'programa', frame: 0, channel: 0, value: 1 }])], { controles: ctl }).erro.codigo, C.ID_DUPLICADO);
+    assert.deepEqual(aplicarComandosAsNotas([nota('a', 0, 10, 60)], [cmd.transpor(['a'], 1)], { controles: ctl }).controles, ctl);
+});

@@ -10,17 +10,19 @@
 //                                               -> ResultadoRevisao de `revisoes.mjs`: `{ documento, direta, inversa,
 //                                                  criadas, removidas, alteradas }`. UM lote = UMA transação = UMA
 //                                                  entrada de histórico: passe `direta` a `historico.executar(...)`.
-//   Atalhos de comando: cmd.adicionar/mover/transpor/apagar/dividir/unir/editar.
+//   Atalhos de comando: cmd.adicionar/mover/transpor/apagar/dividir/unir/editar e, só para controles,
+//   cmd.adicionarControles/removerControles (usados por interpretacao.mjs; controles só mudam com comando explícito).
+//   Os controles da partitura entram na prévia por `opcoes.controles` e saem em `controles`.
 //
 // Regras:
 // - O lote é validado inteiro antes de aplicar: o primeiro erro devolve `{ ok:false, erro }` com o caminho
 //   `comandos[i]` e nada é aplicado (a entrada não é mutada). Cada comando enxerga o resultado dos anteriores.
 // - NÃO há clamp silencioso: altura fora de 0-127, velocidade fora de 1-127, duração < 1 quadro, início < 0 ou
 //   overflow de quadros são erros. Quem chama decide o limite (ex. o piano roll trava o gesto).
-// - Partitura inferida bruta é imutável (erro `PARTITURA_BRUTA_IMUTAVEL`: crie uma revisão manual com
+// - Controles só mudam pelos comandos `controle-*`. Partitura inferida bruta é imutável (erro `PARTITURA_BRUTA_IMUTAVEL`: crie uma revisão manual com
 //   `criarRevisaoManual`). Notas tocadas por qualquer comando ficam `origin: 'manual'`; os IDs são preservados.
 //   `confidence` (dado do modelo) é mantida em mover/transpor/editar/dividir e removida em `unir`, cuja nota
-//   resultante não é uma estimativa do modelo. Controles (CC64, bend...) nunca são tocados por estes comandos.
+//   resultante não é uma estimativa do modelo. Controles só mudam pelos comandos `controle-*`.
 // - Dividir: a metade esquerda mantém o ID original; a direita recebe um ID novo (`gerarId('nota')` se houver,
 //   senão `<id>-d<k>` com o menor k livre). Unir: o resultado mantém o ID da nota mais cedo, a velocidade dela
 //   e vai do menor início ao maior fim; só une mesma altura e canal, contíguas (`início <= fim corrente`) ou
@@ -35,7 +37,8 @@ import { CODIGOS_REVISAO, novoId, transacao } from './revisoes.mjs';
 /**
  * @typedef {import('./documento.mjs').Nota} Nota
  * @typedef {{ codigo: string, caminho: string, mensagem: string }} ErroComandoNotas
- * @typedef {{ gerarId?: (prefixo?: string) => string }} OpcoesComandoNotas
+ * @typedef {import('./documento.mjs').ControleTemporal} Controle
+ * @typedef {{ gerarId?: (prefixo?: string) => string, controles?: ReadonlyArray<Controle> }} OpcoesComandoNotas
  */
 
 /**
@@ -45,7 +48,9 @@ import { CODIGOS_REVISAO, novoId, transacao } from './revisoes.mjs';
  *   | { tipo: 'apagar', ids: string[] }
  *   | { tipo: 'dividir', id: string, frame: number }
  *   | { tipo: 'unir', ids: string[], converter?: { pitch?: number, channel?: number } }
- *   | { tipo: 'editar', ids: string[], velocity?: number, durationFrames?: number, deltaVelocity?: number, deltaDurationFrames?: number }} ComandoNotas
+ *   | { tipo: 'editar', ids: string[], velocity?: number, durationFrames?: number, deltaVelocity?: number, deltaDurationFrames?: number }
+ *   | { tipo: 'controle-adicionar', controles: Array<Omit<Controle, 'id'> & { id?: string }> }
+ *   | { tipo: 'controle-remover', ids: string[] }} ComandoNotas
  */
 
 export const CODIGOS_COMANDO_NOTAS = Object.freeze({
@@ -61,6 +66,8 @@ export const CODIGOS_COMANDO_NOTAS = Object.freeze({
     DIVISAO_FORA_DA_NOTA: 'DIVISAO_FORA_DA_NOTA',
     UNIAO_INCOMPATIVEL: 'UNIAO_INCOMPATIVEL',
     UNIAO_COM_LACUNA: 'UNIAO_COM_LACUNA',
+    CONTROLE_INVALIDO: 'CONTROLE_INVALIDO',
+    CONTROLE_INEXISTENTE: 'CONTROLE_INEXISTENTE',
 });
 
 const C = CODIGOS_COMANDO_NOTAS;
@@ -81,7 +88,27 @@ export const cmd = Object.freeze({
     unir: (ids, converter) => ({ tipo: 'unir', ids, ...(converter ? { converter } : {}) }),
     /** @param {string[]} ids @param {Omit<Extract<ComandoNotas, { tipo: 'editar' }>, 'tipo' | 'ids'>} campos @returns {ComandoNotas} */
     editar: (ids, campos) => ({ tipo: 'editar', ids, ...campos }),
+    /** @param {Array<Omit<Controle, 'id'> & { id?: string }>} controles @returns {ComandoNotas} */
+    adicionarControles: (controles) => ({ tipo: 'controle-adicionar', controles }),
+    /** @param {string[]} ids @returns {ComandoNotas} */
+    removerControles: (ids) => ({ tipo: 'controle-remover', ids }),
 });
+
+const TIPOS_CONTROLE = ['pitch-bend', 'controle', 'pressao-canal', 'programa'];
+
+/**
+ * @param {Controle} k
+ * @returns {{ codigo: string, mensagem: string } | null}
+ */
+function validarControle(k) {
+    if (!TIPOS_CONTROLE.includes(k.type)) return { codigo: C.CONTROLE_INVALIDO, mensagem: `Tipo de controle inválido: "${k.type}".` };
+    if (!inteiroEm(k.frame, 0, Number.MAX_SAFE_INTEGER)) return { codigo: C.QUADRO_INVALIDO, mensagem: `Quadro inválido (${k.frame}) no controle "${k.id}".` };
+    if (!inteiroEm(k.channel, 0, 15)) return { codigo: C.CANAL_INVALIDO, mensagem: `Canal ${k.channel} do controle "${k.id}" fora de 0-15.` };
+    const [min, max] = k.type === 'pitch-bend' ? [-8192, 8191] : [0, 127];
+    if (!inteiroEm(k.value, min, max)) return { codigo: C.CONTROLE_INVALIDO, mensagem: `Valor ${k.value} do controle "${k.id}" fora de ${min}..${max}.` };
+    if (k.type === 'controle' && !inteiroEm(k.controller, 0, 127)) return { codigo: C.CONTROLE_INVALIDO, mensagem: `controller do controle "${k.id}" deve ser 0-127.` };
+    return null;
+}
 
 /** @param {unknown} v @param {number} min @param {number} max */
 const inteiroEm = (v, min, max) => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
@@ -159,12 +186,14 @@ function validarNota(n) {
  * @param {ReadonlyArray<Nota>} notasEntrada
  * @param {ComandoNotas[]} comandos
  * @param {OpcoesComandoNotas} [opcoes]
- * @returns {{ ok: true, notas: Nota[], criadas: string[], removidas: string[], alteradas: string[] } | { ok: false, erro: ErroComandoNotas }}
+ * @returns {{ ok: true, notas: Nota[], controles: Controle[], criadas: string[], removidas: string[], alteradas: string[], controlesCriados: string[], controlesRemovidos: string[] } | { ok: false, erro: ErroComandoNotas }}
  */
 export function aplicarComandosAsNotas(notasEntrada, comandos, opcoes = {}) {
     if (!Array.isArray(comandos) || comandos.length === 0) return { ok: false, erro: { codigo: C.COMANDO_INVALIDO, caminho: 'comandos', mensagem: 'O lote deve ter pelo menos um comando.' } };
     /** @type {Nota[]} */
     let notas = clonarProjeto([...notasEntrada]);
+    /** @type {Controle[]} */
+    let controles = clonarProjeto([...(opcoes.controles ?? [])]);
 
     for (const [i, c] of comandos.entries()) {
         const caminho = `comandos[${i}]`;
@@ -306,6 +335,32 @@ export function aplicarComandosAsNotas(notasEntrada, comandos, opcoes = {}) {
                 if (e) return e;
                 break;
             }
+            case 'controle-adicionar': {
+                if (!Array.isArray(c.controles) || c.controles.length === 0) return erro(C.SELECAO_VAZIA, 'controle-adicionar precisa de pelo menos um controle.');
+                const u = new Set(controles.map((k) => k.id));
+                for (const [k, ctl] of c.controles.entries()) {
+                    if (ctl.id !== undefined && u.has(ctl.id)) return erro(C.ID_DUPLICADO, `Já existe o controle "${ctl.id}".`);
+                    let id = ctl.id;
+                    if (id === undefined) {
+                        if (opcoes.gerarId) id = novoId(opcoes, 'controle', u);
+                        else { let j = u.size + 1; while (u.has(`ctl-${j}`)) j += 1; id = `ctl-${j}`; }
+                    }
+                    u.add(id);
+                    const novo = { ...clonarProjeto(ctl), id };
+                    const v = validarControle(novo);
+                    if (v) return erro(v.codigo, `controles[${k}]: ${v.mensagem}`);
+                    controles.push(novo);
+                }
+                break;
+            }
+            case 'controle-remover': {
+                if (!Array.isArray(c.ids) || c.ids.length === 0) return erro(C.SELECAO_VAZIA, 'controle-remover precisa de pelo menos um ID.');
+                const existentes = new Set(controles.map((k) => k.id));
+                for (const id of c.ids) if (!existentes.has(id)) return erro(C.CONTROLE_INEXISTENTE, `Controle inexistente: "${id}".`);
+                const fora = new Set(c.ids);
+                controles = controles.filter((k) => !fora.has(k.id));
+                break;
+            }
             default:
                 return erro(C.COMANDO_INVALIDO, `Comando de notas desconhecido: "${/** @type {any} */ (c)?.tipo}".`);
         }
@@ -313,9 +368,14 @@ export function aplicarComandosAsNotas(notasEntrada, comandos, opcoes = {}) {
 
     const antes = new Map(notasEntrada.map((n) => [n.id, n]));
     const depois = new Map(notas.map((n) => [n.id, n]));
+    const controlesAntes = new Set((opcoes.controles ?? []).map((k) => k.id));
+    const controlesDepois = new Set(controles.map((k) => k.id));
     return {
         ok: true,
         notas,
+        controles,
+        controlesCriados: controles.filter((k) => !controlesAntes.has(k.id)).map((k) => k.id),
+        controlesRemovidos: [...controlesAntes].filter((id) => !controlesDepois.has(id)),
         criadas: notas.filter((n) => !antes.has(n.id)).map((n) => n.id),
         removidas: notasEntrada.filter((n) => !depois.has(n.id)).map((n) => n.id),
         alteradas: notas.filter((n) => antes.has(n.id) && JSON.stringify(antes.get(n.id)) !== JSON.stringify(n)).map((n) => n.id),
@@ -331,7 +391,7 @@ export function aplicarComandosAsNotas(notasEntrada, comandos, opcoes = {}) {
  * @param {string} scoreId
  * @param {ComandoNotas[]} comandos
  * @param {OpcoesComandoNotas} [opcoes]
- * @returns {import('./revisoes.mjs').ResultadoRevisao<{ criadas: string[], removidas: string[], alteradas: string[] }>}
+ * @returns {import('./revisoes.mjs').ResultadoRevisao<{ criadas: string[], removidas: string[], alteradas: string[], controlesCriados: string[], controlesRemovidos: string[] }>}
  */
 export function aplicarComandosNotas(documento, scoreId, comandos, opcoes = {}) {
     return transacao(documento, (dados) => {
@@ -340,9 +400,10 @@ export function aplicarComandosNotas(documento, scoreId, comandos, opcoes = {}) 
         if (partitura.origin === 'inferida') {
             return { erro: { codigo: CODIGOS_REVISAO.PARTITURA_BRUTA_IMUTAVEL, caminho: '$.scoreId', mensagem: `A partitura "${scoreId}" é a inferência bruta e não pode ser editada; crie uma revisão manual (criarRevisaoManual) e edite-a.` } };
         }
-        const r = aplicarComandosAsNotas(partitura.notes, comandos, opcoes);
+        const r = aplicarComandosAsNotas(partitura.notes, comandos, { ...opcoes, controles: partitura.controls });
         if (!r.ok) return { erro: r.erro };
         partitura.notes = r.notas;
-        return { criadas: r.criadas, removidas: r.removidas, alteradas: r.alteradas };
+        partitura.controls = r.controles;
+        return { criadas: r.criadas, removidas: r.removidas, alteradas: r.alteradas, controlesCriados: r.controlesCriados, controlesRemovidos: r.controlesRemovidos };
     });
 }
