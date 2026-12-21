@@ -132,54 +132,63 @@ O título de cada ficha indica o objetivo. `Ler`, quando não repetido, inclui c
 
 ### IN09 — Notas e tempo MIDI
 
-- [ ] **IN09a — Parser e mapa temporal.**
+- [x] **IN09a — Parser e mapa temporal.**
   - **Depende de:** IN03 e ST06. **Arquivos:** criar `midi.mjs`, `tempo-midi.mjs`, `notas.mjs` sob `studio/instrumentos/`, `tests/instrumentos-midi.test.mjs`.
   - **Como:** SMF tipo 0/1 com PPQ, seleção de pista/canal, tempos, compassos, note-on/off, velocidade, CC64 e pitch bend; note-on de velocidade zero é note-off. Tempo padrão anterior ao primeiro evento é 500.000 µs/semínima. Integrar segmentos com precisão racional e arredondar só ao converter o instante absoluto para quadros. Preservar eventos não editáveis e bytes originais. Tipo 2 e divisão SMPTE ficam em leitura protegida com explicação, sem conversão silenciosa. Limitar bytes, eventos e varints antes de alocar; registrar tetos no módulo e testes.
   - **Testes/pronto quando:** pausa inicial, andamento variável, acorde, pedal, eventos simultâneos, running status, truncamento e nota sem fechamento geram resultado ou erro explícito. **Commit:** `(feature) parse midi scores with explicit project time conversion`.
-- [ ] **IN09b — Importar, criar e exportar.**
+  - **Nota:** `studio/instrumentos/midi.mjs` (parser SMF tipo 0/1, limites de bytes/eventos/varints, leitura protegida para tipo 2 e SMPTE), `tempo-midi.mjs` (integração racional em `BigInt`, arredondamento único para quadros), `notas.mjs` e `tests/instrumentos-midi.test.mjs`. Commit `5445ee9`.
+- [x] **IN09b — Importar, criar e exportar.**
   - **Depende de:** IN09a. **Arquivos:** MIDI/notas e editor; criar `tests/instrumentos-midi-roundtrip.test.mjs`.
   - **Como:** ancorar primeira nota; criar partitura manual vazia; exportar com mapa/PPQ escolhidos e preservação de eventos compatíveis. Recurso não representável bloqueia exportação ou exige escolha de simplificar, mantendo cópia anterior. Avisar curvas de altura sem faixa de bend conhecida; não presumir semitons. Controles de canal afetam todas as notas daquele canal, não bends independentes por nota.
   - **Testes/pronto quando:** reimportação conserva ataques até um tick MIDI e controles suportados; mudanças de mapa não deslocam áudio sem comando explícito. **Commit:** `(feature) import and export editable midi performances`.
+  - **Nota:** `studio/instrumentos/midi-exportar.mjs`, `revisoes.mjs` (`importarMidi`, `criarPartituraVazia`), `notas.mjs`, `documento.mjs` e `tests/instrumentos-midi-roundtrip.test.mjs`. Exportação bloqueia sobreposição no mesmo canal/altura com opção explícita de simplificar. Commit `368acaa`.
 
 ### IN13 — Renderizador de instrumentos
 
-- [ ] **IN13a — Contrato e experimento de banco.**
+- [x] **IN13a — Contrato e experimento de banco.**
   - **Depende de:** IN09 e ST11. **Arquivos:** criar `studio/instrumentos/instrumentos.mjs`, `sintese-plano.mjs`, `docs/instrumentos-bancos.md`, `tests/instrumentos-sintese-plano.test.mjs`.
   - **Como:** compilar notas/controles em vozes com ordem estável, envelopes, latência, cauda e orçamento. Provar sampler WAV pequeno; comparar suporte SF2/SFZ por compatibilidade, licença, tamanho e comportamento offline no WebKitGTK. Registrar decisão e subconjunto antes de escolher dependência; falha de formato avançado não bloqueia sampler básico.
   - **Testes/pronto quando:** acordes, pedal e pitch bend respeitam capacidade declarada; polifonia excedida gera erro reproduzível. **Commit:** `(feature) define deterministic instrument synthesis plans and capabilities`.
-- [ ] **IN13b — Executar, importar banco e ouvir notas.**
+  - **Nota:** `studio/instrumentos/instrumentos.mjs`, `sintese-plano.mjs`, `docs/instrumentos-bancos.md` (decisão: sampler WAV próprio sem dependência SF2/SFZ nesta fase) e `tests/instrumentos-sintese-plano.test.mjs`. Polifonia excedida e notas fora da extensão são erros explícitos sem roubo de voz. Commits `10417a6` e `1b6e819` (suporte a revisões manuais).
+- [x] **IN13b — Executar, importar banco e ouvir notas.**
   - **Depende de:** IN13a, ST07 e ST11. **Arquivos:** criar `studio/instrumentos/sintese.js`, `bancos.js`, `tests/instrumentos-sintese.test.mjs`; adicionar dependência somente conforme decisão de IN13a.
   - **Como:** banco local por hash, descarte de vozes e buffers, cancelamento e cache por receita. Um plano para contexto privado e offline, sem hardware MIDI. Preparar três timbres de referência: piano, caixa de música e cordas, com origem/direitos registrados. Habilitar banco próprio apenas nos formatos comprovados; voz de teste não conta como validação de timbre realista.
   - **Testes/pronto quando:** mesma frase nos três timbres renderizada offline; banco ausente e notas fora da extensão são explícitos. Medir alinhamento com impulso/ataque de referência e garantir parada de todas as vozes. **Commit:** `(feature) render and audition local instrument banks`.
+  - **Nota:** `studio/instrumentos/bancos.js`, `sintese-render.mjs`, `sintese.js`, `timbres-referencia.mjs` (três timbres de referência gerados por código para teste: `piano-teste`, `caixa-de-musica-teste` e `cordas-teste`, sem arquivos de terceiros) e `tests/instrumentos-sintese.test.mjs`. Sem escuta física nem homologação em WebKitGTK (pendente para IN18). Commit `33ef499`.
 
 ### IN11 — Piano roll
 
-- [ ] **IN11a — Comandos de notas.**
+- [x] **IN11a — Comandos de notas.**
   - **Depende de:** IN09 e IN13. **Arquivos:** notas/documento e histórico ST06; criar `tests/instrumentos-notas.test.mjs`.
   - **Como:** desenhar, mover, apagar, dividir, unir notas compatíveis, transpor, selecionar por altura e editar velocidade/duração. Validar antes do lote e produzir inversa; manter procedência e IDs nas notas editadas. Unir canais/alturas diferentes exige conversão explícita.
   - **Testes/pronto quando:** corrigir oitava, duplicata e nota ausente; desfazer restaura notas e controles sem tocar fonte bruta. **Commit:** `(feature) add reversible instrument note editing commands`.
-- [ ] **IN11b — Visualização e escuta privada.**
+  - **Nota:** `studio/instrumentos/notas-comandos.mjs`, `revisoes.mjs` e `tests/instrumentos-notas.test.mjs`. Edição de canal preserva ID e procedência (`1b6e819`). Commit `5ad1fa2`.
+- [x] **IN11b — Visualização e escuta privada.**
   - **Depende de:** IN11a e ST05. **Arquivos:** criar `studio/instrumentos/piano-roll.js`; editor/CSS do Studio.
   - **Como:** sobrepor notas e waveform disponível, zoom/seleção sincronizados, edição numérica e teclado, loop de frase e escuta de nota via IN13b. Confiança inferida é textual além de cor. Trocar de tela cancela notas de teste; não altera player nem publicação.
   - **Testes/pronto quando:** mesmos comandos por mouse/teclado; salvar/reabrir conserva correções e vista; cancelar gesto não deixa voz tocando. **Commit:** `(feature) add accessible instrument piano roll and private audition`.
+  - **Nota:** `studio/instrumentos/piano-roll-geometria.mjs`, `piano-roll-desenho.js`, `piano-roll-dom.js`, `piano-roll.js`, `studio/editor.js`, `studio/timeline.js`, `studio/studio.css`, `tests/instrumentos-piano-roll.test.mjs` e caso `IN11b` em `scripts/validar-studio.mjs` (Chromium 145 headless). Commits `aca089b` e `7dd5e7c`. Sem escuta física nem WebKitGTK.
 
 ### IN12 — Interpretação
 
-- [ ] **IN12 — Transformações opcionais.**
+- [x] **IN12 — Transformações opcionais.**
   - **Depende de:** IN11. **Arquivos:** notas/tempo-midi/piano-roll; criar `tests/instrumentos-interpretacao.test.mjs`.
   - **Como:** quantização com força 0…1 em grade escolhida, filtro de notas curtas, legato, pedal e dinâmica por comandos com prévia. Força zero é identidade. Perfil monofônico aponta acordes; escolher voz principal preserva cópia e lista notas removidas, sem ocultá-las. Não substituir microtempo pela grade durante importação.
   - **Testes/pronto quando:** execução neutra conserva quadros; transformação e inversa reconstituem partitura; seleção parcial não muda notas externas. **Commit:** `(feature) preserve and explicitly transform instrument expression`.
+  - **Nota:** domínio puro em `studio/instrumentos/interpretacao.mjs` + `tests/instrumentos-interpretacao.test.mjs` (`f0f2a1a`); painel com prévia visual (fantasmas, removidas riscadas, acordes e faixa de pedal) em `piano-roll-interpretacao.mjs`, `piano-roll-interpretacao.js`, `piano-roll-desenho.js` e `piano-roll.js` (`a1cbe9d`); validado em `tests/instrumentos-piano-roll.test.mjs` e no caso `IN12/IN14` de `scripts/validar-studio.mjs`.
 
 ### IN14 — Troca integral e publicação
 
-- [ ] **IN14a — Receita aplicada ao acompanhamento.**
+- [x] **IN14a — Receita aplicada ao acompanhamento.**
   - **Depende de:** IN11, IN12, IN13 e ST12. **Arquivos:** criar `studio/instrumentos/troca.js`; documento/derivados/comandos.
   - **Como:** nova pista com áudio sintetizado, fonte/receita identificadas e estado original preservado. Escolha explícita entre substituir e dobrar; substituição silencia apenas o alvo original na versão editada. Compensar latência medida, não duração do ataque artístico. Comparar volumes com ajuste de monitoração, sem normalização destrutiva.
   - **Testes/pronto quando:** trocar piano por caixa de música sem duplicar melodia; original/resultado/desfazer mantêm sincronismo e fontes. **Commit:** `(feature) replace instrument stems through reversible render recipes`.
-- [ ] **IN14b — Publicação e recuperação sem banco.**
+  - **Nota:** `studio/instrumentos/troca.mjs`, `troca.js` e `tests/instrumentos-troca.test.mjs` (`82a6203`); painel "Troca de instrumento e receitas" em `studio/instrumentos/piano-roll-troca.js` (`f292678`), com confirmação explícita de clipping (sem normalização). Desvio documentado em `troca.js`: codificação WAV usa PCM16 (`studio/wav.mjs`) por ausência de codificador float/24-bit no Studio.
+- [x] **IN14b — Publicação e recuperação sem banco.**
   - **Depende de:** IN14a, ST13; efeitos adicionais exigem ST10. **Arquivos:** troca/publicação ST12 e testes de publicação.
   - **Como:** publicar WAV ou cena pelo catálogo existente; efeitos já impressos não reaplicam. Salvar projeto conserva notas/receita; sem banco oferece religação para nova síntese, mantendo áudio publicado. Falha de quota/render não substitui versão anterior.
   - **Testes/pronto quando:** reiniciar sem processador/banco, tocar faixa/cena/SFX e reabrir edição de notas. **Commit:** `(feature) publish instrument replacements independently of synthesis assets`.
+  - **Nota:** `diagnosticarRecuperacao` e `planejarReligacao` em `studio/instrumentos/troca.mjs`, `religar` em `troca.js` e `tests/instrumentos-publicacao.test.mjs` (`d7210a6`); UI de religação e alerta de receita sem banco em `piano-roll-troca.js` (`f292678`, `e1ad57b`). Verificação final da Fase 2: `npm run typecheck` (0 erros), `npm test` (619 aprovados, 0 falhas, 2 pulados intencionalmente) e `node scripts/validar-studio.mjs` (11/11 no Chromium 145 headless, 0 erros de página). Escuta física e Mesa/WebKitGTK seguem pendentes.
 
 ## Fase 3 — Pesquisa e processador opcional
 
