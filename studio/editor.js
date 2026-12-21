@@ -350,7 +350,11 @@ function atualizarTimeline(slot, corpo, signal) {
                 return { originalSampleRate: r.variante.originalSampleRate, channels: r.variante.channels, originalFrames: r.variante.originalFrames, canais: r.variante.canais };
             },
         }),
-        painelPianoRoll: (args) => montarPianoRoll({ ...args, escuta: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).escuta }),
+        painelPianoRoll: (args) => montarPianoRoll({
+            ...args,
+            escuta: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).escuta,
+            registroMidias: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).registroMidias,
+        }),
         medicao: { lerPicos: () => montagemAtual?.transporte.lerPicos() ?? null },
         reproducao: {
             tocar: () => montagemAtual?.reproducao.tocar() ?? Promise.resolve(null),

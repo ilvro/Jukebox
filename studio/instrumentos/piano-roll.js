@@ -29,6 +29,7 @@ import { criarPartituraVazia, criarRevisaoManual, importarMidi } from './revisoe
 import { aplicarInterpretacao, criarCopiaMonofonica } from './interpretacao.mjs';
 import { montarPainelInterpretacao } from './piano-roll-interpretacao.js';
 import { intervalosDePedal } from './piano-roll-interpretacao.mjs';
+import { montarPainelTroca } from './piano-roll-troca.js';
 import { ANTECEDENCIA_ESCUTA_SEGUNDOS, criarSintetizador } from './sintese.js';
 import { IDS_TIMBRES_REFERENCIA } from './timbres-referencia.mjs';
 import {
@@ -65,6 +66,7 @@ import {
  * @typedef {import('./notas-comandos.mjs').ComandoNotas} ComandoNotas
  * @typedef {import('../timeline.js').ArgsPainelPianoRoll & {
  *   escuta: ReturnType<typeof import('../escuta.js').criarEscutaPrivada> | null,
+ *   registroMidias?: ReturnType<typeof import('../midias.js').criarRegistroMidias> | null,
  *   baixar?: (bytes: Uint8Array, nome: string) => void,
  * }} OpcoesPianoRoll
  */
@@ -309,7 +311,8 @@ export function montarPianoRoll(opcoes) {
     atalhos.append(el('summary', 'studio__pr-atalhos-resumo', 'Atalhos do piano roll'), listaAtalhos);
 
     const slotInterp = el('div', 'studio__pr-interp-slot');
-    corpo.append(barra1, barra2, aviso, grelha, info, slotInterp, form, atalhos);
+    const slotTroca = el('div', 'studio__pr-troca-slot');
+    corpo.append(barra1, barra2, aviso, grelha, info, slotInterp, slotTroca, form, atalhos);
 
     // ---------- leitura do documento ----------
 
@@ -446,7 +449,6 @@ export function montarPianoRoll(opcoes) {
     let ctrlNotas = new AbortController();
 
     function obterSintetizador() {
-        if (!opcoes.escuta) return null;
         if (!sint) {
             banco = criarBancoLocal();
             sint = criarSintetizador({ banco, escuta: opcoes.escuta });
@@ -749,6 +751,7 @@ export function montarPianoRoll(opcoes) {
             }
         }
         renderizarFormulario();
+        troca.atualizar();
     }
 
     function renderizarFormulario() {
@@ -959,6 +962,34 @@ export function montarPianoRoll(opcoes) {
             renderizarControles();
             agendar();
             return true;
+        },
+    });
+
+    // ---------- troca de instrumento e religação (IN14a / IN14b) ----------
+
+    const troca = montarPainelTroca({
+        host: slotTroca,
+        signal,
+        obterProjeto: () => projeto,
+        obterScoreId: () => scoreId,
+        obterTimbre: () => ({
+            id: timbre,
+            rotulo: ROTULOS_TIMBRE[timbre] ?? timbre,
+            garantirHash: () => {
+                obterSintetizador();
+                return hashDoTimbre();
+            },
+        }),
+        obterSintetizador,
+        listarBancos: () => banco ? banco.listar() : [],
+        registroMidias: opcoes.registroMidias ?? null,
+        sessao: /** @type {any} */ (sessao),
+        podeEditar: () => podeEditarDocumento(),
+        aoConcluir: (novoDoc, texto) => {
+            projeto = novoDoc;
+            mensagem(texto);
+            renderizarControles();
+            agendar();
         },
     });
 
@@ -1456,6 +1487,7 @@ export function montarPianoRoll(opcoes) {
         if (destruido) return;
         persistirAgora();
         pararEscuta();
+        troca.cancelar();
         destruido = true;
         if (rafId) cancelAnimationFrame(rafId);
         rafId = 0;

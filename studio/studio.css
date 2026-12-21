@@ -1661,3 +1661,105 @@
 .studio .studio__pr-btn--primario:hover:not(:disabled) {
     background: color-mix(in srgb, var(--pr-selecao) 34%, var(--pr-fundo));
 }
+
+/* Painel de troca de instrumento e receitas (IN14a / IN14b) */
+.studio .studio__pr-troca {
+    border-top: 1px solid var(--pr-borda);
+    background: color-mix(in srgb, var(--pr-superficie) 70%, transparent);
+}
+
+.studio .studio__pr-troca-resumo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 6px 8px;
+    cursor: pointer;
+    font-size: 0.8rem;
+}
+
+.studio .studio__pr-troca-resumo:focus-visible {
+    outline: 2px solid var(--mc-foco, #7ab7ff);
+    outline-offset: -2px;
+}
+
+.studio .studio__pr-troca-resumo [data-alerta="1"] {
+    color: var(--pr-nota-inferida);
+    opacity: 1;
+    font-weight: 600;
+}
+
+.studio .studio__pr-troca-corpo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 8px 8px;
+    border-top: 1px solid var(--pr-borda);
+}
+
+.studio .studio__pr-troca-status {
+    margin: 0;
+    font-size: 0.78rem;
+    opacity: 0.88;
+}
+
+.studio .studio__pr-troca-status:empty {
+    display: none;
+}
+
+.studio .studio__pr-troca-status[data-erro="1"] {
+    color: var(--pr-erro);
+    opacity: 1;
+}
+
+.studio .studio__pr-troca-subtitulo {
+    font-size: 0.75rem;
+    font-weight: 600;
+    opacity: 0.78;
+}
+
+.studio .studio__pr-troca-receitas {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.studio .studio__pr-troca-vazio {
+    font-size: 0.76rem;
+    opacity: 0.7;
+}
+
+.studio .studio__pr-troca-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--pr-borda);
+    background: var(--pr-fundo);
+}
+
+.studio .studio__pr-troca-item-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 16em;
+    font-size: 0.78rem;
+}
+
+.studio .studio__pr-troca-item-detalhe {
+    font-size: 0.74rem;
+    opacity: 0.75;
+}
+
+.studio .studio__pr-troca-item-alerta {
+    margin: 2px 0 0;
+    font-size: 0.75rem;
+    color: var(--pr-nota-inferida);
+}
