@@ -1,0 +1,758 @@
+{
+  "geradorVersao": 1,
+  "seed": 20261213,
+  "prng": "mulberry32",
+  "origemDoAudio": "sintetizado integralmente por scripts/gerar-fixtures-instrumentos.mjs; sem bancos, amostras ou modelos externos",
+  "bpm": 120,
+  "compasso": "4/4",
+  "compassos": 8,
+  "duracaoSegundos": 16,
+  "silencioInicialSegundos": 0.5,
+  "caudaSegundos": 4,
+  "rt60Segundos": 2.5,
+  "conversaoParaQuadros": "startFrame = round(batida * 0,5 * taxa) + offsetFrames; durationFrames = round((batida + dur) * 0,5 * taxa) - round(batida * 0,5 * taxa)",
+  "stems": [
+    {
+      "id": "baixo",
+      "nome": "Baixo",
+      "canais": 1,
+      "sintese": {
+        "canalMidi": 1
+      }
+    },
+    {
+      "id": "piano",
+      "nome": "Piano (acordes com pedal sustentado)",
+      "canais": 2,
+      "sintese": {
+        "canalMidi": 0,
+        "pedal": "CC64 desce no início de cada compasso e sobe 0,25 batida antes do fim; o release da nota dura até a subida do pedal"
+      }
+    },
+    {
+      "id": "linha-vibrato",
+      "nome": "Linha com vibrato",
+      "canais": 1,
+      "sintese": {
+        "canalMidi": 2,
+        "vibrato": "senoidal de 5,5 Hz, profundidade de 30 cents, rampa de 0,4 s; faz parte da síntese da nota, não é controle da partitura"
+      }
+    },
+    {
+      "id": "bateria",
+      "nome": "Bateria (kick 36, caixa 38, chimbal 42)",
+      "canais": 1,
+      "sintese": {
+        "canalMidi": 9
+      }
+    },
+    {
+      "id": "ambiente",
+      "nome": "Ambiente/pad",
+      "canais": 2,
+      "sintese": {
+        "canalMidi": 3,
+        "vozes": "duas vozes por altura, +-7 cents, abertas no estéreo; tremolo de 0,2 Hz"
+      }
+    },
+    {
+      "id": "sobreposicao",
+      "nome": "Sobreposição difícil (duas vozes próximas)",
+      "canais": 1,
+      "sintese": {
+        "canalMidi": [
+          4,
+          5
+        ],
+        "vozB": {
+          "detuneCents": 12
+        },
+        "nota": "Voz A (canal 4, harmônicos ímpares) e voz B (canal 5, todos os harmônicos); semitom afastadas no início, em uníssono (B +12 cents) a partir da batida 18."
+      }
+    }
+  ],
+  "midi": {
+    "piano.mid": {
+      "origem": "seca-48000/piano",
+      "ppq": 480,
+      "bytes": 517,
+      "sha256": "6844dd9b90c23970f7af6eb60ba6e54c1246dd3de7430ead2b42eb20a735d3bc"
+    }
+  },
+  "variantes": {
+    "seca-48000": {
+      "descricao": "Cena seca de 16 s a 48 kHz.",
+      "sampleRate": 48000,
+      "offsetFrames": 0,
+      "quadros": 768000,
+      "reverb": false,
+      "stems": {
+        "baixo": {
+          "notas": [
+            {"id":"baixo-1","startFrame":0,"durationFrames":36000,"pitch":33,"velocity":101,"channel":1},
+            {"id":"baixo-2","startFrame":48000,"durationFrames":36000,"pitch":33,"velocity":85,"channel":1},
+            {"id":"baixo-3","startFrame":96000,"durationFrames":36000,"pitch":29,"velocity":92,"channel":1},
+            {"id":"baixo-4","startFrame":144000,"durationFrames":36000,"pitch":29,"velocity":98,"channel":1},
+            {"id":"baixo-5","startFrame":192000,"durationFrames":36000,"pitch":36,"velocity":95,"channel":1},
+            {"id":"baixo-6","startFrame":240000,"durationFrames":36000,"pitch":36,"velocity":83,"channel":1},
+            {"id":"baixo-7","startFrame":288000,"durationFrames":36000,"pitch":31,"velocity":105,"channel":1},
+            {"id":"baixo-8","startFrame":336000,"durationFrames":36000,"pitch":31,"velocity":96,"channel":1},
+            {"id":"baixo-9","startFrame":384000,"durationFrames":36000,"pitch":33,"velocity":105,"channel":1},
+            {"id":"baixo-10","startFrame":432000,"durationFrames":36000,"pitch":33,"velocity":92,"channel":1},
+            {"id":"baixo-11","startFrame":480000,"durationFrames":36000,"pitch":29,"velocity":107,"channel":1},
+            {"id":"baixo-12","startFrame":528000,"durationFrames":36000,"pitch":29,"velocity":92,"channel":1},
+            {"id":"baixo-13","startFrame":576000,"durationFrames":36000,"pitch":36,"velocity":103,"channel":1},
+            {"id":"baixo-14","startFrame":624000,"durationFrames":36000,"pitch":36,"velocity":87,"channel":1},
+            {"id":"baixo-15","startFrame":672000,"durationFrames":36000,"pitch":31,"velocity":107,"channel":1},
+            {"id":"baixo-16","startFrame":720000,"durationFrames":36000,"pitch":31,"velocity":83,"channel":1}
+          ],
+          "controles": []
+        },
+        "piano": {
+          "notas": [
+            {"id":"piano-1","startFrame":0,"durationFrames":48000,"pitch":45,"velocity":83,"channel":0},
+            {"id":"piano-2","startFrame":0,"durationFrames":48000,"pitch":57,"velocity":72,"channel":0},
+            {"id":"piano-3","startFrame":0,"durationFrames":48000,"pitch":60,"velocity":76,"channel":0},
+            {"id":"piano-4","startFrame":0,"durationFrames":48000,"pitch":64,"velocity":83,"channel":0},
+            {"id":"piano-5","startFrame":96000,"durationFrames":48000,"pitch":41,"velocity":86,"channel":0},
+            {"id":"piano-6","startFrame":96000,"durationFrames":48000,"pitch":53,"velocity":71,"channel":0},
+            {"id":"piano-7","startFrame":96000,"durationFrames":48000,"pitch":57,"velocity":84,"channel":0},
+            {"id":"piano-8","startFrame":96000,"durationFrames":48000,"pitch":60,"velocity":87,"channel":0},
+            {"id":"piano-9","startFrame":192000,"durationFrames":48000,"pitch":48,"velocity":78,"channel":0},
+            {"id":"piano-10","startFrame":192000,"durationFrames":48000,"pitch":55,"velocity":89,"channel":0},
+            {"id":"piano-11","startFrame":192000,"durationFrames":48000,"pitch":60,"velocity":74,"channel":0},
+            {"id":"piano-12","startFrame":192000,"durationFrames":48000,"pitch":64,"velocity":80,"channel":0},
+            {"id":"piano-13","startFrame":288000,"durationFrames":48000,"pitch":43,"velocity":85,"channel":0},
+            {"id":"piano-14","startFrame":288000,"durationFrames":48000,"pitch":55,"velocity":70,"channel":0},
+            {"id":"piano-15","startFrame":288000,"durationFrames":48000,"pitch":59,"velocity":72,"channel":0},
+            {"id":"piano-16","startFrame":288000,"durationFrames":48000,"pitch":62,"velocity":78,"channel":0},
+            {"id":"piano-17","startFrame":384000,"durationFrames":24000,"pitch":45,"velocity":80,"channel":0},
+            {"id":"piano-18","startFrame":384000,"durationFrames":24000,"pitch":57,"velocity":73,"channel":0},
+            {"id":"piano-19","startFrame":384000,"durationFrames":24000,"pitch":60,"velocity":85,"channel":0},
+            {"id":"piano-20","startFrame":384000,"durationFrames":24000,"pitch":64,"velocity":76,"channel":0},
+            {"id":"piano-21","startFrame":432000,"durationFrames":12000,"pitch":69,"velocity":69,"channel":0},
+            {"id":"piano-22","startFrame":444000,"durationFrames":12000,"pitch":72,"velocity":76,"channel":0},
+            {"id":"piano-23","startFrame":456000,"durationFrames":12000,"pitch":76,"velocity":64,"channel":0},
+            {"id":"piano-24","startFrame":468000,"durationFrames":12000,"pitch":72,"velocity":77,"channel":0},
+            {"id":"piano-25","startFrame":480000,"durationFrames":24000,"pitch":41,"velocity":70,"channel":0},
+            {"id":"piano-26","startFrame":480000,"durationFrames":24000,"pitch":53,"velocity":89,"channel":0},
+            {"id":"piano-27","startFrame":480000,"durationFrames":24000,"pitch":57,"velocity":79,"channel":0},
+            {"id":"piano-28","startFrame":480000,"durationFrames":24000,"pitch":60,"velocity":81,"channel":0},
+            {"id":"piano-29","startFrame":528000,"durationFrames":12000,"pitch":65,"velocity":76,"channel":0},
+            {"id":"piano-30","startFrame":540000,"durationFrames":12000,"pitch":69,"velocity":77,"channel":0},
+            {"id":"piano-31","startFrame":552000,"durationFrames":12000,"pitch":72,"velocity":67,"channel":0},
+            {"id":"piano-32","startFrame":564000,"durationFrames":12000,"pitch":69,"velocity":72,"channel":0},
+            {"id":"piano-33","startFrame":576000,"durationFrames":24000,"pitch":48,"velocity":74,"channel":0},
+            {"id":"piano-34","startFrame":576000,"durationFrames":24000,"pitch":55,"velocity":81,"channel":0},
+            {"id":"piano-35","startFrame":576000,"durationFrames":24000,"pitch":60,"velocity":72,"channel":0},
+            {"id":"piano-36","startFrame":576000,"durationFrames":24000,"pitch":64,"velocity":87,"channel":0},
+            {"id":"piano-37","startFrame":624000,"durationFrames":12000,"pitch":67,"velocity":69,"channel":0},
+            {"id":"piano-38","startFrame":636000,"durationFrames":12000,"pitch":72,"velocity":67,"channel":0},
+            {"id":"piano-39","startFrame":648000,"durationFrames":12000,"pitch":76,"velocity":73,"channel":0},
+            {"id":"piano-40","startFrame":660000,"durationFrames":12000,"pitch":72,"velocity":67,"channel":0},
+            {"id":"piano-41","startFrame":672000,"durationFrames":24000,"pitch":43,"velocity":71,"channel":0},
+            {"id":"piano-42","startFrame":672000,"durationFrames":24000,"pitch":55,"velocity":81,"channel":0},
+            {"id":"piano-43","startFrame":672000,"durationFrames":24000,"pitch":59,"velocity":79,"channel":0},
+            {"id":"piano-44","startFrame":672000,"durationFrames":24000,"pitch":62,"velocity":80,"channel":0},
+            {"id":"piano-45","startFrame":720000,"durationFrames":12000,"pitch":67,"velocity":65,"channel":0},
+            {"id":"piano-46","startFrame":732000,"durationFrames":12000,"pitch":71,"velocity":67,"channel":0},
+            {"id":"piano-47","startFrame":744000,"durationFrames":12000,"pitch":74,"velocity":68,"channel":0},
+            {"id":"piano-48","startFrame":756000,"durationFrames":12000,"pitch":71,"velocity":80,"channel":0}
+          ],
+          "controles": [
+            {"type":"cc","controller":64,"frame":0,"value":127},
+            {"type":"cc","controller":64,"frame":90000,"value":0},
+            {"type":"cc","controller":64,"frame":96000,"value":127},
+            {"type":"cc","controller":64,"frame":186000,"value":0},
+            {"type":"cc","controller":64,"frame":192000,"value":127},
+            {"type":"cc","controller":64,"frame":282000,"value":0},
+            {"type":"cc","controller":64,"frame":288000,"value":127},
+            {"type":"cc","controller":64,"frame":378000,"value":0},
+            {"type":"cc","controller":64,"frame":384000,"value":127},
+            {"type":"cc","controller":64,"frame":474000,"value":0},
+            {"type":"cc","controller":64,"frame":480000,"value":127},
+            {"type":"cc","controller":64,"frame":570000,"value":0},
+            {"type":"cc","controller":64,"frame":576000,"value":127},
+            {"type":"cc","controller":64,"frame":666000,"value":0},
+            {"type":"cc","controller":64,"frame":672000,"value":127},
+            {"type":"cc","controller":64,"frame":762000,"value":0}
+          ]
+        },
+        "linha-vibrato": {
+          "notas": [
+            {"id":"linha-1","startFrame":0,"durationFrames":72000,"pitch":76,"velocity":87,"channel":2},
+            {"id":"linha-2","startFrame":72000,"durationFrames":24000,"pitch":74,"velocity":93,"channel":2},
+            {"id":"linha-3","startFrame":96000,"durationFrames":48000,"pitch":72,"velocity":94,"channel":2},
+            {"id":"linha-4","startFrame":144000,"durationFrames":48000,"pitch":69,"velocity":86,"channel":2},
+            {"id":"linha-5","startFrame":192000,"durationFrames":72000,"pitch":72,"velocity":95,"channel":2},
+            {"id":"linha-6","startFrame":264000,"durationFrames":24000,"pitch":76,"velocity":94,"channel":2},
+            {"id":"linha-7","startFrame":288000,"durationFrames":96000,"pitch":74,"velocity":97,"channel":2},
+            {"id":"linha-8","startFrame":384000,"durationFrames":48000,"pitch":76,"velocity":94,"channel":2},
+            {"id":"linha-9","startFrame":432000,"durationFrames":48000,"pitch":81,"velocity":97,"channel":2},
+            {"id":"linha-10","startFrame":480000,"durationFrames":72000,"pitch":77,"velocity":98,"channel":2},
+            {"id":"linha-11","startFrame":552000,"durationFrames":24000,"pitch":76,"velocity":89,"channel":2},
+            {"id":"linha-12","startFrame":576000,"durationFrames":48000,"pitch":79,"velocity":96,"channel":2},
+            {"id":"linha-13","startFrame":624000,"durationFrames":48000,"pitch":76,"velocity":90,"channel":2},
+            {"id":"linha-14","startFrame":672000,"durationFrames":72000,"pitch":74,"velocity":92,"channel":2},
+            {"id":"linha-15","startFrame":744000,"durationFrames":24000,"pitch":71,"velocity":90,"channel":2}
+          ],
+          "controles": []
+        },
+        "bateria": {
+          "notas": [
+            {"id":"bateria-1","startFrame":0,"durationFrames":6000,"pitch":36,"velocity":102,"channel":9},
+            {"id":"bateria-2","startFrame":0,"durationFrames":6000,"pitch":42,"velocity":85,"channel":9},
+            {"id":"bateria-3","startFrame":12000,"durationFrames":6000,"pitch":42,"velocity":62,"channel":9},
+            {"id":"bateria-4","startFrame":24000,"durationFrames":6000,"pitch":38,"velocity":102,"channel":9},
+            {"id":"bateria-5","startFrame":24000,"durationFrames":6000,"pitch":42,"velocity":84,"channel":9},
+            {"id":"bateria-6","startFrame":36000,"durationFrames":6000,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-7","startFrame":48000,"durationFrames":6000,"pitch":36,"velocity":103,"channel":9},
+            {"id":"bateria-8","startFrame":48000,"durationFrames":6000,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-9","startFrame":60000,"durationFrames":6000,"pitch":42,"velocity":66,"channel":9},
+            {"id":"bateria-10","startFrame":72000,"durationFrames":6000,"pitch":38,"velocity":97,"channel":9},
+            {"id":"bateria-11","startFrame":72000,"durationFrames":6000,"pitch":42,"velocity":88,"channel":9},
+            {"id":"bateria-12","startFrame":84000,"durationFrames":6000,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-13","startFrame":96000,"durationFrames":6000,"pitch":36,"velocity":105,"channel":9},
+            {"id":"bateria-14","startFrame":96000,"durationFrames":6000,"pitch":42,"velocity":82,"channel":9},
+            {"id":"bateria-15","startFrame":108000,"durationFrames":6000,"pitch":42,"velocity":60,"channel":9},
+            {"id":"bateria-16","startFrame":120000,"durationFrames":6000,"pitch":38,"velocity":102,"channel":9},
+            {"id":"bateria-17","startFrame":120000,"durationFrames":6000,"pitch":42,"velocity":76,"channel":9},
+            {"id":"bateria-18","startFrame":132000,"durationFrames":6000,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-19","startFrame":144000,"durationFrames":6000,"pitch":36,"velocity":107,"channel":9},
+            {"id":"bateria-20","startFrame":144000,"durationFrames":6000,"pitch":42,"velocity":85,"channel":9},
+            {"id":"bateria-21","startFrame":156000,"durationFrames":6000,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-22","startFrame":168000,"durationFrames":6000,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-23","startFrame":168000,"durationFrames":6000,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-24","startFrame":180000,"durationFrames":6000,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-25","startFrame":192000,"durationFrames":6000,"pitch":36,"velocity":108,"channel":9},
+            {"id":"bateria-26","startFrame":192000,"durationFrames":6000,"pitch":42,"velocity":87,"channel":9},
+            {"id":"bateria-27","startFrame":204000,"durationFrames":6000,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-28","startFrame":216000,"durationFrames":6000,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-29","startFrame":216000,"durationFrames":6000,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-30","startFrame":228000,"durationFrames":6000,"pitch":42,"velocity":66,"channel":9},
+            {"id":"bateria-31","startFrame":240000,"durationFrames":6000,"pitch":36,"velocity":109,"channel":9},
+            {"id":"bateria-32","startFrame":240000,"durationFrames":6000,"pitch":42,"velocity":77,"channel":9},
+            {"id":"bateria-33","startFrame":252000,"durationFrames":6000,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-34","startFrame":264000,"durationFrames":6000,"pitch":38,"velocity":96,"channel":9},
+            {"id":"bateria-35","startFrame":264000,"durationFrames":6000,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-36","startFrame":276000,"durationFrames":6000,"pitch":42,"velocity":63,"channel":9},
+            {"id":"bateria-37","startFrame":288000,"durationFrames":6000,"pitch":36,"velocity":105,"channel":9},
+            {"id":"bateria-38","startFrame":288000,"durationFrames":6000,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-39","startFrame":300000,"durationFrames":6000,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-40","startFrame":312000,"durationFrames":6000,"pitch":38,"velocity":104,"channel":9},
+            {"id":"bateria-41","startFrame":312000,"durationFrames":6000,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-42","startFrame":324000,"durationFrames":6000,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-43","startFrame":336000,"durationFrames":6000,"pitch":36,"velocity":106,"channel":9},
+            {"id":"bateria-44","startFrame":336000,"durationFrames":6000,"pitch":42,"velocity":87,"channel":9},
+            {"id":"bateria-45","startFrame":348000,"durationFrames":6000,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-46","startFrame":360000,"durationFrames":6000,"pitch":38,"velocity":97,"channel":9},
+            {"id":"bateria-47","startFrame":360000,"durationFrames":6000,"pitch":42,"velocity":88,"channel":9},
+            {"id":"bateria-48","startFrame":372000,"durationFrames":6000,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-49","startFrame":384000,"durationFrames":6000,"pitch":36,"velocity":107,"channel":9},
+            {"id":"bateria-50","startFrame":384000,"durationFrames":6000,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-51","startFrame":396000,"durationFrames":6000,"pitch":42,"velocity":58,"channel":9},
+            {"id":"bateria-52","startFrame":408000,"durationFrames":6000,"pitch":38,"velocity":100,"channel":9},
+            {"id":"bateria-53","startFrame":408000,"durationFrames":6000,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-54","startFrame":420000,"durationFrames":6000,"pitch":42,"velocity":64,"channel":9},
+            {"id":"bateria-55","startFrame":432000,"durationFrames":6000,"pitch":36,"velocity":107,"channel":9},
+            {"id":"bateria-56","startFrame":432000,"durationFrames":6000,"pitch":42,"velocity":82,"channel":9},
+            {"id":"bateria-57","startFrame":444000,"durationFrames":6000,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-58","startFrame":456000,"durationFrames":6000,"pitch":38,"velocity":104,"channel":9},
+            {"id":"bateria-59","startFrame":456000,"durationFrames":6000,"pitch":42,"velocity":86,"channel":9},
+            {"id":"bateria-60","startFrame":468000,"durationFrames":6000,"pitch":36,"velocity":103,"channel":9},
+            {"id":"bateria-61","startFrame":468000,"durationFrames":6000,"pitch":42,"velocity":60,"channel":9},
+            {"id":"bateria-62","startFrame":480000,"durationFrames":6000,"pitch":36,"velocity":110,"channel":9},
+            {"id":"bateria-63","startFrame":480000,"durationFrames":6000,"pitch":42,"velocity":85,"channel":9},
+            {"id":"bateria-64","startFrame":492000,"durationFrames":6000,"pitch":42,"velocity":58,"channel":9},
+            {"id":"bateria-65","startFrame":504000,"durationFrames":6000,"pitch":38,"velocity":101,"channel":9},
+            {"id":"bateria-66","startFrame":504000,"durationFrames":6000,"pitch":42,"velocity":80,"channel":9},
+            {"id":"bateria-67","startFrame":516000,"durationFrames":6000,"pitch":42,"velocity":63,"channel":9},
+            {"id":"bateria-68","startFrame":528000,"durationFrames":6000,"pitch":36,"velocity":102,"channel":9},
+            {"id":"bateria-69","startFrame":528000,"durationFrames":6000,"pitch":42,"velocity":88,"channel":9},
+            {"id":"bateria-70","startFrame":540000,"durationFrames":6000,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-71","startFrame":552000,"durationFrames":6000,"pitch":38,"velocity":97,"channel":9},
+            {"id":"bateria-72","startFrame":552000,"durationFrames":6000,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-73","startFrame":564000,"durationFrames":6000,"pitch":36,"velocity":106,"channel":9},
+            {"id":"bateria-74","startFrame":564000,"durationFrames":6000,"pitch":42,"velocity":64,"channel":9},
+            {"id":"bateria-75","startFrame":576000,"durationFrames":6000,"pitch":36,"velocity":100,"channel":9},
+            {"id":"bateria-76","startFrame":576000,"durationFrames":6000,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-77","startFrame":588000,"durationFrames":6000,"pitch":42,"velocity":66,"channel":9},
+            {"id":"bateria-78","startFrame":600000,"durationFrames":6000,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-79","startFrame":600000,"durationFrames":6000,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-80","startFrame":612000,"durationFrames":6000,"pitch":42,"velocity":56,"channel":9},
+            {"id":"bateria-81","startFrame":624000,"durationFrames":6000,"pitch":36,"velocity":100,"channel":9},
+            {"id":"bateria-82","startFrame":624000,"durationFrames":6000,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-83","startFrame":636000,"durationFrames":6000,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-84","startFrame":648000,"durationFrames":6000,"pitch":38,"velocity":104,"channel":9},
+            {"id":"bateria-85","startFrame":648000,"durationFrames":6000,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-86","startFrame":660000,"durationFrames":6000,"pitch":36,"velocity":104,"channel":9},
+            {"id":"bateria-87","startFrame":660000,"durationFrames":6000,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-88","startFrame":672000,"durationFrames":6000,"pitch":36,"velocity":103,"channel":9},
+            {"id":"bateria-89","startFrame":672000,"durationFrames":6000,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-90","startFrame":684000,"durationFrames":6000,"pitch":42,"velocity":62,"channel":9},
+            {"id":"bateria-91","startFrame":696000,"durationFrames":6000,"pitch":38,"velocity":98,"channel":9},
+            {"id":"bateria-92","startFrame":696000,"durationFrames":6000,"pitch":42,"velocity":76,"channel":9},
+            {"id":"bateria-93","startFrame":708000,"durationFrames":6000,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-94","startFrame":720000,"durationFrames":6000,"pitch":36,"velocity":110,"channel":9},
+            {"id":"bateria-95","startFrame":720000,"durationFrames":6000,"pitch":42,"velocity":81,"channel":9},
+            {"id":"bateria-96","startFrame":732000,"durationFrames":6000,"pitch":42,"velocity":68,"channel":9},
+            {"id":"bateria-97","startFrame":744000,"durationFrames":6000,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-98","startFrame":744000,"durationFrames":6000,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-99","startFrame":756000,"durationFrames":6000,"pitch":36,"velocity":105,"channel":9},
+            {"id":"bateria-100","startFrame":756000,"durationFrames":6000,"pitch":42,"velocity":64,"channel":9}
+          ],
+          "controles": []
+        },
+        "ambiente": {
+          "notas": [
+            {"id":"ambiente-1","startFrame":0,"durationFrames":192000,"pitch":57,"velocity":70,"channel":3},
+            {"id":"ambiente-2","startFrame":0,"durationFrames":192000,"pitch":60,"velocity":70,"channel":3},
+            {"id":"ambiente-3","startFrame":0,"durationFrames":192000,"pitch":64,"velocity":70,"channel":3},
+            {"id":"ambiente-4","startFrame":192000,"durationFrames":192000,"pitch":55,"velocity":70,"channel":3},
+            {"id":"ambiente-5","startFrame":192000,"durationFrames":192000,"pitch":60,"velocity":70,"channel":3},
+            {"id":"ambiente-6","startFrame":192000,"durationFrames":192000,"pitch":64,"velocity":70,"channel":3},
+            {"id":"ambiente-7","startFrame":384000,"durationFrames":192000,"pitch":53,"velocity":70,"channel":3},
+            {"id":"ambiente-8","startFrame":384000,"durationFrames":192000,"pitch":57,"velocity":70,"channel":3},
+            {"id":"ambiente-9","startFrame":384000,"durationFrames":192000,"pitch":60,"velocity":70,"channel":3},
+            {"id":"ambiente-10","startFrame":576000,"durationFrames":192000,"pitch":55,"velocity":70,"channel":3},
+            {"id":"ambiente-11","startFrame":576000,"durationFrames":192000,"pitch":59,"velocity":70,"channel":3},
+            {"id":"ambiente-12","startFrame":576000,"durationFrames":192000,"pitch":62,"velocity":70,"channel":3}
+          ],
+          "controles": []
+        },
+        "sobreposicao": {
+          "notas": [
+            {"id":"sobreposicao-1","startFrame":0,"durationFrames":192000,"pitch":64,"velocity":90,"channel":4},
+            {"id":"sobreposicao-2","startFrame":48000,"durationFrames":144000,"pitch":65,"velocity":90,"channel":5},
+            {"id":"sobreposicao-3","startFrame":192000,"durationFrames":192000,"pitch":62,"velocity":90,"channel":4},
+            {"id":"sobreposicao-4","startFrame":240000,"durationFrames":144000,"pitch":63,"velocity":90,"channel":5},
+            {"id":"sobreposicao-5","startFrame":384000,"durationFrames":192000,"pitch":64,"velocity":90,"channel":4},
+            {"id":"sobreposicao-6","startFrame":432000,"durationFrames":144000,"pitch":64,"velocity":90,"channel":5},
+            {"id":"sobreposicao-7","startFrame":576000,"durationFrames":192000,"pitch":62,"velocity":90,"channel":4},
+            {"id":"sobreposicao-8","startFrame":624000,"durationFrames":144000,"pitch":62,"velocity":90,"channel":5}
+          ],
+          "controles": []
+        }
+      },
+      "arquivos": {
+        "baixo.wav": {
+          "canais": 1,
+          "quadros": 768000,
+          "sha256": "071b8d158717d601cd4c4ed15c9c611aa75560351c77cbcc4d56386b7a3b5a54"
+        },
+        "piano.wav": {
+          "canais": 2,
+          "quadros": 768000,
+          "sha256": "8d8f89623e7405a89087a86dd5e5682867b95288d99446c5b7be7a9ecbf1cb8f"
+        },
+        "linha-vibrato.wav": {
+          "canais": 1,
+          "quadros": 768000,
+          "sha256": "128dd202d8bc9fce7359883a9feea9307f52993aa628e147142c667ddc520629"
+        },
+        "bateria.wav": {
+          "canais": 1,
+          "quadros": 768000,
+          "sha256": "d1e76705fcfa78416695d4e1259871de6f870b0985f0e2e2662694bb210be052"
+        },
+        "ambiente.wav": {
+          "canais": 2,
+          "quadros": 768000,
+          "sha256": "c9b0a441e82b325086dea0411641f3961f8546ce22580ea6370a63e9d5df9a25"
+        },
+        "sobreposicao.wav": {
+          "canais": 1,
+          "quadros": 768000,
+          "sha256": "cc5f69e3a36a9248606af9d7dfae855392412715d251beadc015b75daf4c59fa"
+        },
+        "soma.wav": {
+          "canais": 2,
+          "quadros": 768000,
+          "sha256": "78d8e105ed35d72970346969de2efe48164007454fdf9a59b8e6a6c1676ea895"
+        }
+      }
+    },
+    "seca-44100": {
+      "descricao": "Mesma partitura sintetizada diretamente a 44,1 kHz (705.600 quadros).",
+      "sampleRate": 44100,
+      "offsetFrames": 0,
+      "quadros": 705600,
+      "reverb": false,
+      "stems": {
+        "baixo": {
+          "notas": [
+            {"id":"baixo-1","startFrame":0,"durationFrames":33075,"pitch":33,"velocity":101,"channel":1},
+            {"id":"baixo-2","startFrame":44100,"durationFrames":33075,"pitch":33,"velocity":85,"channel":1},
+            {"id":"baixo-3","startFrame":88200,"durationFrames":33075,"pitch":29,"velocity":92,"channel":1},
+            {"id":"baixo-4","startFrame":132300,"durationFrames":33075,"pitch":29,"velocity":98,"channel":1},
+            {"id":"baixo-5","startFrame":176400,"durationFrames":33075,"pitch":36,"velocity":95,"channel":1},
+            {"id":"baixo-6","startFrame":220500,"durationFrames":33075,"pitch":36,"velocity":83,"channel":1},
+            {"id":"baixo-7","startFrame":264600,"durationFrames":33075,"pitch":31,"velocity":105,"channel":1},
+            {"id":"baixo-8","startFrame":308700,"durationFrames":33075,"pitch":31,"velocity":96,"channel":1},
+            {"id":"baixo-9","startFrame":352800,"durationFrames":33075,"pitch":33,"velocity":105,"channel":1},
+            {"id":"baixo-10","startFrame":396900,"durationFrames":33075,"pitch":33,"velocity":92,"channel":1},
+            {"id":"baixo-11","startFrame":441000,"durationFrames":33075,"pitch":29,"velocity":107,"channel":1},
+            {"id":"baixo-12","startFrame":485100,"durationFrames":33075,"pitch":29,"velocity":92,"channel":1},
+            {"id":"baixo-13","startFrame":529200,"durationFrames":33075,"pitch":36,"velocity":103,"channel":1},
+            {"id":"baixo-14","startFrame":573300,"durationFrames":33075,"pitch":36,"velocity":87,"channel":1},
+            {"id":"baixo-15","startFrame":617400,"durationFrames":33075,"pitch":31,"velocity":107,"channel":1},
+            {"id":"baixo-16","startFrame":661500,"durationFrames":33075,"pitch":31,"velocity":83,"channel":1}
+          ],
+          "controles": []
+        },
+        "piano": {
+          "notas": [
+            {"id":"piano-1","startFrame":0,"durationFrames":44100,"pitch":45,"velocity":83,"channel":0},
+            {"id":"piano-2","startFrame":0,"durationFrames":44100,"pitch":57,"velocity":72,"channel":0},
+            {"id":"piano-3","startFrame":0,"durationFrames":44100,"pitch":60,"velocity":76,"channel":0},
+            {"id":"piano-4","startFrame":0,"durationFrames":44100,"pitch":64,"velocity":83,"channel":0},
+            {"id":"piano-5","startFrame":88200,"durationFrames":44100,"pitch":41,"velocity":86,"channel":0},
+            {"id":"piano-6","startFrame":88200,"durationFrames":44100,"pitch":53,"velocity":71,"channel":0},
+            {"id":"piano-7","startFrame":88200,"durationFrames":44100,"pitch":57,"velocity":84,"channel":0},
+            {"id":"piano-8","startFrame":88200,"durationFrames":44100,"pitch":60,"velocity":87,"channel":0},
+            {"id":"piano-9","startFrame":176400,"durationFrames":44100,"pitch":48,"velocity":78,"channel":0},
+            {"id":"piano-10","startFrame":176400,"durationFrames":44100,"pitch":55,"velocity":89,"channel":0},
+            {"id":"piano-11","startFrame":176400,"durationFrames":44100,"pitch":60,"velocity":74,"channel":0},
+            {"id":"piano-12","startFrame":176400,"durationFrames":44100,"pitch":64,"velocity":80,"channel":0},
+            {"id":"piano-13","startFrame":264600,"durationFrames":44100,"pitch":43,"velocity":85,"channel":0},
+            {"id":"piano-14","startFrame":264600,"durationFrames":44100,"pitch":55,"velocity":70,"channel":0},
+            {"id":"piano-15","startFrame":264600,"durationFrames":44100,"pitch":59,"velocity":72,"channel":0},
+            {"id":"piano-16","startFrame":264600,"durationFrames":44100,"pitch":62,"velocity":78,"channel":0},
+            {"id":"piano-17","startFrame":352800,"durationFrames":22050,"pitch":45,"velocity":80,"channel":0},
+            {"id":"piano-18","startFrame":352800,"durationFrames":22050,"pitch":57,"velocity":73,"channel":0},
+            {"id":"piano-19","startFrame":352800,"durationFrames":22050,"pitch":60,"velocity":85,"channel":0},
+            {"id":"piano-20","startFrame":352800,"durationFrames":22050,"pitch":64,"velocity":76,"channel":0},
+            {"id":"piano-21","startFrame":396900,"durationFrames":11025,"pitch":69,"velocity":69,"channel":0},
+            {"id":"piano-22","startFrame":407925,"durationFrames":11025,"pitch":72,"velocity":76,"channel":0},
+            {"id":"piano-23","startFrame":418950,"durationFrames":11025,"pitch":76,"velocity":64,"channel":0},
+            {"id":"piano-24","startFrame":429975,"durationFrames":11025,"pitch":72,"velocity":77,"channel":0},
+            {"id":"piano-25","startFrame":441000,"durationFrames":22050,"pitch":41,"velocity":70,"channel":0},
+            {"id":"piano-26","startFrame":441000,"durationFrames":22050,"pitch":53,"velocity":89,"channel":0},
+            {"id":"piano-27","startFrame":441000,"durationFrames":22050,"pitch":57,"velocity":79,"channel":0},
+            {"id":"piano-28","startFrame":441000,"durationFrames":22050,"pitch":60,"velocity":81,"channel":0},
+            {"id":"piano-29","startFrame":485100,"durationFrames":11025,"pitch":65,"velocity":76,"channel":0},
+            {"id":"piano-30","startFrame":496125,"durationFrames":11025,"pitch":69,"velocity":77,"channel":0},
+            {"id":"piano-31","startFrame":507150,"durationFrames":11025,"pitch":72,"velocity":67,"channel":0},
+            {"id":"piano-32","startFrame":518175,"durationFrames":11025,"pitch":69,"velocity":72,"channel":0},
+            {"id":"piano-33","startFrame":529200,"durationFrames":22050,"pitch":48,"velocity":74,"channel":0},
+            {"id":"piano-34","startFrame":529200,"durationFrames":22050,"pitch":55,"velocity":81,"channel":0},
+            {"id":"piano-35","startFrame":529200,"durationFrames":22050,"pitch":60,"velocity":72,"channel":0},
+            {"id":"piano-36","startFrame":529200,"durationFrames":22050,"pitch":64,"velocity":87,"channel":0},
+            {"id":"piano-37","startFrame":573300,"durationFrames":11025,"pitch":67,"velocity":69,"channel":0},
+            {"id":"piano-38","startFrame":584325,"durationFrames":11025,"pitch":72,"velocity":67,"channel":0},
+            {"id":"piano-39","startFrame":595350,"durationFrames":11025,"pitch":76,"velocity":73,"channel":0},
+            {"id":"piano-40","startFrame":606375,"durationFrames":11025,"pitch":72,"velocity":67,"channel":0},
+            {"id":"piano-41","startFrame":617400,"durationFrames":22050,"pitch":43,"velocity":71,"channel":0},
+            {"id":"piano-42","startFrame":617400,"durationFrames":22050,"pitch":55,"velocity":81,"channel":0},
+            {"id":"piano-43","startFrame":617400,"durationFrames":22050,"pitch":59,"velocity":79,"channel":0},
+            {"id":"piano-44","startFrame":617400,"durationFrames":22050,"pitch":62,"velocity":80,"channel":0},
+            {"id":"piano-45","startFrame":661500,"durationFrames":11025,"pitch":67,"velocity":65,"channel":0},
+            {"id":"piano-46","startFrame":672525,"durationFrames":11025,"pitch":71,"velocity":67,"channel":0},
+            {"id":"piano-47","startFrame":683550,"durationFrames":11025,"pitch":74,"velocity":68,"channel":0},
+            {"id":"piano-48","startFrame":694575,"durationFrames":11025,"pitch":71,"velocity":80,"channel":0}
+          ],
+          "controles": [
+            {"type":"cc","controller":64,"frame":0,"value":127},
+            {"type":"cc","controller":64,"frame":82688,"value":0},
+            {"type":"cc","controller":64,"frame":88200,"value":127},
+            {"type":"cc","controller":64,"frame":170888,"value":0},
+            {"type":"cc","controller":64,"frame":176400,"value":127},
+            {"type":"cc","controller":64,"frame":259088,"value":0},
+            {"type":"cc","controller":64,"frame":264600,"value":127},
+            {"type":"cc","controller":64,"frame":347288,"value":0},
+            {"type":"cc","controller":64,"frame":352800,"value":127},
+            {"type":"cc","controller":64,"frame":435488,"value":0},
+            {"type":"cc","controller":64,"frame":441000,"value":127},
+            {"type":"cc","controller":64,"frame":523688,"value":0},
+            {"type":"cc","controller":64,"frame":529200,"value":127},
+            {"type":"cc","controller":64,"frame":611888,"value":0},
+            {"type":"cc","controller":64,"frame":617400,"value":127},
+            {"type":"cc","controller":64,"frame":700088,"value":0}
+          ]
+        },
+        "linha-vibrato": {
+          "notas": [
+            {"id":"linha-1","startFrame":0,"durationFrames":66150,"pitch":76,"velocity":87,"channel":2},
+            {"id":"linha-2","startFrame":66150,"durationFrames":22050,"pitch":74,"velocity":93,"channel":2},
+            {"id":"linha-3","startFrame":88200,"durationFrames":44100,"pitch":72,"velocity":94,"channel":2},
+            {"id":"linha-4","startFrame":132300,"durationFrames":44100,"pitch":69,"velocity":86,"channel":2},
+            {"id":"linha-5","startFrame":176400,"durationFrames":66150,"pitch":72,"velocity":95,"channel":2},
+            {"id":"linha-6","startFrame":242550,"durationFrames":22050,"pitch":76,"velocity":94,"channel":2},
+            {"id":"linha-7","startFrame":264600,"durationFrames":88200,"pitch":74,"velocity":97,"channel":2},
+            {"id":"linha-8","startFrame":352800,"durationFrames":44100,"pitch":76,"velocity":94,"channel":2},
+            {"id":"linha-9","startFrame":396900,"durationFrames":44100,"pitch":81,"velocity":97,"channel":2},
+            {"id":"linha-10","startFrame":441000,"durationFrames":66150,"pitch":77,"velocity":98,"channel":2},
+            {"id":"linha-11","startFrame":507150,"durationFrames":22050,"pitch":76,"velocity":89,"channel":2},
+            {"id":"linha-12","startFrame":529200,"durationFrames":44100,"pitch":79,"velocity":96,"channel":2},
+            {"id":"linha-13","startFrame":573300,"durationFrames":44100,"pitch":76,"velocity":90,"channel":2},
+            {"id":"linha-14","startFrame":617400,"durationFrames":66150,"pitch":74,"velocity":92,"channel":2},
+            {"id":"linha-15","startFrame":683550,"durationFrames":22050,"pitch":71,"velocity":90,"channel":2}
+          ],
+          "controles": []
+        },
+        "bateria": {
+          "notas": [
+            {"id":"bateria-1","startFrame":0,"durationFrames":5513,"pitch":36,"velocity":102,"channel":9},
+            {"id":"bateria-2","startFrame":0,"durationFrames":5513,"pitch":42,"velocity":85,"channel":9},
+            {"id":"bateria-3","startFrame":11025,"durationFrames":5513,"pitch":42,"velocity":62,"channel":9},
+            {"id":"bateria-4","startFrame":22050,"durationFrames":5513,"pitch":38,"velocity":102,"channel":9},
+            {"id":"bateria-5","startFrame":22050,"durationFrames":5513,"pitch":42,"velocity":84,"channel":9},
+            {"id":"bateria-6","startFrame":33075,"durationFrames":5513,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-7","startFrame":44100,"durationFrames":5513,"pitch":36,"velocity":103,"channel":9},
+            {"id":"bateria-8","startFrame":44100,"durationFrames":5513,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-9","startFrame":55125,"durationFrames":5513,"pitch":42,"velocity":66,"channel":9},
+            {"id":"bateria-10","startFrame":66150,"durationFrames":5513,"pitch":38,"velocity":97,"channel":9},
+            {"id":"bateria-11","startFrame":66150,"durationFrames":5513,"pitch":42,"velocity":88,"channel":9},
+            {"id":"bateria-12","startFrame":77175,"durationFrames":5513,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-13","startFrame":88200,"durationFrames":5513,"pitch":36,"velocity":105,"channel":9},
+            {"id":"bateria-14","startFrame":88200,"durationFrames":5513,"pitch":42,"velocity":82,"channel":9},
+            {"id":"bateria-15","startFrame":99225,"durationFrames":5513,"pitch":42,"velocity":60,"channel":9},
+            {"id":"bateria-16","startFrame":110250,"durationFrames":5513,"pitch":38,"velocity":102,"channel":9},
+            {"id":"bateria-17","startFrame":110250,"durationFrames":5513,"pitch":42,"velocity":76,"channel":9},
+            {"id":"bateria-18","startFrame":121275,"durationFrames":5513,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-19","startFrame":132300,"durationFrames":5513,"pitch":36,"velocity":107,"channel":9},
+            {"id":"bateria-20","startFrame":132300,"durationFrames":5513,"pitch":42,"velocity":85,"channel":9},
+            {"id":"bateria-21","startFrame":143325,"durationFrames":5513,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-22","startFrame":154350,"durationFrames":5513,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-23","startFrame":154350,"durationFrames":5513,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-24","startFrame":165375,"durationFrames":5513,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-25","startFrame":176400,"durationFrames":5513,"pitch":36,"velocity":108,"channel":9},
+            {"id":"bateria-26","startFrame":176400,"durationFrames":5513,"pitch":42,"velocity":87,"channel":9},
+            {"id":"bateria-27","startFrame":187425,"durationFrames":5513,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-28","startFrame":198450,"durationFrames":5513,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-29","startFrame":198450,"durationFrames":5513,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-30","startFrame":209475,"durationFrames":5513,"pitch":42,"velocity":66,"channel":9},
+            {"id":"bateria-31","startFrame":220500,"durationFrames":5513,"pitch":36,"velocity":109,"channel":9},
+            {"id":"bateria-32","startFrame":220500,"durationFrames":5513,"pitch":42,"velocity":77,"channel":9},
+            {"id":"bateria-33","startFrame":231525,"durationFrames":5513,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-34","startFrame":242550,"durationFrames":5513,"pitch":38,"velocity":96,"channel":9},
+            {"id":"bateria-35","startFrame":242550,"durationFrames":5513,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-36","startFrame":253575,"durationFrames":5513,"pitch":42,"velocity":63,"channel":9},
+            {"id":"bateria-37","startFrame":264600,"durationFrames":5513,"pitch":36,"velocity":105,"channel":9},
+            {"id":"bateria-38","startFrame":264600,"durationFrames":5513,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-39","startFrame":275625,"durationFrames":5513,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-40","startFrame":286650,"durationFrames":5513,"pitch":38,"velocity":104,"channel":9},
+            {"id":"bateria-41","startFrame":286650,"durationFrames":5513,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-42","startFrame":297675,"durationFrames":5513,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-43","startFrame":308700,"durationFrames":5513,"pitch":36,"velocity":106,"channel":9},
+            {"id":"bateria-44","startFrame":308700,"durationFrames":5513,"pitch":42,"velocity":87,"channel":9},
+            {"id":"bateria-45","startFrame":319725,"durationFrames":5513,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-46","startFrame":330750,"durationFrames":5513,"pitch":38,"velocity":97,"channel":9},
+            {"id":"bateria-47","startFrame":330750,"durationFrames":5513,"pitch":42,"velocity":88,"channel":9},
+            {"id":"bateria-48","startFrame":341775,"durationFrames":5513,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-49","startFrame":352800,"durationFrames":5513,"pitch":36,"velocity":107,"channel":9},
+            {"id":"bateria-50","startFrame":352800,"durationFrames":5513,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-51","startFrame":363825,"durationFrames":5513,"pitch":42,"velocity":58,"channel":9},
+            {"id":"bateria-52","startFrame":374850,"durationFrames":5513,"pitch":38,"velocity":100,"channel":9},
+            {"id":"bateria-53","startFrame":374850,"durationFrames":5513,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-54","startFrame":385875,"durationFrames":5513,"pitch":42,"velocity":64,"channel":9},
+            {"id":"bateria-55","startFrame":396900,"durationFrames":5513,"pitch":36,"velocity":107,"channel":9},
+            {"id":"bateria-56","startFrame":396900,"durationFrames":5513,"pitch":42,"velocity":82,"channel":9},
+            {"id":"bateria-57","startFrame":407925,"durationFrames":5513,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-58","startFrame":418950,"durationFrames":5513,"pitch":38,"velocity":104,"channel":9},
+            {"id":"bateria-59","startFrame":418950,"durationFrames":5513,"pitch":42,"velocity":86,"channel":9},
+            {"id":"bateria-60","startFrame":429975,"durationFrames":5513,"pitch":36,"velocity":103,"channel":9},
+            {"id":"bateria-61","startFrame":429975,"durationFrames":5513,"pitch":42,"velocity":60,"channel":9},
+            {"id":"bateria-62","startFrame":441000,"durationFrames":5513,"pitch":36,"velocity":110,"channel":9},
+            {"id":"bateria-63","startFrame":441000,"durationFrames":5513,"pitch":42,"velocity":85,"channel":9},
+            {"id":"bateria-64","startFrame":452025,"durationFrames":5513,"pitch":42,"velocity":58,"channel":9},
+            {"id":"bateria-65","startFrame":463050,"durationFrames":5513,"pitch":38,"velocity":101,"channel":9},
+            {"id":"bateria-66","startFrame":463050,"durationFrames":5513,"pitch":42,"velocity":80,"channel":9},
+            {"id":"bateria-67","startFrame":474075,"durationFrames":5513,"pitch":42,"velocity":63,"channel":9},
+            {"id":"bateria-68","startFrame":485100,"durationFrames":5513,"pitch":36,"velocity":102,"channel":9},
+            {"id":"bateria-69","startFrame":485100,"durationFrames":5513,"pitch":42,"velocity":88,"channel":9},
+            {"id":"bateria-70","startFrame":496125,"durationFrames":5513,"pitch":42,"velocity":57,"channel":9},
+            {"id":"bateria-71","startFrame":507150,"durationFrames":5513,"pitch":38,"velocity":97,"channel":9},
+            {"id":"bateria-72","startFrame":507150,"durationFrames":5513,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-73","startFrame":518175,"durationFrames":5513,"pitch":36,"velocity":106,"channel":9},
+            {"id":"bateria-74","startFrame":518175,"durationFrames":5513,"pitch":42,"velocity":64,"channel":9},
+            {"id":"bateria-75","startFrame":529200,"durationFrames":5513,"pitch":36,"velocity":100,"channel":9},
+            {"id":"bateria-76","startFrame":529200,"durationFrames":5513,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-77","startFrame":540225,"durationFrames":5513,"pitch":42,"velocity":66,"channel":9},
+            {"id":"bateria-78","startFrame":551250,"durationFrames":5513,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-79","startFrame":551250,"durationFrames":5513,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-80","startFrame":562275,"durationFrames":5513,"pitch":42,"velocity":56,"channel":9},
+            {"id":"bateria-81","startFrame":573300,"durationFrames":5513,"pitch":36,"velocity":100,"channel":9},
+            {"id":"bateria-82","startFrame":573300,"durationFrames":5513,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-83","startFrame":584325,"durationFrames":5513,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-84","startFrame":595350,"durationFrames":5513,"pitch":38,"velocity":104,"channel":9},
+            {"id":"bateria-85","startFrame":595350,"durationFrames":5513,"pitch":42,"velocity":79,"channel":9},
+            {"id":"bateria-86","startFrame":606375,"durationFrames":5513,"pitch":36,"velocity":104,"channel":9},
+            {"id":"bateria-87","startFrame":606375,"durationFrames":5513,"pitch":42,"velocity":65,"channel":9},
+            {"id":"bateria-88","startFrame":617400,"durationFrames":5513,"pitch":36,"velocity":103,"channel":9},
+            {"id":"bateria-89","startFrame":617400,"durationFrames":5513,"pitch":42,"velocity":83,"channel":9},
+            {"id":"bateria-90","startFrame":628425,"durationFrames":5513,"pitch":42,"velocity":62,"channel":9},
+            {"id":"bateria-91","startFrame":639450,"durationFrames":5513,"pitch":38,"velocity":98,"channel":9},
+            {"id":"bateria-92","startFrame":639450,"durationFrames":5513,"pitch":42,"velocity":76,"channel":9},
+            {"id":"bateria-93","startFrame":650475,"durationFrames":5513,"pitch":42,"velocity":59,"channel":9},
+            {"id":"bateria-94","startFrame":661500,"durationFrames":5513,"pitch":36,"velocity":110,"channel":9},
+            {"id":"bateria-95","startFrame":661500,"durationFrames":5513,"pitch":42,"velocity":81,"channel":9},
+            {"id":"bateria-96","startFrame":672525,"durationFrames":5513,"pitch":42,"velocity":68,"channel":9},
+            {"id":"bateria-97","startFrame":683550,"durationFrames":5513,"pitch":38,"velocity":99,"channel":9},
+            {"id":"bateria-98","startFrame":683550,"durationFrames":5513,"pitch":42,"velocity":78,"channel":9},
+            {"id":"bateria-99","startFrame":694575,"durationFrames":5513,"pitch":36,"velocity":105,"channel":9},
+            {"id":"bateria-100","startFrame":694575,"durationFrames":5513,"pitch":42,"velocity":64,"channel":9}
+          ],
+          "controles": []
+        },
+        "ambiente": {
+          "notas": [
+            {"id":"ambiente-1","startFrame":0,"durationFrames":176400,"pitch":57,"velocity":70,"channel":3},
+            {"id":"ambiente-2","startFrame":0,"durationFrames":176400,"pitch":60,"velocity":70,"channel":3},
+            {"id":"ambiente-3","startFrame":0,"durationFrames":176400,"pitch":64,"velocity":70,"channel":3},
+            {"id":"ambiente-4","startFrame":176400,"durationFrames":176400,"pitch":55,"velocity":70,"channel":3},
+            {"id":"ambiente-5","startFrame":176400,"durationFrames":176400,"pitch":60,"velocity":70,"channel":3},
+            {"id":"ambiente-6","startFrame":176400,"durationFrames":176400,"pitch":64,"velocity":70,"channel":3},
+            {"id":"ambiente-7","startFrame":352800,"durationFrames":176400,"pitch":53,"velocity":70,"channel":3},
+            {"id":"ambiente-8","startFrame":352800,"durationFrames":176400,"pitch":57,"velocity":70,"channel":3},
+            {"id":"ambiente-9","startFrame":352800,"durationFrames":176400,"pitch":60,"velocity":70,"channel":3},
+            {"id":"ambiente-10","startFrame":529200,"durationFrames":176400,"pitch":55,"velocity":70,"channel":3},
+            {"id":"ambiente-11","startFrame":529200,"durationFrames":176400,"pitch":59,"velocity":70,"channel":3},
+            {"id":"ambiente-12","startFrame":529200,"durationFrames":176400,"pitch":62,"velocity":70,"channel":3}
+          ],
+          "controles": []
+        },
+        "sobreposicao": {
+          "notas": [
+            {"id":"sobreposicao-1","startFrame":0,"durationFrames":176400,"pitch":64,"velocity":90,"channel":4},
+            {"id":"sobreposicao-2","startFrame":44100,"durationFrames":132300,"pitch":65,"velocity":90,"channel":5},
+            {"id":"sobreposicao-3","startFrame":176400,"durationFrames":176400,"pitch":62,"velocity":90,"channel":4},
+            {"id":"sobreposicao-4","startFrame":220500,"durationFrames":132300,"pitch":63,"velocity":90,"channel":5},
+            {"id":"sobreposicao-5","startFrame":352800,"durationFrames":176400,"pitch":64,"velocity":90,"channel":4},
+            {"id":"sobreposicao-6","startFrame":396900,"durationFrames":132300,"pitch":64,"velocity":90,"channel":5},
+            {"id":"sobreposicao-7","startFrame":529200,"durationFrames":176400,"pitch":62,"velocity":90,"channel":4},
+            {"id":"sobreposicao-8","startFrame":573300,"durationFrames":132300,"pitch":62,"velocity":90,"channel":5}
+          ],
+          "controles": []
+        }
+      },
+      "arquivos": {
+        "baixo.wav": {
+          "canais": 1,
+          "quadros": 705600,
+          "sha256": "f204eab4b78d67b08b0f29461cdbabdc10d921b4990a4c9355fc360f9a7ac232"
+        },
+        "piano.wav": {
+          "canais": 2,
+          "quadros": 705600,
+          "sha256": "7db529f623bdc3153d6ca25d18528a28765caafd905f8b39d4ec26168d10e0f4"
+        },
+        "linha-vibrato.wav": {
+          "canais": 1,
+          "quadros": 705600,
+          "sha256": "e4defb992a45216291cd28a5443102884e9eca47db4ff12450a459400274a187"
+        },
+        "bateria.wav": {
+          "canais": 1,
+          "quadros": 705600,
+          "sha256": "ac3a619e56191b96d417eef7344242a0fe54cf74e11eaec8bbeaf22fdf966400"
+        },
+        "ambiente.wav": {
+          "canais": 2,
+          "quadros": 705600,
+          "sha256": "d227dcfdc135c661fc6aaad25e2175a6e548cbce324808ff0493a1867797cfb0"
+        },
+        "sobreposicao.wav": {
+          "canais": 1,
+          "quadros": 705600,
+          "sha256": "c5a7d7c993d33a3a9cd042cc96551f7b3352129c1bf399da111bd2be902b14d6"
+        },
+        "soma.wav": {
+          "canais": 2,
+          "quadros": 705600,
+          "sha256": "c916e5b6aee1d5c239189ac5ab2ba1bb5901982314f5e243fc74abf96baf965f"
+        }
+      }
+    },
+    "silencio-48000": {
+      "descricao": "Seca a 48 kHz com 0,5 s (24.000 quadros) de silêncio inicial; todas as notas deslocadas, comprimento final 792.000.",
+      "sampleRate": 48000,
+      "offsetFrames": 24000,
+      "quadros": 792000,
+      "reverb": false,
+      "notasDe": "seca-48000",
+      "arquivos": {
+        "baixo.wav": {
+          "canais": 1,
+          "quadros": 792000,
+          "sha256": "9be18f1b6c59215596079ccbc3bcb7754ff530a524587a74a147ac86b0b4f413"
+        },
+        "piano.wav": {
+          "canais": 2,
+          "quadros": 792000,
+          "sha256": "e3b7927e001aecc0207c9fbdefb005b6e3bd604d13fac99bbfbd683e4c562d45"
+        },
+        "linha-vibrato.wav": {
+          "canais": 1,
+          "quadros": 792000,
+          "sha256": "6494c2fb84d000d194cf2423f56150d65145950dd2b1da8a6ec8ccd234914953"
+        },
+        "bateria.wav": {
+          "canais": 1,
+          "quadros": 792000,
+          "sha256": "b9c0bd0c3250f332c0569ed48d35c45251e4135b207fb5207b32c00074d6faac"
+        },
+        "ambiente.wav": {
+          "canais": 2,
+          "quadros": 792000,
+          "sha256": "fd0c05749e733069266a0057a50d0446c7292de01713bbc0f2bbe2795f5bf4ee"
+        },
+        "sobreposicao.wav": {
+          "canais": 1,
+          "quadros": 792000,
+          "sha256": "f8985cef3072fbac698d61290db7f94b19da940bd25f8aa53abd79e62df156f6"
+        },
+        "soma.wav": {
+          "canais": 2,
+          "quadros": 792000,
+          "sha256": "113357a3afcd715065df13799c20f66eec57c46128d9a121af72e397250e2910"
+        }
+      }
+    },
+    "cauda-48000": {
+      "descricao": "Seca a 48 kHz mais 4 s (192.000 quadros) de cauda de reverberação longa (RT60 de 2,5 s, truncada); comprimento final 960.000.",
+      "sampleRate": 48000,
+      "offsetFrames": 0,
+      "quadros": 960000,
+      "reverb": true,
+      "notasDe": "seca-48000",
+      "arquivos": {
+        "baixo.wav": {
+          "canais": 1,
+          "quadros": 960000,
+          "sha256": "a88f50cbcb93d2a87bdf204788da961578e9c88c7d4fd4c42af134353038024b"
+        },
+        "piano.wav": {
+          "canais": 2,
+          "quadros": 960000,
+          "sha256": "81f1b9c22db753f2d6acc50f0799cce54fbbb9435d0e0c0a687a9fae428530ee"
+        },
+        "linha-vibrato.wav": {
+          "canais": 1,
+          "quadros": 960000,
+          "sha256": "2c43dfb1ee03e9e445b6a91fe2d992ae0f7a444a288e6f3810f60f5adfaae946"
+        },
+        "bateria.wav": {
+          "canais": 1,
+          "quadros": 960000,
+          "sha256": "863803a25218e424326bc69c6a2497803e62f35dda944d82c464f645714b511f"
+        },
+        "ambiente.wav": {
+          "canais": 2,
+          "quadros": 960000,
+          "sha256": "d75723bcb98db803624feb3fd22d84e291229b3941b638798719980ca5f4744e"
+        },
+        "sobreposicao.wav": {
+          "canais": 1,
+          "quadros": 960000,
+          "sha256": "c7e9f6f8601233eca424b2c94a60f2f5f17cf6d8c3881c0a45c763d2e8d137a2"
+        },
+        "soma.wav": {
+          "canais": 2,
+          "quadros": 960000,
+          "sha256": "f06fea516402e3406af83fb4c9adc582ba1303c6f2dc25ab0fba8e83daa00262"
+        }
+      }
+    }
+  }
+}
