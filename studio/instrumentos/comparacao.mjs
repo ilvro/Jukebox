@@ -23,7 +23,7 @@ import {
     lerExtensaoInstrumentos,
     validarDadosInstrumentos,
 } from './documento.mjs';
-import { TOLERANCIA_DERIVA_PADRAO, criarGrupoAlinhado, criarMembroAlinhado, definirOrigem, deslocarMembro, uniaoDosMembros } from './alinhamento.mjs';
+import { TOLERANCIA_DERIVA_PADRAO, avaliarDeriva, criarGrupoAlinhado, criarMembroAlinhado, definirOrigem, deslocarMembro, medirAtraso, uniaoDosMembros } from './alinhamento.mjs';
 
 /** @typedef {import('./documento.mjs').Grupo} Grupo */
 /** @typedef {import('./documento.mjs').DadosInstrumentos} DadosInstrumentos */
@@ -181,7 +181,7 @@ export function planejarImportacaoStems(projeto, pedido, opcoes = {}) {
         paddingStartFrames: pedido.paddingInicioFrames,
         paddingEndFrames: pedido.paddingFimFrames,
     });
-    if (!sync.ok) return { ok: false, erro: sync.erro };
+    if (!sync.ok) return { ok: /** @type {const} */ (false), erro: sync.erro };
     const grupoSync = { ...sync.grupo, studioGroupId: studio.id };
 
     const pistas = [];
@@ -237,7 +237,7 @@ export function planejarDeslocamentoMembro(projeto, grupoId, sourceId, deltaFram
     if (!achado.ok) return achado;
     const antes = achado.grupo;
     const r = deslocarMembro(antes, sourceId, deltaFrames);
-    if (!r.ok) return { ok: false, erro: { codigo: r.erro.codigo === 'MEMBRO_INEXISTENTE' ? CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE : CODIGOS_COMPARACAO.PARAMETRO_INVALIDO, caminho: r.erro.caminho, mensagem: r.erro.mensagem } };
+    if (!r.ok) return { ok: /** @type {const} */ (false), erro: { codigo: r.erro.codigo === 'MEMBRO_INEXISTENTE' ? CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE : CODIGOS_COMPARACAO.PARAMETRO_INVALIDO, caminho: r.erro.caminho, mensagem: r.erro.mensagem } };
     const novo = { ...r.grupo };
     delete novo.acceptance;
     const mover = [];
@@ -273,7 +273,7 @@ export function planejarRemocaoMembro(projeto, grupoId, sourceId, opcoes = {}) {
     if (grupo.originSourceId === sourceId) {
         if (opcoes.novaOrigem === undefined) return falha(CODIGOS_COMPARACAO.ORIGEM_REMOVIDA, 'Escolha uma nova origem antes de remover a atual.', '$.novaOrigem');
         const o = definirOrigem(grupo, opcoes.novaOrigem);
-        if (!o.ok) return { ok: false, erro: { codigo: CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE, caminho: o.erro.caminho, mensagem: o.erro.mensagem } };
+        if (!o.ok) return { ok: /** @type {const} */ (false), erro: { codigo: CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE, caminho: o.erro.caminho, mensagem: o.erro.mensagem } };
         grupo = o.grupo;
     }
     const { clipes, pistasIds } = localizarClipesDoMembro(projeto, grupo, sourceId);
@@ -340,4 +340,120 @@ export function planejarAceitacao(projeto, grupoId, medicoes, opcoes = {}) {
         dados.groups[dados.groups.findIndex((g) => g.id === grupoId)] = r.grupo;
         return null;
     }, () => r.grupo);
+}
+
+/**
+ * Define a origem comum (referência de medição). Remove a aceitação: as medições eram relativas à origem antiga.
+ * @param {any} projeto
+ * @param {string} grupoId
+ * @param {string} sourceId
+ */
+export function planejarDefinirOrigem(projeto, grupoId, sourceId) {
+    const achado = localizar(projeto, grupoId);
+    if (!achado.ok) return achado;
+    const r = definirOrigem(achado.grupo, sourceId);
+    if (!r.ok) return { ok: /** @type {const} */ (false), erro: { codigo: CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE, caminho: r.erro.caminho, mensagem: r.erro.mensagem } };
+    const novo = { ...r.grupo };
+    if (novo.originSourceId !== achado.grupo.originSourceId) delete novo.acceptance;
+    return montarLote(projeto, [], (dados) => {
+        dados.groups[dados.groups.findIndex((g) => g.id === grupoId)] = novo;
+        return null;
+    }, () => novo);
+}
+
+/**
+ * Renomeia o papel musical de um membro (texto livre não vazio).
+ * @param {any} projeto
+ * @param {string} grupoId
+ * @param {string} sourceId
+ * @param {string} papel
+ */
+export function planejarPapelMembro(projeto, grupoId, sourceId, papel) {
+    const achado = localizar(projeto, grupoId);
+    if (!achado.ok) return achado;
+    if (typeof papel !== 'string' || papel.trim() === '') return falha(CODIGOS_COMPARACAO.PARAMETRO_INVALIDO, 'O papel musical não pode ser vazio.', '$.papel');
+    const novo = structuredClone(achado.grupo);
+    const membro = novo.members.find((m) => m.sourceId === sourceId);
+    if (!membro) return falha(CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE, `"${sourceId}" não é membro do grupo.`, '$.sourceId');
+    membro.role = papel.trim();
+    return montarLote(projeto, [], (dados) => {
+        dados.groups[dados.groups.findIndex((g) => g.id === grupoId)] = novo;
+        return null;
+    }, () => novo);
+}
+
+// ---------------------------------------------------------------------------
+// Medição de atraso sobre PCM já decodificado (sem decodificar nem reamostrar aqui)
+// ---------------------------------------------------------------------------
+
+/**
+ * Mantém só as amostras com |valor| >= `fracao` do pico da janela (os cliques/impulsos conhecidos) e zera o
+ * resto, para que a correlação cruzada seja esparsa. Material sem impulso claro não é medido por inferência.
+ * @param {Float32Array} x
+ * @param {number} [fracao]
+ * @returns {Float32Array}
+ */
+export function isolarImpulsos(x, fracao = 0.5) {
+    let pico = 0;
+    for (let i = 0; i < x.length; i++) pico = Math.max(pico, Math.abs(x[i]));
+    const saida = new Float32Array(x.length);
+    if (pico === 0) return saida;
+    for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) >= fracao * pico) saida[i] = x[i];
+    return saida;
+}
+
+/**
+ * Fatia `[a, b)` da linha do tempo do grupo para um membro (canal 0 do PCM): silêncio fora do trecho que o
+ * membro ocupa e além do fim da mídia.
+ * @param {Grupo} grupo
+ * @param {string} sourceId
+ * @param {Float32Array} canal
+ * @param {number} a
+ * @param {number} b
+ * @returns {Float32Array}
+ */
+export function fatiaNaLinhaDoGrupo(grupo, sourceId, canal, a, b) {
+    const m = grupo.members.find((x) => x.sourceId === sourceId);
+    const fatia = new Float32Array(Math.max(0, b - a));
+    if (!m) return fatia;
+    const trim = m.trimStartFrames ?? 0;
+    const comprimento = m.lengthFrames ?? 0;
+    for (let i = 0; i < fatia.length; i++) {
+        const rel = a + i - m.offsetFrames;
+        if (rel < 0 || rel >= comprimento) continue;
+        const idx = trim + rel;
+        if (idx < canal.length) fatia[i] = canal[idx];
+    }
+    return fatia;
+}
+
+/**
+ * Mede o atraso de um membro contra a origem no início e no fim do grupo (cliques conhecidos) e a deriva.
+ * @param {Grupo} grupo
+ * @param {string} sourceId
+ * @param {Map<string, Float32Array[]>} pcm PCM por fonte, já na taxa do projeto
+ * @param {{ janelaMaximaFrames?: number, trechoFrames?: number, tolerancia?: number }} [opcoes]
+ * @returns {{ ok: true, atrasoInicio: number | null, atrasoFim: number | null, confiancaInicio: number | null, confiancaFim: number | null, deriva: ReturnType<typeof avaliarDeriva> } | { ok: false, erro: ErroPlano }}
+ */
+export function medirMembroNoGrupo(grupo, sourceId, pcm, opcoes = {}) {
+    const ref = pcm.get(grupo.originSourceId)?.[0];
+    const mem = pcm.get(sourceId)?.[0];
+    if (!ref || !mem) return falha(CODIGOS_COMPARACAO.SEM_MEDICAO, 'Falta o PCM da origem ou do membro.', '$.pcm');
+    if (!grupo.members.some((m) => m.sourceId === sourceId)) return falha(CODIGOS_COMPARACAO.MEMBRO_INEXISTENTE, `"${sourceId}" não é membro do grupo.`, '$.sourceId');
+    const janelaMaxima = opcoes.janelaMaximaFrames ?? Math.round(grupo.sampleRate / 4);
+    const trecho = Math.min(opcoes.trechoFrames ?? grupo.sampleRate * 3, grupo.lengthFrames);
+    const medir = (/** @type {number} */ a, /** @type {number} */ b) => {
+        const r = medirAtraso(isolarImpulsos(fatiaNaLinhaDoGrupo(grupo, grupo.originSourceId, ref, a, b)), fatiaNaLinhaDoGrupo(grupo, sourceId, mem, a, b), { janelaMaxima });
+        return r;
+    };
+    const ini = medir(0, trecho);
+    const fim = medir(grupo.lengthFrames - trecho, grupo.lengthFrames);
+    return {
+        ok: true,
+        atrasoInicio: ini.atrasoFrames,
+        atrasoFim: fim.atrasoFrames,
+        confiancaInicio: ini.confianca,
+        confiancaFim: fim.confianca,
+        deriva: avaliarDeriva(ini.atrasoFrames, fim.atrasoFrames, { tolerancia: opcoes.tolerancia }),
+    };
 }

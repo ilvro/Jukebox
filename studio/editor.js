@@ -31,6 +31,7 @@ import { criarServicoPicos } from './picos.js';
 import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
 import { criarFontesPcmDeMidias, criarTransporte } from './transporte.js';
+import { montarPainelStems } from './instrumentos/comparacao.js';
 import { montarDialogoRender } from './render-ui.js';
 import { criarControleReproducao } from './reproducao.js';
 import {
@@ -78,11 +79,13 @@ const LINK_CSS_SELETOR = 'link[data-studio-css="1"]';
  * @property {(filhos?: HTMLElement[], opcoes?: { erro?: boolean, role?: string, rotulo?: string }) => void} mostrarBannerPacote
  * @property {ReturnType<typeof montarTimeline> | null} timeline
  * @property {ReturnType<typeof criarServicoPicos>} picos
+ * @property {ReturnType<typeof criarDecodificadorStudio>} decodificador
  * @property {ReturnType<typeof criarSessaoEdicao>} sessao
  * @property {ReturnType<typeof criarTransporte>} transporte
  * @property {ReturnType<typeof criarControleReproducao>} reproducao
  * @property {ReturnType<typeof montarDialogoRender>} dialogoRender
  * @property {{ ids: Set<string>, aoMudar: () => void }} solo
+ * @property {{ ids: Set<string>, aoMudar: () => void }} mudoPrivado
  * @property {AbortController | null} timelineAbort
  * @property {(() => void) | null} onFechar
  */
@@ -329,6 +332,23 @@ function atualizarTimeline(slot, corpo, signal) {
     montagemAtual.timeline = montarTimeline({ host: slot, projeto, signal: controle.signal, picos: montagemAtual.picos,
         sessao: montagemAtual.sessao,
         solo: montagemAtual.solo,
+        painelStems: (args) => montarPainelStems({
+            ...args,
+            solo: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).solo,
+            mudo: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).mudoPrivado,
+            registrarArquivo: async (arquivo, sinal) => {
+                const reg = await /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).registroMidias.registrarMidia(
+                    { nome: arquivo.name, mimeType: arquivo.type, blob: arquivo, tamanhoBytes: arquivo.size, origem: { tipo: 'arquivo-local' } },
+                    { signal: sinal });
+                if (!reg.entrada.hash) throw new Error('A mídia não pôde ser identificada por hash (arquivo grande demais para o orçamento de leitura).');
+                return { hash: reg.entrada.hash, nome: reg.entrada.nome, mimeType: reg.entrada.mimeType };
+            },
+            prepararStem: async (hash, taxa, sinal) => {
+                const r = await montagemAtual?.decodificador.prepararFonte({ hash, sampleRateAlvo: taxa, signal: sinal });
+                if (!r) throw new Error('O Studio foi fechado.');
+                return { originalSampleRate: r.variante.originalSampleRate, channels: r.variante.channels, originalFrames: r.variante.originalFrames, canais: r.variante.canais };
+            },
+        }),
         medicao: { lerPicos: () => montagemAtual?.transporte.lerPicos() ?? null },
         reproducao: {
             tocar: () => montagemAtual?.reproducao.tocar() ?? Promise.resolve(null),
@@ -1068,9 +1088,11 @@ export function abrirStudio(opcoes = {}) {
     const taxaAtual = () => salvamento.obterProjetoAtual()?.sampleRate ?? 48000;
     // Solo é monitoração: fica fora do documento e entra no plano da escuta via `obterSolo`.
     const solo = new Set();
+    const mudoPrivado = new Set();
     const transporte = criarTransporte({
         escuta,
         obterSolo: () => [...solo],
+        obterMudoPrivado: () => [...mudoPrivado],
         obterProjeto: () => /** @type {import('./projeto.mjs').ProjetoStudioV1} */ (salvamento.obterProjetoAtual()),
         fontesPcm: {
             obterPcm: (f) => criarFontesPcmDeMidias(registroMidias, taxaAtual()).obterPcm(f),
@@ -1313,6 +1335,8 @@ export function abrirStudio(opcoes = {}) {
         reproducao,
         dialogoRender,
         solo: { ids: solo, aoMudar: () => reproducao.aoEdicao('O solo mudou: a prévia foi pausada. Toque para ouvir com o novo solo.') },
+        mudoPrivado: { ids: mudoPrivado, aoMudar: () => reproducao.aoEdicao('O mudo mudou: a prévia foi pausada. Toque para ouvir com o novo mudo.') },
+        decodificador,
         mostrarBannerPacote,
         atualizarPainelDocumento() {
             if (!montagemAtual) return;

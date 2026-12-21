@@ -927,6 +927,155 @@ async function executarSuiteChromium(pw, baseUrl) {
         }
 
         // =========================================================================
+        // CASO 9: Painel "Stems sincronizados" (IN03b): 3 stems WAV em memória, importar, medir deriva,
+        // aceitar/recusar, solo/mudo privados e desfazer em um passo
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+            const r9 = await page.evaluate(async () => {
+                const { codificarWavPcm16 } = await import('/studio/wav.mjs');
+                const { criarProjeto, criarMarcador } = await import('/studio/projeto.mjs');
+                const { criarRegistroMidias } = await import('/studio/midias.js');
+                const { criarDecodificadorStudio } = await import('/studio/decodificacao.js');
+                const { criarSessaoEdicao } = await import('/studio/gestos.mjs');
+                const { montarPainelStems } = await import('/studio/instrumentos/comparacao.js');
+                const { lerExtensaoInstrumentos } = await import('/studio/instrumentos/documento.mjs');
+
+                const sr = 48000;
+                const n = 480000; // 10 s: a janela padrão de medição (3 s) separa o início do fim
+                const wavCom = (cliques) => {
+                    const x = new Float32Array(n);
+                    for (const p of cliques) x[p] = 0.9;
+                    const w = codificarWavPcm16({ canais: [x], sampleRate: sr });
+                    if (!w.ok) throw new Error('WAV');
+                    return new File([w.bytes], 'x.wav', { type: 'audio/wav' });
+                };
+                const nomear = (f, nome) => new File([f], nome, { type: 'audio/wav' });
+                const ref = nomear(wavCom([1000, n - 2000]), 'ref.wav');
+                const bom = nomear(wavCom([1005, n - 2000 + 5]), 'bom.wav');
+                const torto = nomear(wavCom([1005, n - 2000 + 9]), 'torto.wav');
+
+                const esperar = async (fn, ms = 10000) => {
+                    const fim = performance.now() + ms;
+                    while (performance.now() < fim) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 25)); }
+                    throw new Error('timeout: ' + fn.toString().slice(0, 80));
+                };
+                const registro = criarRegistroMidias();
+                const decodificador = criarDecodificadorStudio({ registroMidias: registro });
+                let doc = criarProjeto({ id: 'prj9', sampleRate: sr, markers: [criarMarcador({ id: 'm', frame: 100 })] });
+                const sessao = criarSessaoEdicao({ obterDocumento: () => doc, registrar: (d) => { doc = d; return true; } });
+                const host = document.createElement('div');
+                document.body.appendChild(host);
+                const ctl = new AbortController();
+                const solo = { ids: new Set(), aoMudar: () => {} };
+                const mudo = { ids: new Set(), aoMudar: () => {} };
+                const mensagens = [];
+                let painel;
+                painel = montarPainelStems({
+                    host, projeto: doc, sessao, editavel: () => true, solo, mudo,
+                    registrarArquivo: async (arquivo, signal) => {
+                        const reg = await registro.registrarMidia({ nome: arquivo.name, mimeType: arquivo.type, blob: arquivo, tamanhoBytes: arquivo.size }, { signal });
+                        return { hash: reg.entrada.hash, nome: reg.entrada.nome, mimeType: reg.entrada.mimeType };
+                    },
+                    prepararStem: async (hash, taxa, signal) => {
+                        const r = await decodificador.prepararFonte({ hash, sampleRateAlvo: taxa, signal });
+                        return { originalSampleRate: r.variante.originalSampleRate, channels: r.variante.channels, originalFrames: r.variante.originalFrames, canais: r.variante.canais };
+                    },
+                    mensagem: (t, erro) => mensagens.push({ t, erro: Boolean(erro) }),
+                    aoEditar: (d) => painel.atualizarProjeto(d),
+                    signal: ctl.signal,
+                });
+                const q = (sel) => host.querySelector(sel);
+                const dados = () => lerExtensaoInstrumentos(doc).dados;
+
+                const dt = new DataTransfer();
+                for (const f of [ref, bom, torto]) dt.items.add(f);
+                const entrada = q('[data-studio-stems="arquivos"]');
+                entrada.files = dt.files;
+                entrada.dispatchEvent(new Event('change'));
+                await esperar(() => host.querySelectorAll('.studio__stems-item').length === 3 && !q('[data-studio-stems="importar"]').disabled);
+                q('[data-studio-stems="importar"]').click();
+                await esperar(() => doc.tracks.length === 3);
+                const aposImportar = { pistas: doc.tracks.length, clipes: doc.clips.length, fontes: doc.sources.length, grupos: doc.groups.length, membros: dados().groups[0].members.length, historico: sessao.podeDesfazer ? sessao.podeDesfazer() : null };
+
+                const botaoAceitar = () => q('[data-studio-stems="aceitar"]');
+                const antesMedir = { aceitarDesabilitado: botaoAceitar().disabled, motivo: q('.studio__stems-motivo').textContent };
+                q('[data-studio-stems="medir"]').click();
+                await esperar(() => host.querySelectorAll('.studio__stems-deriva').length === 2);
+                const derivas = [...host.querySelectorAll('.studio__stems-deriva')].map((p) => p.textContent);
+                const depoisMedir = { aceitarDesabilitado: botaoAceitar().disabled, motivo: q('.studio__stems-motivo').textContent, describedby: botaoAceitar().getAttribute('aria-describedby') };
+
+                // solo/mudo privados não tocam o documento
+                const antesDoc = JSON.stringify(doc);
+                const soloBox = host.querySelectorAll('[data-studio-stems-membro] input[type=checkbox]')[0];
+                soloBox.checked = true; soloBox.dispatchEvent(new Event('change'));
+                const mudoBox = host.querySelectorAll('[data-studio-stems-membro] input[type=checkbox]')[1];
+                mudoBox.checked = true; mudoBox.dispatchEvent(new Event('change'));
+                const privados = { solo: solo.ids.size, mudo: mudo.ids.size, docIntacto: JSON.stringify(doc) === antesDoc };
+
+                // remover o membro torto (último) habilita a aceitação; aceitar grava acceptance
+                const itens = [...host.querySelectorAll('[data-studio-stems-membro]')];
+                const tortoItem = itens[2];
+                tortoItem.querySelector('[data-studio-stems="remover"]').click();
+                await esperar(() => doc.tracks.length === 2);
+                await esperar(() => !botaoAceitar().disabled);
+                botaoAceitar().click();
+                await esperar(() => dados().groups[0].acceptance);
+                const aceito = dados().groups[0].acceptance;
+
+                // deslocar um quadro remove a aceitação
+                const bomItem = host.querySelectorAll('[data-studio-stems-membro]')[1];
+                const delta = bomItem.querySelector('input[type=number]');
+                delta.value = '2';
+                bomItem.querySelector('[data-studio-stems="deslocar"]').click();
+                await esperar(() => !dados().groups[0].acceptance);
+
+                // desfazer: deslocar, aceitar, remover, importar -> projeto vazio de novo
+                let desfeitos = 0;
+                while (sessao.podeDesfazer()) { sessao.desfazer(); desfeitos += 1; if (desfeitos > 10) break; }
+                const final = { pistas: doc.tracks.length, clipes: doc.clips.length, fontes: doc.sources.length, grupos: doc.groups.length, extensao: lerExtensaoInstrumentos(doc).estado, desfeitos };
+
+                ctl.abort();
+                host.remove();
+                return { aposImportar, antesMedir, derivas, depoisMedir, privados, aceito, final, mensagensErro: mensagens.filter((m) => m.erro).map((m) => m.t) };
+            });
+            // Montagem real no editor: abrir o Studio com um projeto JSON deve incluir o painel dentro da timeline.
+            const montagem9 = await page.evaluate(async () => {
+                const { abrirStudio, fecharStudio } = await import('/studio/editor.js');
+                const { criarProjeto } = await import('/studio/projeto.mjs');
+                abrirStudio();
+                const entrada = await new Promise((resolve, reject) => {
+                    const fim = performance.now() + 8000;
+                    const tick = () => {
+                        const e = document.querySelector('[data-studio-entrada="projeto-json"]');
+                        if (e) resolve(e); else if (performance.now() > fim) reject(new Error('sem input de projeto')); else setTimeout(tick, 25);
+                    };
+                    tick();
+                });
+                const dt = new DataTransfer();
+                dt.items.add(new File([JSON.stringify(criarProjeto({ id: 'prj_montagem', sampleRate: 48000 }))], 'p.json', { type: 'application/json' }));
+                entrada.files = dt.files;
+                entrada.dispatchEvent(new Event('change'));
+                const fim = performance.now() + 8000;
+                let raiz = null;
+                while (performance.now() < fim && !raiz) { raiz = document.querySelector('#studio-host [data-studio-stems="raiz"]'); if (!raiz) await new Promise((r) => setTimeout(r, 25)); }
+                const resultado = { painel: Boolean(raiz), botaoAdicionar: Boolean(document.querySelector('#studio-host [data-studio-stems="adicionar"]')), titulo: raiz?.getAttribute('aria-label') ?? null };
+                fecharStudio();
+                return resultado;
+            });
+            assert(montagem9.painel && montagem9.botaoAdicionar, `O painel de stems deve montar dentro da timeline do editor: ${JSON.stringify(montagem9)}`);
+            assert(r9.aposImportar.pistas === 3 && r9.aposImportar.clipes === 3 && r9.aposImportar.fontes === 3 && r9.aposImportar.grupos === 1 && r9.aposImportar.membros === 3, `Importação de stems inesperada: ${JSON.stringify(r9.aposImportar)}`);
+            assert(r9.antesMedir.aceitarDesabilitado && /medição/i.test(r9.antesMedir.motivo), 'Aceitar deve estar desabilitado com motivo antes de medir');
+            assert(r9.derivas.some((t) => /deriva de 0 quadros/.test(t)) && r9.derivas.some((t) => /deriva de 4 quadros .*acima/.test(t)), `Derivas medidas inesperadas: ${JSON.stringify(r9.derivas)}`);
+            assert(r9.depoisMedir.aceitarDesabilitado && /excede/.test(r9.depoisMedir.motivo) && r9.depoisMedir.describedby, 'Aceitar deve ser recusado com motivo quando a deriva excede a tolerância');
+            assert(r9.privados.solo === 1 && r9.privados.mudo === 1 && r9.privados.docIntacto, 'Solo/mudo privados não podem alterar o documento');
+            assert(r9.aceito && r9.aceito.toleranceFrames === 1, 'Aceitação deve ser gravada após remover o stem fora da tolerância');
+            assert(r9.final.pistas === 0 && r9.final.clipes === 0 && r9.final.fontes === 0 && r9.final.grupos === 0 && r9.final.extensao === 'ausente', `Desfazer deve restaurar o projeto vazio: ${JSON.stringify(r9.final)}`);
+            registrar('IN03b', 'Painel de stems sincronizados: importar, medir deriva, recusar/aceitar, solo/mudo privados, desfazer e montagem no editor', true, performance.now() - t0, { ...r9, montagem9 });
+        }
+
+        // =========================================================================
         // CASO 8: Pacote .jukebox-studio em outro perfil isolado + ZIP inválido/traversal (ST14a)
         // =========================================================================
         {

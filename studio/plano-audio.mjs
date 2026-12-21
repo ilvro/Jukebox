@@ -95,6 +95,7 @@ export const MOTIVO_OMISSAO = Object.freeze({
  *   fimFrame: number,
  *   modo: 'escuta' | 'publicacao',
  *   solo?: Iterable<string>,
+ *   mudoPrivado?: Iterable<string>,
  *   disponibilidade?: Record<string, string> | Map<string, string>,
  * }} opcoes
  * @returns {PlanoAudio | PlanoRecusado}
@@ -113,6 +114,8 @@ export function compilarPlano(projeto, opcoes) {
     const grupos = new Map(projeto.groups.map((g) => [g.id, g]));
     const ordemPista = new Map(projeto.tracks.map((p, i) => [p.id, i]));
     const solo = modo === MODO_PLANO.ESCUTA && opcoes.solo ? new Set(opcoes.solo) : new Set();
+    // Mudo privado (monitoração, fora do documento): como o solo, só vale na escuta e nunca na publicação.
+    const mudoPrivado = modo === MODO_PLANO.ESCUTA && opcoes.mudoPrivado ? new Set(opcoes.mudoPrivado) : new Set();
     const consultarDisp = (/** @type {string} */ id) =>
         opcoes.disponibilidade instanceof Map ? opcoes.disponibilidade.get(id) : opcoes.disponibilidade?.[id];
 
@@ -146,7 +149,7 @@ export function compilarPlano(projeto, opcoes) {
             id = g.parentGroupId;
         }
 
-        if (pista.muted || cadeia.some((g) => g.muted)) {
+        if (pista.muted || mudoPrivado.has(pista.id) || cadeia.some((g) => g.muted)) {
             omitidos.push({ clipId: clipe.id, trackId: pista.id, motivo: MOTIVO_OMISSAO.MUDO });
             continue;
         }

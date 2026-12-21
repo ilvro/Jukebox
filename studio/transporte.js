@@ -53,6 +53,7 @@ let contadorDono = 0;
  *   antecedenciaSegundos?: number,
  *   janelaSegundos?: number,
  *   obterSolo?: () => Iterable<string>,
+ *   obterMudoPrivado?: () => Iterable<string>,
  *   obterDisponibilidade?: () => Record<string, string> | Map<string, string> | undefined,
  * }} opcoes
  */
@@ -326,6 +327,7 @@ export function criarTransporte(opcoes) {
             fimFrame: selecao.fimFrame,
             modo: 'escuta',
             solo: opcoes.obterSolo?.(),
+            mudoPrivado: opcoes.obterMudoPrivado?.(),
             disponibilidade: opcoes.obterDisponibilidade?.(),
         });
         const abortar = (/** @type {string} */ motivo, /** @type {string} */ texto) => {

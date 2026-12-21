@@ -6,13 +6,19 @@ import { validarProjeto } from '../studio/validacao.mjs';
 import { CODIGOS_COMANDO, aplicarComando } from '../studio/comandos.mjs';
 import { criarHistorico } from '../studio/historico.mjs';
 import { lerExtensaoInstrumentos } from '../studio/instrumentos/documento.mjs';
+import { compilarPlano } from '../studio/plano-audio.mjs';
 import { somarGrupoAlinhado } from '../studio/instrumentos/alinhamento.mjs';
 import {
     CODIGOS_COMPARACAO,
     aceitarComoSincronizado,
     planejarAceitacao,
+    fatiaNaLinhaDoGrupo,
+    isolarImpulsos,
+    medirMembroNoGrupo,
+    planejarDefinirOrigem,
     planejarDeslocamentoMembro,
     planejarImportacaoStems,
+    planejarPapelMembro,
     planejarRemocaoMembro,
 } from '../studio/instrumentos/comparacao.mjs';
 
@@ -248,4 +254,76 @@ test('comandos estruturais: inversa exata, recusas e uso dentro de lote', () => 
     assert.deepEqual(aplicarComando(lote.documento, lote.inversa).documento, base);
     // resultado inválido (clipe de pista inexistente) é recusado pela validação do projeto
     assert.equal(aplicarComando(base, { tipo: 'inserir-estrutura', clipes: [criarClipe({ id: 'cx', trackId: 'nada', sourceId: 's1', startFrame: 0, durationFrames: 1 })] }).ok, false);
+});
+
+test('origem e papel: planos de uma entrada; trocar de origem derruba a aceitação', () => {
+    const doc = importar().documento;
+    const g = dados(doc).groups[0];
+    const outros = g.members.filter((m) => m.sourceId !== g.originSourceId);
+    const ok = planejarAceitacao(doc, g.id, Object.fromEntries(outros.map((m) => [m.sourceId, { atrasoInicio: 0, atrasoFim: 0 }])));
+    assert.equal(ok.ok, true);
+    const nova = planejarDefinirOrigem(ok.documento, g.id, outros[0].sourceId);
+    const g2 = dados(nova.documento).groups[0];
+    assert.equal(g2.originSourceId, outros[0].sourceId);
+    assert.equal('acceptance' in g2, false);
+    assert.equal(planejarDefinirOrigem(doc, g.id, 'x').ok, false);
+    const papel = planejarPapelMembro(doc, g.id, outros[0].sourceId, '  guitarra ');
+    assert.equal(dados(papel.documento).groups[0].members.find((m) => m.sourceId === outros[0].sourceId).role, 'guitarra');
+    assert.equal(planejarPapelMembro(doc, g.id, outros[0].sourceId, ' ').ok, false);
+    const h = criarHistorico({ documento: doc });
+    const a = h.executar(doc, papel.comando);
+    assert.deepEqual(h.desfazer(a.documento).documento, doc);
+});
+
+test('medição de atraso do membro no início e no fim, a partir de PCM com cliques conhecidos', () => {
+    const doc = importar().documento;
+    const g = dados(doc).groups[0];
+    const [piano, baixo, bateria] = g.members;
+    const n = 96000;
+    const clique = (pos, amp = 1) => { const x = new Float32Array(n); for (const p of pos) x[p] = amp; return x; };
+    // referência = bateria (offset 120): cliques em 100 e n-200 da mídia; baixo (offset 0) com a mesma sincronia
+    const ref = clique([100, n - 200]);
+    const mem = new Float32Array(n);
+    const atrasoIni = 3;
+    const atrasoFim = 3; // sem deriva
+    // grupo: baixo começa em 0, bateria em 120 -> clique da bateria em 220; no baixo deve estar em 220 + atraso => mídia 220 + atraso
+    mem[220 + atrasoIni] = 1;
+    mem[n - 200 + 120 + atrasoFim] = 1;
+    const pcm = new Map([[bateria.sourceId, [ref]], [baixo.sourceId, [mem]], [piano.sourceId, [new Float32Array(n)]]]);
+    const r = medirMembroNoGrupo(g, baixo.sourceId, pcm, { trechoFrames: 4800 });
+    assert.equal(r.ok, true);
+    assert.deepEqual([r.atrasoInicio, r.atrasoFim, r.deriva.derivaFrames, r.deriva.excede], [3, 3, 0, false]);
+    // com deriva de 2 quadros no fim: excede e a aceitação é recusada
+    const mem2 = new Float32Array(n);
+    mem2[220 + 3] = 1;
+    mem2[n - 200 + 120 + 5] = 1;
+    pcm.set(baixo.sourceId, [mem2]);
+    const r2 = medirMembroNoGrupo(g, baixo.sourceId, pcm, { trechoFrames: 4800 });
+    assert.deepEqual([r2.atrasoInicio, r2.atrasoFim, r2.deriva.derivaFrames, r2.deriva.excede], [3, 5, 2, true]);
+    const med = { [baixo.sourceId]: { atrasoInicio: r2.atrasoInicio, atrasoFim: r2.atrasoFim } };
+    assert.equal(aceitarComoSincronizado(g, { ...med, [piano.sourceId]: { atrasoInicio: 0, atrasoFim: 0 }, [g.members[3].sourceId]: { atrasoInicio: 0, atrasoFim: 0 } }).erro.codigo, CODIGOS_COMPARACAO.DERIVA_EXCEDE);
+    // sem PCM: erro; mídia silenciosa: atraso nulo (nunca inferido)
+    assert.equal(medirMembroNoGrupo(g, baixo.sourceId, new Map()).ok, false);
+    pcm.set(baixo.sourceId, [new Float32Array(n)]);
+    assert.equal(medirMembroNoGrupo(g, baixo.sourceId, pcm, { trechoFrames: 4800 }).atrasoInicio, null);
+});
+
+test('auxiliares de medição: impulsos isolados e fatia na linha do tempo do grupo', () => {
+    const x = Float32Array.from([0.1, 0.9, -1, 0.4, 0]);
+    assert.deepEqual([...isolarImpulsos(x)], [0, 0.9, -1, 0, 0].map(Math.fround));
+    assert.ok(isolarImpulsos(new Float32Array(4)).every((v) => v === 0));
+    const g = { members: [{ sourceId: 'a', offsetFrames: 2, lengthFrames: 3, trimStartFrames: 1 }] };
+    assert.deepEqual([...fatiaNaLinhaDoGrupo(g, 'a', Float32Array.from([9, 1, 2, 3, 4]), 0, 7)], [0, 0, 1, 2, 3, 0, 0]);
+});
+
+test('mudo privado entra só no plano da escuta e não altera o documento', () => {
+    const doc = importar().documento;
+    const copia = structuredClone(doc);
+    const mudo = [doc.tracks[0].id];
+    const escuta = compilarPlano(doc, { inicioFrame: 0, fimFrame: 1000, modo: 'escuta', mudoPrivado: mudo });
+    assert.ok(escuta.omitidos.some((o) => o.trackId === mudo[0] && o.motivo === 'mudo'));
+    assert.equal(escuta.eventos.some((e) => e.trackId === mudo[0]), false);
+    const pub = compilarPlano(doc, { inicioFrame: 0, fimFrame: 1000, modo: 'publicacao', mudoPrivado: mudo });
+    assert.equal(pub.omitidos.some((o) => o.trackId === mudo[0]), false);
+    assert.deepEqual(doc, copia);
 });

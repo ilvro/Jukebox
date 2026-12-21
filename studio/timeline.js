@@ -85,6 +85,7 @@ const ROTULO_PARAMETRO = { gain: 'Ganho', pan: 'Pan' };
  * @property {(() => void) | null} [aoRenderizar] Abre o diálogo de render; sem ele não há botão "Renderizar…".
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos; sem ele, só placeholder.
+ * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelStems] Fábrica do painel "Stems sincronizados" (IN03b); sem ela não há painel.
  */
 
 /** @returns {Armazenamento | null} */
@@ -374,8 +375,12 @@ export function montarTimeline(opcoes) {
     corpoMixer.append(slotMixer, slotGrupos);
     const detMixer = marcar(el('details', 'studio__tl-painel'), {}, 'mixer');
     detMixer.append(el('summary', 'studio__tl-resumo', 'Mixer'), corpoMixer);
+    const slotStems = el('div', 'studio__tl-slot-stems');
+    const detStems = marcar(el('details', 'studio__tl-painel'), {}, 'stems');
+    detStems.append(el('summary', 'studio__tl-resumo', 'Stems sincronizados'), slotStems);
+    detStems.hidden = !opcoes.painelStems;
     const lateral = el('aside', 'studio__tl-lateral');
-    lateral.append(detProps, detMixer);
+    lateral.append(detProps, detMixer, detStems);
 
     raiz.append(biblioteca, centro, lateral);
     host.appendChild(raiz);
@@ -877,6 +882,15 @@ export function montarTimeline(opcoes) {
             }, { signal });
             slotGrupos.appendChild(b);
         }
+    }
+
+    /** @type {{ atualizarProjeto: (projeto: Projeto) => void } | null} */
+    let painelStems = null;
+
+    function renderizarStems() {
+        if (!opcoes.painelStems) return;
+        if (painelStems) painelStems.atualizarProjeto(projeto);
+        else painelStems = opcoes.painelStems({ host: slotStems, projeto, sessao, editavel, mensagem: mostrarMensagem, aoEditar: (doc) => atualizarProjeto(doc), signal });
     }
 
     function atualizarBarra() {
@@ -1678,6 +1692,7 @@ export function montarTimeline(opcoes) {
         renderizarFontes();
         renderizarPistas();
         renderizarMixer();
+        renderizarStems();
         agendarRender();
     }
 
@@ -1687,6 +1702,7 @@ export function montarTimeline(opcoes) {
     renderizarFontes();
     renderizarPistas();
     renderizarMixer();
+    renderizarStems();
     renderizar();
 
     return {

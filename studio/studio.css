@@ -1087,3 +1087,74 @@
 .studio .studio__render-nota[hidden] {
     display: none;
 }
+
+/* Stems sincronizados (IN03b) */
+.studio .studio__stems {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 0.82rem;
+}
+
+.studio .studio__stems-cabecalho,
+.studio .studio__stems-titulo {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.studio .studio__stems-lista {
+    list-style: none;
+    margin: 6px 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.studio .studio__stems-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 6px 8px;
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    border-radius: 6px;
+}
+
+.studio .studio__stems-nome {
+    flex: 1 1 100%;
+    font-weight: 600;
+}
+
+.studio .studio__stems-campo {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.studio .studio__stems-numero {
+    width: 6.5rem;
+}
+
+.studio .studio__stems-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.studio .studio__stems-deriva,
+.studio .studio__stems-motivo,
+.studio .studio__stems-dica {
+    flex: 1 1 100%;
+    margin: 0;
+}
+
+.studio .studio__stems-deriva--alerta {
+    padding: 4px 6px;
+    border: 1px solid #ff6b5a;
+    border-radius: 6px;
+}
+
+.studio .studio__stems-botao:disabled {
+    cursor: not-allowed;
+}
