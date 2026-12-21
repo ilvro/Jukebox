@@ -57,6 +57,8 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
     HASH_DIVERGENTE: 'HASH_DIVERGENTE',
     CICLO_DERIVADOS: 'CICLO_DERIVADOS',
     GRUPO_NAO_COBRE_MEMBROS: 'GRUPO_NAO_COBRE_MEMBROS',
+    REFERENCIA_GRUPO_INEXISTENTE: 'REFERENCIA_GRUPO_INEXISTENTE',
+    ACEITACAO_INVALIDA: 'ACEITACAO_INVALIDA',
 });
 
 /**
@@ -91,6 +93,15 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
  * @property {number} lengthFrames Comprimento em quadros, incluindo padding de silêncio; cobre a união dos membros.
  * @property {number} [paddingStartFrames] Silêncio inicial explícito (início mais cedo dos membros).
  * @property {number} [paddingEndFrames] Silêncio final explícito.
+ * @property {string} [studioGroupId] Grupo do Studio (`groups` do projeto) cujas pistas carregam os membros.
+ * @property {AceitacaoGrupo} [acceptance] Presente só quando a sincronia foi medida e aceita; qualquer deslocamento a remove.
+ */
+
+/**
+ * Aceitação explícita de um grupo como sincronizado (nunca implícita nem por nome/duração).
+ * @typedef {Object} AceitacaoGrupo
+ * @property {number} toleranceFrames Tolerância usada (quadros).
+ * @property {Record<string, number>} driftFrames Deriva medida (fim - início) por sourceId, exceto a origem.
  */
 
 /**
@@ -202,6 +213,7 @@ export const CODIGOS_INSTRUMENTOS = Object.freeze({
  * @typedef {Object} ContextoValidacao
  * @property {Array<{ id: string, hash: string }>} [fontes]
  * @property {number} [sampleRate]
+ * @property {string[]} [gruposStudio] Ids de `groups` do projeto (confere `studioGroupId`).
  */
 
 /**
@@ -429,6 +441,15 @@ export function validarDadosInstrumentos(dados, contexto = {}, base = BASE) {
         taxa(g, c, 'do grupo', true);
         exigir(ehDuracaoQuadrosValida(g.lengthFrames), CODIGOS_INSTRUMENTOS.DURACAO_INVALIDA, `${c}.lengthFrames`, 'lengthFrames deve ser um inteiro seguro maior que 0.');
         texto(g.originSourceId, `${c}.originSourceId`, 'originSourceId');
+        if (g.studioGroupId !== undefined) {
+            texto(g.studioGroupId, `${c}.studioGroupId`, 'studioGroupId');
+            if (contexto.gruposStudio && ehTexto(g.studioGroupId)) exigir(contexto.gruposStudio.includes(g.studioGroupId), CODIGOS_INSTRUMENTOS.REFERENCIA_GRUPO_INEXISTENTE, `${c}.studioGroupId`, `O grupo referencia o grupo do Studio inexistente "${g.studioGroupId}".`);
+        }
+        if (g.acceptance !== undefined) {
+            const a = g.acceptance;
+            const bom = ehObjetoSimples(a) && ehQuadroValido(a.toleranceFrames) && ehObjetoSimples(a.driftFrames) && Object.values(a.driftFrames).every((v) => ehInteiroSeguro(v) && Math.abs(v) <= a.toleranceFrames);
+            exigir(bom, CODIGOS_INSTRUMENTOS.ACEITACAO_INVALIDA, `${c}.acceptance`, 'acceptance deve ter toleranceFrames e driftFrames inteiros, com |deriva| dentro da tolerância.');
+        }
         for (const k of ['paddingStartFrames', 'paddingEndFrames']) if (g[k] !== undefined) quadro(g[k], `${c}.${k}`, k);
         const membros = new Set();
         if (!Array.isArray(g.members) || g.members.length === 0) {
@@ -578,6 +599,7 @@ export function lerExtensaoInstrumentos(documento) {
         contexto.fontes = documento.sources.map((f) => ({ id: f.id, hash: f.hash }));
     }
     if (ehTaxaAmostragemValida(documento.sampleRate)) contexto.sampleRate = documento.sampleRate;
+    if (Array.isArray(documento.groups) && documento.groups.every((g) => ehObjetoSimples(g) && typeof g.id === 'string')) contexto.gruposStudio = documento.groups.map((g) => g.id);
     const problemas = validarDadosInstrumentos(envelope.data, contexto);
     if (problemas.length > 0) return { estado: 'invalida', problemas };
     return {

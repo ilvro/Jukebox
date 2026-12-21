@@ -26,6 +26,11 @@
 //   efeito-mover            { pistaId, efeitoId, indice }   nova posição na cadeia (ordem de processamento)
 //   efeito-bypass           { pistaId, efeitoId, bypass }
 //   efeito-parametro        { pistaId, efeitoId, parametro, valor }
+//   inserir-estrutura       { fontes?, grupos?, pistas?, clipes?, indices? }   acrescenta itens novos (ids livres); `indices` { fontes?, grupos?, pistas?, clipes? }
+//                           opcional, posição final de cada item (usado pelas inversas); sem ele, no fim da lista
+//   remover-estrutura       { fontes?, grupos?, pistas?, clipes? }   remove por id; recusa se algo que fica ainda referencia o removido
+//                           (pista com clipes que ficam, grupo pai de pistas/grupos que ficam, fonte usada por clipes que ficam):
+//                           remover uma pista exige remover seus clipes no mesmo comando
 //   extensao-instrumentos   { envelope }   substitui (ou remove, com null) extensions.instrumentos (inversas e operações de instrumentos)
 //   lote      { comandos }                           composto atômico
 //   patch     { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
@@ -67,6 +72,8 @@ export const TIPOS_COMANDO = Object.freeze({
     EFEITO_BYPASS: 'efeito-bypass',
     EFEITO_PARAMETRO: 'efeito-parametro',
     EXTENSAO_INSTRUMENTOS: TIPO_COMANDO_EXTENSAO_INSTRUMENTOS,
+    INSERIR_ESTRUTURA: 'inserir-estrutura',
+    REMOVER_ESTRUTURA: 'remover-estrutura',
     LOTE: 'lote',
     PATCH: 'patch',
 });
@@ -79,6 +86,9 @@ export const CODIGOS_COMANDO = Object.freeze({
     CLIPES_NAO_REUNIVEIS: 'CLIPES_NAO_REUNIVEIS',
     CLIPES_NAO_SOBREPOSTOS: 'CLIPES_NAO_SOBREPOSTOS',
     PROJETO_INVALIDO: 'PROJETO_INVALIDO',
+    ID_EXISTENTE: 'ID_EXISTENTE',
+    ESTRUTURA_INEXISTENTE: 'ESTRUTURA_INEXISTENTE',
+    REFERENCIA_PENDENTE: 'REFERENCIA_PENDENTE',
 });
 
 class ErroDeComando extends Error {
@@ -176,6 +186,97 @@ function aplicarPatch(clipes, comando, caminho) {
     }
     clipes.length = 0;
     clipes.push(...resto);
+}
+
+/** Coleções estruturais: chave do comando -> propriedade do documento. Clipes ficam por último (referenciam as demais). */
+const COLECOES_ESTRUTURA = /** @type {const} */ ([['fontes', 'sources'], ['grupos', 'groups'], ['pistas', 'tracks'], ['clipes', 'clips']]);
+
+/**
+ * @param {Estado} estado
+ * @param {Record<string, any>} comando
+ * @param {string} caminho
+ */
+function inserirEstrutura(estado, comando, caminho) {
+    for (const [chave, prop] of COLECOES_ESTRUTURA) {
+        const itens = comando[chave];
+        if (itens === undefined) continue;
+        if (!Array.isArray(itens) || !itens.every((i) => ehObjeto(i) && typeof i.id === 'string' && i.id !== '')) {
+            parametroInvalido(`${caminho}.${chave}`, `${chave} deve ser uma lista de itens com id.`);
+        }
+        const indices = comando.indices?.[chave];
+        if (indices !== undefined && (!Array.isArray(indices) || indices.length !== itens.length || !indices.every(ehQuadroValido))) {
+            parametroInvalido(`${caminho}.indices.${chave}`, 'indices deve ter um quadro inteiro >= 0 por item.');
+        }
+        const lista = /** @type {Array<{ id: string }>} */ (/** @type {any} */ (estado.documento)[prop]);
+        const vistos = new Set(lista.map((i) => i.id));
+        const entradas = itens.map((item, i) => ({ item, indice: indices ? indices[i] : Infinity, ordem: i }));
+        for (const { item } of entradas) {
+            if (vistos.has(item.id)) falhar(CODIGOS_COMANDO.ID_EXISTENTE, `${caminho}.${chave}`, `Já existe um item com o id "${item.id}" em ${prop}.`);
+            vistos.add(item.id);
+        }
+        entradas.sort((a, b) => (a.indice === b.indice ? a.ordem - b.ordem : a.indice - b.indice));
+        for (const { item, indice } of entradas) lista.splice(Math.min(indice, lista.length), 0, structuredClone(item));
+    }
+}
+
+/**
+ * @param {Estado} estado
+ * @param {Record<string, any>} comando
+ * @param {string} caminho
+ */
+function removerEstrutura(estado, comando, caminho) {
+    const doc = /** @type {Record<string, any>} */ (estado.documento);
+    /** @type {Record<string, Set<string>>} */
+    const removidos = {};
+    for (const [chave, prop] of COLECOES_ESTRUTURA) {
+        const ids = comando[chave];
+        if (ids === undefined) continue;
+        if (!Array.isArray(ids) || !ids.every((i) => typeof i === 'string' && i !== '') || new Set(ids).size !== ids.length) {
+            parametroInvalido(`${caminho}.${chave}`, `${chave} deve ser uma lista de ids sem repetições.`);
+        }
+        const existentes = new Set(doc[prop].map((/** @type {{ id: string }} */ i) => i.id));
+        for (const id of ids) if (!existentes.has(id)) falhar(CODIGOS_COMANDO.ESTRUTURA_INEXISTENTE, `${caminho}.${chave}`, `Item inexistente em ${prop}: "${id}".`);
+        removidos[prop] = new Set(ids);
+        doc[prop].splice(0, doc[prop].length, ...doc[prop].filter((/** @type {{ id: string }} */ i) => !removidos[prop].has(i.id)));
+    }
+    const pendente = (/** @type {string} */ prop, /** @type {string | null} */ id, /** @type {string} */ quem) => {
+        if (id !== null && removidos[prop]?.has(id)) falhar(CODIGOS_COMANDO.REFERENCIA_PENDENTE, caminho, `${quem} ainda referencia "${id}" em ${prop}; remova-o junto ou antes.`);
+    };
+    for (const c of estado.documento.clips) {
+        pendente('tracks', c.trackId, `O clipe "${c.id}"`);
+        pendente('sources', c.sourceId, `O clipe "${c.id}"`);
+    }
+    for (const p of estado.documento.tracks) pendente('groups', p.parentGroupId, `A pista "${p.id}"`);
+    for (const g of estado.documento.groups) pendente('groups', g.parentGroupId, `O grupo "${g.id}"`);
+}
+
+/**
+ * Comandos que levam `para` (estado atual) à estrutura de `de` (alvo): remove o que só existe em `para` e
+ * reinsere, nas posições de `de`, o que só existe em `de`. Clipes ficam a cargo de `patch`.
+ * @param {ProjetoStudioV1} de
+ * @param {ProjetoStudioV1} para
+ * @returns {Record<string, any>[]}
+ */
+function diferencaEstrutura(de, para) {
+    /** @type {Record<string, any>} */
+    const remover = { tipo: TIPOS_COMANDO.REMOVER_ESTRUTURA };
+    /** @type {Record<string, any>} */
+    const inserir = { tipo: TIPOS_COMANDO.INSERIR_ESTRUTURA, indices: {} };
+    for (const [chave, prop] of COLECOES_ESTRUTURA) {
+        if (prop === 'clips') continue;
+        const alvo = /** @type {Array<{ id: string }>} */ (/** @type {any} */ (de)[prop]);
+        const atual = /** @type {Array<{ id: string }>} */ (/** @type {any} */ (para)[prop]);
+        const idsAtual = new Set(atual.map((i) => i.id));
+        const idsAlvo = new Set(alvo.map((i) => i.id));
+        const sobra = atual.filter((i) => !idsAlvo.has(i.id)).map((i) => i.id);
+        if (sobra.length > 0) remover[chave] = sobra;
+        const falta = alvo.map((item, indice) => ({ item, indice })).filter(({ item }) => !idsAtual.has(item.id));
+        if (falta.length > 0) {
+            inserir[chave] = falta.map(({ item }) => structuredClone(item));
+            inserir.indices[chave] = falta.map(({ indice }) => indice);
+        }
+    }
+    return [...(Object.keys(remover).length > 1 ? [remover] : []), ...(Object.keys(inserir.indices).length > 0 ? [inserir] : [])];
 }
 
 /** Campos da mix editáveis por `mixer` (o solo é monitoração e fica fora do documento). */
@@ -582,6 +683,12 @@ function executar(estado, comando, caminho) {
             efeito.parametros = novo.parametros;
             return;
         }
+        case TIPOS_COMANDO.INSERIR_ESTRUTURA:
+            inserirEstrutura(estado, comando, caminho);
+            return;
+        case TIPOS_COMANDO.REMOVER_ESTRUTURA:
+            removerEstrutura(estado, comando, caminho);
+            return;
         case TIPOS_COMANDO.EXTENSAO_INSTRUMENTOS: {
             const resultado = aplicarComandoExtensaoInstrumentos(estado.documento, /** @type {any} */ (comando));
             if (!resultado.ok) falhar(resultado.erro.codigo, `${caminho}.envelope`, resultado.erro.mensagem);
@@ -647,8 +754,8 @@ export function aplicarComando(documento, comando, opcoes = {}) {
         return {
             ok: true,
             documento: copia,
-            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia), ...diferencaExtensaoInstrumentos(documento, copia)]),
-            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento), ...diferencaExtensaoInstrumentos(copia, documento)]),
+            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia), ...diferencaEstrutura(documento, copia), ...diferencaExtensaoInstrumentos(documento, copia)]),
+            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento), ...diferencaEstrutura(copia, documento), ...diferencaExtensaoInstrumentos(copia, documento)]),
             criados: estado.criados,
         };
     } catch (erro) {

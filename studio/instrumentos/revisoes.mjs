@@ -81,6 +81,7 @@ function transacao(documento, mutar) {
     const problemas = validarDadosInstrumentos(depois, {
         fontes: Array.isArray(documento.sources) ? documento.sources.map((/** @type {any} */ f) => ({ id: f.id, hash: f.hash })) : undefined,
         sampleRate: documento.sampleRate,
+        gruposStudio: Array.isArray(documento.groups) ? documento.groups.map((/** @type {any} */ g) => g.id) : undefined,
     });
     if (problemas.length > 0) {
         return { ok: false, erro: { codigo: CODIGOS_REVISAO.RESULTADO_INVALIDO, caminho: problemas[0].caminho, mensagem: problemas[0].mensagem, problemas } };
