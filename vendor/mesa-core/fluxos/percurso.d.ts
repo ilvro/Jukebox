@@ -8,7 +8,14 @@
  */
 import { type CatalogoDeFluxo, type DocumentoFluxo, type NoFluxo, type ValorParametro } from './formato.ts';
 import { type ResultadoCondicao } from './motor.ts';
-export type EstadoPercurso = 'ok' | 'recusado' | 'desconhecido' | 'erro';
+export type EstadoPercurso = 'ok' | 'recusado' | 'desconhecido' | 'erro' | 'aguardando';
+/** Decisão do mestre que o percurso não pode tomar sozinho (só em catálogos com `confirmacao`). */
+export interface DecisaoPendentePercurso {
+    readonly noId: string;
+    readonly mensagem: string;
+    /** Saídas aceitas em `opcoes.respostas[noId]`. */
+    readonly saidas: readonly string[];
+}
 export interface IntencaoPercurso {
     readonly noId: string;
     readonly tipo: string;
@@ -24,10 +31,17 @@ export interface ResultadoPercurso {
     readonly estado: EstadoPercurso;
     readonly caminho: readonly string[];
     readonly decisoes: readonly DecisaoPercurso[];
+    /** Intenções a aplicar. Só há intenções quando `estado === 'ok'`. */
     readonly intencoes: readonly IntencaoPercurso[];
     readonly motivos: readonly string[];
+    /** Com `estado === 'aguardando'`: a decisão que falta. */
+    readonly pendente?: DecisaoPendentePercurso;
+    /** Com `estado === 'aguardando'`: o que já foi reunido; não deve ser aplicado antes da resposta. */
+    readonly intencoesParciais?: readonly IntencaoPercurso[];
 }
 export interface OpcoesPercursoFluxo {
+    /** Respostas às decisões do mestre, por id do nó, com a saída escolhida (ex.: `sim`, `cancelar`). */
+    readonly respostas?: Readonly<Record<string, string>>;
     /** Avaliador de condições do adaptador. Deve ser puro: não aplicar nada. */
     readonly avaliarCondicao: (no: NoFluxo, contexto: Readonly<Record<string, unknown>>) => ResultadoCondicao;
     readonly limitePassos?: number;

@@ -134,6 +134,29 @@ export function percorrerFluxo(documento, catalogo, contexto, opcoes) {
         if (def.categoria === 'acao' || def.categoria === 'integracao') {
             intencoes.push({ noId: atual.id, tipo: atual.tipo, parametros: structuredClone(atual.parametros) });
         }
+        else if (def.categoria === 'controle' && ehNoConfirmacao(atual, def)) {
+            // `validarCapacidadesFluxo` já garantiu `capacidades.confirmacao`; sem a capacidade a recusa veio antes.
+            const resposta = opcoes.respostas?.[atual.id];
+            const nomes = def.saidas.map((x) => x.id);
+            if (resposta === undefined) {
+                const mensagem = typeof atual.parametros.mensagem === 'string' && atual.parametros.mensagem ? atual.parametros.mensagem : (atual.rotulo ?? def.rotulo);
+                return {
+                    estado: 'aguardando',
+                    caminho,
+                    decisoes,
+                    intencoes: [],
+                    intencoesParciais: intencoes.slice(),
+                    motivos: [`Aguardando a decisão do nó "${atual.id}".`],
+                    pendente: { noId: atual.id, mensagem, saidas: nomes },
+                };
+            }
+            const con = saidas.find((c) => c.origemSaida === resposta);
+            if (!nomes.includes(resposta))
+                return falha('erro', `Resposta "${resposta}" inválida para o nó "${atual.id}" (aceitas: ${nomes.join(', ')}).`);
+            decisoes.push({ noId: atual.id, estado: resposta === 'sim' ? 'verdadeiro' : 'falso', saidaEscolhida: resposta });
+            atual = con ? porId.get(con.destinoNo) : undefined;
+            continue;
+        }
         else if (def.categoria !== 'evento') {
             return recusa([`Nó "${atual.id}" (${atual.tipo}): categoria "${def.categoria}" não é percorrida sem executor.`]);
         }
