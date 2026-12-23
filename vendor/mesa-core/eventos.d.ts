@@ -4,10 +4,28 @@ export declare const CANAL_EVENTOS = "mesa:eventos";
 /** Fato: aconteceu. Pedido: faça, se puder. Quem atende responde com `mesa.resposta`. */
 export type Natureza = 'fato' | 'pedido';
 type Validador = (dados: unknown) => string | null;
+/**
+ * Sinal qualificado de uma regra do Atlas para a Mesa (AG09/MG02): pedido local, separado do fato `atlas.regiao-entrou`.
+ * Leva só identificadores: nada de texto privado, lista de ações ou permissões. A Mesa associa a origem (mapa, região, regra) a uma transição.
+ */
+export declare const EVENTOS_DO_SINAL: readonly ['entrada', 'primeira-entrada', 'saida', 'ultima-saida'];
+export interface SinalDeTransicao {
+    mapa: Ref;
+    regiao: Ref;
+    regra: string;
+    ocorrencia: string;
+    evento: (typeof EVENTOS_DO_SINAL)[number];
+}
+/** O que a Mesa responde em `mesa.resposta`: `ok: true` com `dados.estado` recebido, pendente ou duplicado; recusa vem com `ok: false` e `motivo`. */
+export type EstadoDoSinal = 'recebido' | 'pendente' | 'duplicado' | 'recusado';
+/** Lê a resposta da Mesa a um sinal. Sem resposta (Mesa fechada, cliente antigo) é `incerto`: quem enviou pode consultar ou repetir a mesma ocorrência. */
+export declare function estadoDoSinal(r: ResultadoPedido): EstadoDoSinal | 'incerto';
+/** `origens`: pedidos que só valem vindos destes aplicativos (ausente: de qualquer um). */
 interface Entrada {
     natureza: Natureza;
     dono: AppId;
     validar: Validador;
+    origens?: readonly AppId[];
 }
 /**
  * Catálogo versionado. Tipo desconhecido é ignorado (com um aviso no console); o catálogo cresce

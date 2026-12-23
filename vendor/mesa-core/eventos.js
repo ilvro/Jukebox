@@ -33,6 +33,43 @@ const validarMix = d => {
 };
 const ehFichaSalva = d => ehObj(d) && ehObj(d.ficha) && typeof d.ficha.id === 'string' && (d.rev === undefined || Number.isFinite(d.rev)) ? null : '“ficha” deve ser um objeto com “id” texto e “rev” número, se houver.';
 /**
+ * Sinal qualificado de uma regra do Atlas para a Mesa (AG09/MG02): pedido local, separado do fato `atlas.regiao-entrou`.
+ * Leva só identificadores: nada de texto privado, lista de ações ou permissões. A Mesa associa a origem (mapa, região, regra) a uma transição.
+ */
+export const EVENTOS_DO_SINAL = ['entrada', 'primeira-entrada', 'saida', 'ultima-saida'];
+const ID_DO_SINAL = /^[A-Za-z0-9_-]{1,64}$/;
+const TAMANHO_MAXIMO_DO_SINAL = 768;
+const validarSinalDeTransicao = d => {
+    if (!ehObj(d))
+        return 'O sinal deve ser um objeto.';
+    const extra = Object.keys(d).find(k => !['mapa', 'regiao', 'regra', 'ocorrencia', 'evento'].includes(k));
+    if (extra)
+        return `Campo não permitido no sinal: ${extra}.`;
+    if (JSON.stringify(d).length > TAMANHO_MAXIMO_DO_SINAL)
+        return 'Sinal grande demais.';
+    const mapa = d.mapa, regiao = d.regiao;
+    if (!ehRef(mapa) || mapa.app !== 'atlas' || mapa.tipo !== 'mapa')
+        return '“mapa” deve ser uma referência de mapa do Atlas.';
+    if (!ehRef(regiao) || regiao.app !== 'atlas' || regiao.tipo !== 'regiao')
+        return '“regiao” deve ser uma referência de região do Atlas.';
+    if (!regiao.id.startsWith(`${mapa.id}/`))
+        return 'A região não pertence ao mapa.';
+    if (typeof d.regra !== 'string' || !ID_DO_SINAL.test(d.regra))
+        return '“regra” deve ser o id da regra.';
+    if (typeof d.ocorrencia !== 'string' || !d.ocorrencia || d.ocorrencia.length > 200)
+        return '“ocorrencia” deve ser texto de até 200 caracteres.';
+    if (!EVENTOS_DO_SINAL.includes(d.evento))
+        return `“evento” deve ser ${EVENTOS_DO_SINAL.join(', ')}.`;
+    return null;
+};
+/** Lê a resposta da Mesa a um sinal. Sem resposta (Mesa fechada, cliente antigo) é `incerto`: quem enviou pode consultar ou repetir a mesma ocorrência. */
+export function estadoDoSinal(r) {
+    if (!r.ok)
+        return r.motivo === 'recusado' ? 'recusado' : 'incerto';
+    const e = ehObj(r.resposta.dados) ? r.resposta.dados.estado : undefined;
+    return e === 'recebido' || e === 'pendente' || e === 'duplicado' ? e : 'incerto';
+}
+/**
  * Catálogo versionado. Tipo desconhecido é ignorado (com um aviso no console); o catálogo cresce
  * sempre por tipos novos, nunca mudando o formato de um existente sem subir `CONTRATO`.
  */
@@ -64,6 +101,8 @@ export const CATALOGO = {
     'jukebox.ouvir': { natureza: 'pedido', dono: 'jukebox', validar: bool('ligado') },
     'atlas.focar': { natureza: 'pedido', dono: 'atlas', validar: ref('ref') },
     'atlas.preparar-cena': { natureza: 'pedido', dono: 'atlas', validar: todos(refOuNulo('mapa'), texto('comodo', true), texto('clima', true), listaDeRefs('fichas', true)) },
+    /** Sinal de uma regra do Atlas: a Mesa oferece ou executa a transição associada (AG09/MG02). Só vale vindo do Atlas. */
+    'mesa.executar-transicao': { natureza: 'pedido', dono: 'mesa', validar: validarSinalDeTransicao, origens: ['atlas'] },
     /** Dispara um momento configurado no mapa (abre o mapa se necessário e toca). */
     'atlas.momento': { natureza: 'pedido', dono: 'atlas', validar: todos(ref('mapa'), texto('momento')) },
     /** Online (S8): importa um mapa (ex.: construído colaborativamente na sala) no repositório local do Atlas. */
@@ -161,6 +200,8 @@ export function validarEvento(valor) {
     // Fatos só valem vindos do dono; pedidos podem vir de qualquer aplicativo.
     if (entrada.natureza === 'fato' && entrada.dono !== valor.app && valor.tipo !== 'mesa.resposta' && valor.tipo !== 'mesa.ping')
         return { ok: false, motivo: 'dono', detalhe: `${valor.tipo} só é emitido por ${entrada.dono}.` };
+    if (entrada.origens && !entrada.origens.includes(valor.app))
+        return { ok: false, motivo: 'dono', detalhe: `${valor.tipo} só é pedido por ${entrada.origens.join(', ')}.` };
     const erro = entrada.validar(valor.dados);
     if (erro)
         return { ok: false, motivo: 'dados', detalhe: erro };
