@@ -6,3 +6,4 @@
  */
 export * from './fluxos-ui/estado-editor.ts';
 export * from './fluxos-ui/editor.ts';
+export * from './fluxos-ui/conformidade-ui.ts';

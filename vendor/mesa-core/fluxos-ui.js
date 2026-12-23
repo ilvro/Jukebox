@@ -6,3 +6,4 @@
  */
 export * from './fluxos-ui/estado-editor.js';
 export * from './fluxos-ui/editor.js';
+export * from './fluxos-ui/conformidade-ui.js';

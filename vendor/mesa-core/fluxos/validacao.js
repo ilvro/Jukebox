@@ -173,6 +173,13 @@ export function validarFluxo(fluxo, catalogo, limitesOverride) {
             mensagem: `Versão de formato ${fluxo.versao} não é suportada (máxima: ${VERSAO_FORMATO_FLUXO}).`,
         });
     }
+    if (fluxo.catalogoApp === catalogo.appId && fluxo.versaoCatalogo > catalogo.versaoCatalogo) {
+        diagnosticos.push({
+            codigo: 'catalogo-mais-novo',
+            severidade: 'erro',
+            mensagem: `Fluxo usa a versão ${fluxo.versaoCatalogo} do catálogo "${catalogo.appId}", mas este aplicativo só conhece até a ${catalogo.versaoCatalogo}.`,
+        });
+    }
     if (fluxo.catalogoApp !== catalogo.appId) {
         diagnosticos.push({
             codigo: 'catalogo-incompativel',
