@@ -13,3 +13,4 @@ export * from './fluxos/grupos.js';
 export * from './fluxos/motor.js';
 export * from './fluxos/simulador.js';
 export * from './fluxos/acompanhamento.js';
+export * from './fluxos/percurso.js';

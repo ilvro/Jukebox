@@ -13,3 +13,4 @@ export * from './fluxos/grupos.ts';
 export * from './fluxos/motor.ts';
 export * from './fluxos/simulador.ts';
 export * from './fluxos/acompanhamento.ts';
+export * from './fluxos/percurso.ts';

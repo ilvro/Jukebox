@@ -93,7 +93,7 @@ export function criarRelogioSimulado(tempoInicialMs = 0) {
 // ---------------------------------------------------------------------------
 // Detecção de tipos de nó de controle
 // ---------------------------------------------------------------------------
-function extrairDuracaoEsperaMs(no, def) {
+export function extrairDuracaoEsperaMs(no, def) {
     if (def.categoria !== 'controle')
         return null;
     if (typeof no.parametros.duracaoMs === 'number' && Number.isFinite(no.parametros.duracaoMs)) {
@@ -107,14 +107,14 @@ function extrairDuracaoEsperaMs(no, def) {
     }
     return null;
 }
-function ehNoConfirmacao(no, def) {
+export function ehNoConfirmacao(no, def) {
     if (def.categoria !== 'controle')
         return false;
     return (no.tipo.includes('confirmar') ||
         no.tipo.includes('decisao') ||
         def.saidas.some((s) => s.id === 'cancelar'));
 }
-function extrairOpcoesSorteio(no, def) {
+export function extrairOpcoesSorteio(no, def) {
     if (def.categoria !== 'controle')
         return null;
     const bruto = no.parametros.opcoes ?? no.parametros.pesos;
@@ -135,7 +135,7 @@ function extrairOpcoesSorteio(no, def) {
     }
     return opcoes;
 }
-function encontrarConexaoPorSaidas(conexoes, saidasPreferenciais) {
+export function encontrarConexaoPorSaidas(conexoes, saidasPreferenciais) {
     for (const saida of saidasPreferenciais) {
         const achada = conexoes.find((c) => c.origemSaida === saida);
         if (achada)

@@ -4,8 +4,8 @@
  * Sem dependências de DOM, Preact ou código específico de aplicativos.
  * Roda em Node, testes unitários e Worker da Mesa.
  */
-import { type CatalogoDeFluxo, type CategoriaNoFluxo, type DocumentoFluxo, type NoFluxo } from './formato.ts';
-import { type EntradaVariavelLocal } from './variaveis.ts';
+import { type CatalogoDeFluxo, type CategoriaNoFluxo, type ConexaoFluxo, type DefinicaoNoCatalogo, type DocumentoFluxo, type NoFluxo } from './formato.ts';
+import { type EntradaVariavelLocal, type OpcaoPonderada } from './variaveis.ts';
 export interface RelogioFluxo {
     agora(): number;
     agendar(ms: number, aoDisparar: () => void): () => void;
@@ -116,6 +116,10 @@ export interface ControladorExecucaoFluxo {
     /** Cancela imediatamente a ocorrência, limpando timers e impedindo disparos tardios. */
     cancelar(motivo?: string): void;
 }
+export declare function extrairDuracaoEsperaMs(no: NoFluxo, def: DefinicaoNoCatalogo): number | null;
+export declare function ehNoConfirmacao(no: NoFluxo, def: DefinicaoNoCatalogo): boolean;
+export declare function extrairOpcoesSorteio(no: NoFluxo, def: DefinicaoNoCatalogo): readonly OpcaoPonderada[] | null;
+export declare function encontrarConexaoPorSaidas(conexoes: readonly ConexaoFluxo[], saidasPreferenciais: readonly string[]): ConexaoFluxo | undefined;
 /**
  * Executa uma ocorrência de um `DocumentoFluxo`, fixando sua `revisao` no disparo.
  * Nunca muta o `fluxo` de entrada.

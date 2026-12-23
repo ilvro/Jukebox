@@ -45,6 +45,8 @@ export interface DefinicaoNoCatalogo {
     readonly suportadoNoSimples?: boolean;
     /** Indica se este nó encerra o fluxo (além de `categoria === 'fim'`). */
     readonly terminal?: boolean;
+    /** Indica que a intenção deste nó altera o estado do aplicativo (exige `capacidades.mutacoes`). */
+    readonly mutaciona?: boolean;
 }
 export interface CapacidadesCatalogo {
     readonly esperas?: boolean;
@@ -53,6 +55,8 @@ export interface CapacidadesCatalogo {
     readonly variaveisLocais?: boolean;
     readonly modelosReutilizaveis?: boolean;
     readonly confirmacao?: boolean;
+    /** Permite nós que declaram `mutaciona` (alteram o estado do aplicativo ao serem aplicados). */
+    readonly mutacoes?: boolean;
 }
 export interface LimitesCatalogo {
     readonly maxNos: number;
