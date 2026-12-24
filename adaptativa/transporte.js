@@ -1,10 +1,13 @@
 // @ts-check
-// Transporte da composição: uma fonte em laço nativo por camada, todas com o mesmo contexto e o mesmo instante inicial.
+// Transporte da composição: todas as camadas num `AudioBuffer` multicanal, tocado por uma fonte só em laço nativo.
 // Serve à sessão e ao ensaio do Studio (contexto, destino e PCM são injetados). O tempo musical vive em quadros de
 // EXECUÇÃO (ver `tempo.mjs`) e só vira segundos nas chamadas Web Audio.
 //
 // O laço é do próprio `AudioBufferSourceNode` (`loopStart`/`loopEnd`): nenhum ciclo depende de timer, então a aba em
 // segundo plano não atrasa a música. Camadas silenciosas tocam com ganho zero e permanecem em fase.
+//
+// Uma fonte por camada não basta: no WebKitGTK uma fonte às vezes perde um bloco de 128 quadros (disputa de trava com
+// o coletor de lixo) e aquela camada fica atrasada das outras até o fim. Com a fonte única elas andam juntas sempre.
 
 import { criarLinha, ganhoEfetivo, verticesDesde } from './curvas.mjs';
 import { criarGrafoComposicao } from './grafo.js';
@@ -14,6 +17,8 @@ import { ehQuadroValido } from '../studio/tempo.mjs';
 
 /** Rampa que evita clique ao soltar, retomar ou buscar no meio do som. */
 export const RAMPA_ANTICLIQUE_SEGUNDOS = 0.008;
+/** Limite de canais de `AudioBuffer` e de `ChannelSplitterNode` garantido pela especificação. */
+export const MAXIMO_CANAIS_FONTE = 32;
 
 /** @typedef {{ layerId: string, pcm: { canais: Float32Array[], sampleRate: number, frames: number }, offsetFrames?: number }} CanalTransporte `offsetFrames`: quadro do material em que o arquivo começa. */
 /** @typedef {'parado' | 'tocando' | 'pausado' | 'descartado'} EstadoTransporteAdaptativo */
@@ -43,13 +48,15 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
     let geracao = 0;
     /** @type {import('./curvas.mjs').LinhaDeGanhos} */
     let linha = criarLinha({});
-    /** Cópias em `AudioBuffer` reaproveitadas entre execuções. @type {Map<string, any>} */
-    const buffers = new Map();
+    /** Cópia multicanal, reaproveitada entre execuções. @type {any} */
+    let buffer = null;
+    /** Quadro do material em que a cópia começa. */
+    const base = Math.min(...canais.map((c) => c.offsetFrames ?? 0));
     /** Camadas audíveis na monitoração privada; `null` = todas. @type {Set<string> | null} */
     let monitor = null;
 
     /**
-     * @typedef {{ grafo: ReturnType<typeof criarGrafoComposicao>, fontes: Array<{ layerId: string, no: any, monitor: any }>, t0: number, q0: number, pararDeOuvir: () => void }} Execucao
+     * @typedef {{ grafo: ReturnType<typeof criarGrafoComposicao>, fonte: any, divisor: any, monitores: Map<string, any>, t0: number, q0: number, pararDeOuvir: () => void }} Execucao
      */
     /** @type {Execucao | null} */
     let execucao = null;
@@ -69,29 +76,75 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
     }
 
     /**
-     * Confere a cobertura de `[loop.startFrame, loop.endFrame)` e copia o PCM. Um canal curto faria o navegador encurtar
-     * só o laço dele e sair de fase. A conversão de taxa pode faltar com um quadro no fim: completa com silêncio.
-     * @param {CanalTransporte} canal
-     * @param {ReturnType<typeof criarGrafoComposicao>} grafo
+     * Confere que cada camada cobre `[loop.startFrame, loop.endFrame)` e junta o PCM de todas, alinhado pelo material. A
+     * conversão de taxa pode faltar com um quadro no fim: fica em silêncio.
      * @returns {Resultado}
      */
-    function prepararBuffer(canal, grafo) {
-        if (buffers.has(canal.layerId)) return { ok: true };
-        const offset = canal.offsetFrames ?? 0;
-        const necessarios = Math.ceil(Number((((endFrame - offset) * canal.pcm.sampleRate) / taxa).toPrecision(12)));
-        if (offset > startFrame || necessarios - canal.pcm.frames > 1) return falha('CANAL_NAO_COBRE_LOOP', `A camada "${canal.layerId}" não cobre o loop inteiro.`);
-        buffers.set(canal.layerId, grafo.criarBuffer({ ...canal.pcm, frames: Math.max(necessarios, canal.pcm.frames) }));
+    function prepararBuffer() {
+        if (buffer) return { ok: true };
+        if (canais.length === 0) return falha('SEM_CANAIS', 'A composição não tem camadas para tocar.');
+        const taxaPcm = canais[0].pcm.sampleRate;
+        const total = canais.reduce((n, c) => n + c.pcm.canais.length, 0);
+        if (total > MAXIMO_CANAIS_FONTE) return falha('CANAIS_DEMAIS', `A composição soma ${total} canais de áudio; o máximo é ${MAXIMO_CANAIS_FONTE}.`);
+        if (canais.some((c) => c.pcm.sampleRate !== taxaPcm)) return falha('TAXA_DIVERGENTE', 'As camadas precisam estar na mesma taxa de amostragem.');
+        const noPcm = (/** @type {number} */ quadros) => Number(((quadros * taxaPcm) / taxa).toPrecision(12));
+        const frames = Math.ceil(noPcm(endFrame - base));
+        for (const c of canais) {
+            const offset = c.offsetFrames ?? 0;
+            if (offset > startFrame || Math.ceil(noPcm(endFrame - offset)) - c.pcm.frames > 1) return falha('CANAL_NAO_COBRE_LOOP', `A camada "${c.layerId}" não cobre o loop inteiro.`);
+        }
+        const novo = contexto.createBuffer(total, frames, taxaPcm);
+        let indice = 0;
+        for (const c of canais) {
+            const inicio = Math.round(noPcm((c.offsetFrames ?? 0) - base));
+            for (const canal of c.pcm.canais) {
+                const dados = canal.subarray(0, frames - inicio);
+                if (typeof novo.copyToChannel === 'function') novo.copyToChannel(dados, indice, inicio);
+                else novo.getChannelData(indice).set(dados, inicio);
+                indice += 1;
+            }
+        }
+        buffer = novo;
         return { ok: true };
+    }
+
+    /**
+     * Fonte única -> divisor -> (junção estéreo) -> monitor -> ganho da camada.
+     * @param {ReturnType<typeof criarGrafoComposicao>} grafo
+     */
+    function montarFonte(grafo) {
+        const fonte = contexto.createBufferSource();
+        fonte.buffer = buffer;
+        fonte.loop = true;
+        fonte.loopStart = (startFrame - base) / taxa;
+        fonte.loopEnd = (endFrame - base) / taxa;
+        const divisor = contexto.createChannelSplitter(buffer.numberOfChannels);
+        fonte.connect(divisor);
+        /** @type {Map<string, any>} */
+        const monitores = new Map();
+        let saida = 0;
+        for (const c of canais) {
+            const monitorNo = contexto.createGain();
+            monitorNo.gain.value = monitor === null || monitor.has(c.layerId) ? 1 : 0;
+            const n = c.pcm.canais.length;
+            if (n === 1) divisor.connect(monitorNo, saida);
+            else {
+                const juncao = contexto.createChannelMerger(n);
+                for (let i = 0; i < n; i += 1) divisor.connect(juncao, saida + i, i);
+                juncao.connect(monitorNo);
+            }
+            saida += n;
+            monitorNo.connect(grafo.entradaDaCamada(c.layerId));
+            monitores.set(c.layerId, monitorNo);
+        }
+        return { fonte, divisor, monitores };
     }
 
     /** Desliga os nós de uma execução já encerrada. @param {Execucao} ex */
     function desligar(ex) {
         soltando.delete(ex);
-        for (const f of ex.fontes) {
-            f.no.onended = null;
-            try { f.no.disconnect(); } catch { /* já desconectado */ }
-            try { f.monitor.disconnect(); } catch { /* já desconectado */ }
-        }
+        ex.fonte.onended = null;
+        for (const no of [ex.fonte, ex.divisor, ...ex.monitores.values()]) { try { no.disconnect(); } catch { /* já desconectado */ } }
         ex.grafo.descartar();
     }
 
@@ -112,14 +165,14 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
             g.setValueAtTime(ganhoComposicao, agora);
             g.linearRampToValueAtTime(0, fim);
         }
-        for (const f of ex.fontes) { try { f.no.stop(fim); } catch { /* não iniciou */ } }
-        if (!suave || ex.fontes.length === 0) { desligar(ex); return; }
+        try { ex.fonte.stop(fim); } catch { /* não iniciou */ }
+        if (!suave) { desligar(ex); return; }
         soltando.add(ex);
-        ex.fontes[0].no.onended = () => desligar(ex);
+        ex.fonte.onended = () => desligar(ex);
     }
 
     /**
-     * Recria todas as fontes a partir de `quadro`. Síncrona: entre ler o relógio e o último `start` nada cede a vez.
+     * Recria a fonte a partir de `quadro`. Síncrona: entre ler o relógio e o `start` nada cede a vez.
      * @param {number} quadro
      * @param {boolean} rampa
      * @returns {Resultado}
@@ -127,46 +180,33 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
     function tocarDesde(quadro, rampa) {
         encerrarExecucao(false);
         if (contexto.state === 'closed') return falha('CONTEXTO_FECHADO', 'O contexto de áudio foi fechado.');
-        const grafo = criarGrafoComposicao({ contexto, destino, layerIds: canais.map((c) => c.layerId), ganhoComposicao });
-        /** @type {Execucao['fontes']} */
-        const fontes = [];
-        const { quadroMaterial, ciclo } = materialDaExecucao(relogio, quadro);
-        // Cópias antes de ler o relógio: alocar pode demorar mais que a antecedência.
-        for (const c of canais) {
-            const r = prepararBuffer(c, grafo);
-            if (!r.ok) { grafo.descartar(); return r; }
-        }
-        // Alinha ao quadro do dispositivo: um `start` fracionário faria o navegador interpolar todas as amostras.
-        const t0 = Math.ceil((contexto.currentTime + antecedenciaSegundos) * contexto.sampleRate) / contexto.sampleRate;
+        /** @type {ReturnType<typeof criarGrafoComposicao> | null} */
+        let grafo = null;
+        let partes;
+        let t0 = 0;
         try {
+            // Cópia antes de ler o relógio: alocar pode demorar mais que a antecedência.
+            const r = prepararBuffer();
+            if (!r.ok) return r;
+            grafo = criarGrafoComposicao({ contexto, destino, layerIds: canais.map((c) => c.layerId), ganhoComposicao });
+            partes = montarFonte(grafo);
+            // Alinha ao quadro do dispositivo: um `start` fracionário faria o navegador interpolar todas as amostras.
+            t0 = Math.ceil((contexto.currentTime + antecedenciaSegundos) * contexto.sampleRate) / contexto.sampleRate;
             for (const c of canais) {
-                const offset = c.offsetFrames ?? 0;
-                const no = contexto.createBufferSource();
-                no.buffer = buffers.get(c.layerId);
-                no.loop = true;
-                no.loopStart = (startFrame - offset) / taxa;
-                no.loopEnd = (endFrame - offset) / taxa;
-                const mon = contexto.createGain();
-                mon.gain.value = monitor === null || monitor.has(c.layerId) ? 1 : 0;
-                no.connect(mon);
-                mon.connect(grafo.entradaDaCamada(c.layerId));
-                fontes.push({ layerId: c.layerId, no, monitor: mon });
                 const param = grafo.ganhoDaCamada(c.layerId);
                 param.setValueAtTime(ganhoEfetivo(linha, c.layerId, quadro), t0);
                 for (const v of verticesDesde(linha, c.layerId, quadro)) param.linearRampToValueAtTime(v.valor, t0 + (v.quadro - quadro) / taxa);
-                // Só na introdução (ciclo 1) o arquivo pode começar depois do quadro pedido.
-                const atraso = ciclo === 1 ? Math.max(0, offset - quadroMaterial) : 0;
-                no.start(t0 + atraso / taxa, Math.max(0, quadroMaterial - offset) / taxa);
             }
             if (rampa) {
                 const g = grafo.ganhoComposicao;
                 g.setValueAtTime(0, t0);
                 g.linearRampToValueAtTime(ganhoComposicao, t0 + RAMPA_ANTICLIQUE_SEGUNDOS);
             }
+            const { quadroMaterial } = materialDaExecucao(relogio, quadro);
+            partes.fonte.start(t0 + Math.max(0, base - quadroMaterial) / taxa, Math.max(0, quadroMaterial - base) / taxa);
         } catch (erro) {
-            for (const f of fontes) { try { f.no.stop(); } catch { /* não iniciou */ } }
-            grafo.descartar();
-            return falha('ERRO_AUDIO', erro instanceof Error ? erro.message : 'Falha ao criar as fontes.');
+            grafo?.descartar();
+            return falha('ERRO_AUDIO', erro instanceof Error ? erro.message : 'Falha ao criar a fonte.');
         }
         const minha = geracao;
         const aoMudarContexto = () => {
@@ -176,10 +216,10 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
             aoInterromper?.(motivo, quadroParado);
         };
         contexto.addEventListener?.('statechange', aoMudarContexto);
-        execucao = { grafo, fontes, t0, q0: quadro, pararDeOuvir: () => contexto.removeEventListener?.('statechange', aoMudarContexto) };
+        execucao = { grafo, ...partes, t0, q0: quadro, pararDeOuvir: () => contexto.removeEventListener?.('statechange', aoMudarContexto) };
         quadroParado = quadro;
         if (contexto.currentTime > t0) {
-            // Camadas que perderam o instante comum começariam fora de fase.
+            // A música já teria começado atrasada em relação ao relógio das transições.
             congelar('pausado', true);
             return falha('JANELA_PERDIDA', 'O navegador atrasou o início do áudio além da antecedência.');
         }
@@ -207,12 +247,12 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
             estado = 'parado';
             return tocarDesde(quadro, quadro > 0);
         },
-        /** Congela a posição musical e solta as fontes. @returns {number} quadro congelado */
+        /** Congela a posição musical e solta a fonte. @returns {number} quadro congelado */
         pausar() {
             if (estado === 'tocando') congelar('pausado', false);
             return quadroParado;
         },
-        /** Recria as fontes na posição congelada. @returns {Resultado} */
+        /** Recria a fonte na posição congelada. @returns {Resultado} */
         retomar() {
             if (estado !== 'pausado') return falha('ESTADO_INVALIDO', 'Só é possível retomar depois de pausar.');
             return tocarDesde(quadroParado, true);
@@ -238,7 +278,7 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
             estado = 'descartado';
             encerrarExecucao(true);
             for (const ex of [...soltando]) desligar(ex);
-            buffers.clear();
+            buffer = null;
         },
         /**
          * Troca os envelopes futuros. As duas linhas precisam coincidir até `aPartirDe`.
@@ -264,7 +304,7 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
         /** Monitoração privada (solo): não altera a matriz. @param {Iterable<string> | null} layerIds */
         definirMonitor(layerIds) {
             monitor = layerIds === null ? null : new Set(layerIds);
-            for (const f of execucao?.fontes ?? []) f.monitor.gain.value = monitor === null || monitor.has(f.layerId) ? 1 : 0;
+            for (const [id, no] of execucao?.monitores ?? []) no.gain.value = monitor === null || monitor.has(id) ? 1 : 0;
         },
         quadroAtual,
         instanteDoQuadro,

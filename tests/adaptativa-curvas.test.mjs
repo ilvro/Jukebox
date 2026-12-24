@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { acrescentarTransicao, cortarLinha, criarLinha, ganhoEfetivo, ganhosDoEstado, picoPotencial, podarLinha, verticesDesde } from '../adaptativa/curvas.mjs';
 import { criarRelogio } from '../adaptativa/tempo.mjs';
 import { criarTransporteAdaptativo } from '../adaptativa/transporte.js';
-import { criarContextoFalso } from './fixtures/contexto-audio-falso.mjs';
+import { criarContextoFalso, ganhoDaCamadaFalsa } from './fixtures/contexto-audio-falso.mjs';
 import { dadosCasaVazia, dbParaLinear, TAXA_CASA_VAZIA } from './fixtures/adaptativa-casa-vazia.mjs';
 
 const perto = (a, b, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -101,12 +101,12 @@ test('transporte: a automação agendada soa igual à função pura, com interru
     ctx.currentTime = t.instanteDoQuadro(22000);
     const dois = acrescentarTransicao(um, { deFrame: 27000, duracaoFrames: 4800, curva: 'linear', para: { x: 1 } });
     assert.deepEqual(t.aplicarLinha(dois, 27000), { ok: true });
-    const param = (i) => ctx.log.fontes[i].conexoes[0].conexoes[0].gain;
+    const param = (i) => ganhoDaCamadaFalsa(ctx.log.fontes.at(-1), i);
     const confere = (linha, i0) => ['x', 'y'].forEach((id, i) => {
-        for (let q = i0; q < 40000; q += 113) perto(param(i + (ctx.log.fontes.length - 2)).valorEm(t.instanteDoQuadro(q)), ganhoEfetivo(linha, id, q), 1e-6);
+        for (let q = i0; q < 40000; q += 113) perto(param(i).valorEm(t.instanteDoQuadro(q)), ganhoEfetivo(linha, id, q), 1e-6);
     });
     confere(dois, 0);
-    assert.equal(ctx.log.fontes.length, 2, 'nenhuma fonte duplicada durante o fade');
+    assert.equal(ctx.log.fontes.length, 1, 'nenhuma fonte duplicada durante o fade');
 
     // desistir da interrupção restaura o fade original
     assert.deepEqual(t.aplicarLinha(um, 27000), { ok: true });

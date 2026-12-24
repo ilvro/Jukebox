@@ -27,13 +27,24 @@ export function criarParam(inicial = 1) {
     };
 }
 
+/** Ganho da camada `i` (ordem de `canais`) alimentado pela fonte. */
+export function ganhoDaCamadaFalsa(fonte, i) {
+    return monitorFalso(fonte, i).conexoes[0].gain;
+}
+
+/** Ganho de monitoração (solo) da camada `i`, atravessando a junção estéreo se houver. */
+export function monitorFalso(fonte, i) {
+    const alvos = [...new Set(fonte.conexoes[0].conexoes)];
+    return alvos[i].tipo === 'juncao' ? alvos[i].conexoes[0] : alvos[i];
+}
+
 export function criarContextoFalso({ sampleRate = 48000, currentTime = 10 } = {}) {
     const ouvintes = new Set();
     const log = { fontes: [], ganhos: [], buffers: 0, fechado: 0 };
     const criarNo = (tipo, extra = {}) => ({
-        tipo, conexoes: [],
-        connect(a) { this.conexoes.push(a); return a; },
-        disconnect() { this.conexoes = []; },
+        tipo, conexoes: [], ligacoes: [],
+        connect(a, saida = 0, entrada = 0) { this.conexoes.push(a); this.ligacoes.push({ destino: a, saida, entrada }); return a; },
+        disconnect() { this.conexoes = []; this.ligacoes = []; },
         ...extra,
     });
     const contexto = {
@@ -43,8 +54,10 @@ export function criarContextoFalso({ sampleRate = 48000, currentTime = 10 } = {}
         createBuffer(canais, frames, taxa) {
             log.buffers += 1;
             const dados = Array.from({ length: canais }, () => new Float32Array(frames));
-            return { length: frames, sampleRate: taxa, numberOfChannels: canais, getChannelData: (i) => dados[i], copyToChannel: (c, i) => dados[i].set(c) };
+            return { length: frames, sampleRate: taxa, numberOfChannels: canais, getChannelData: (i) => dados[i], copyToChannel: (c, i, inicio = 0) => dados[i].set(c, inicio) };
         },
+        createChannelSplitter: (n) => criarNo('divisor', { numberOfOutputs: n }),
+        createChannelMerger: (n) => criarNo('juncao', { numberOfInputs: n }),
         createBufferSource() {
             const n = criarNo('fonte', {
                 buffer: null, loop: false, loopStart: 0, loopEnd: 0, onended: null, inicio: null, offset: null, fim: null,
