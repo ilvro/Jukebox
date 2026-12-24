@@ -181,10 +181,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA09 — Limites de recursos
 
-- [ ] **MA09a — Orçamento e preflight.**
+- [x] **MA09a — Orçamento e preflight.**
   - **Depende de:** MA05 e MA02, ST03. **Arquivos:** criar `adaptativa/recursos.mjs`; preparo e `tests/adaptativa-recursos.test.mjs`.
   - **Como:** estimar canais PCM, conversões/cópias, cache pinado e sobreposição de troca. Reusar política ST03 inicialmente, sem elevar tetos por duração comprimida pequena. Declarar impossibilidade de garantir ausência de OOM; recusas devem ocorrer antes de alocar o que excede estimativa.
   - **Testes/pronto quando:** mono/estéreo, taxa diferente, metadados desconhecidos e cena anterior ativa entram na conta; decisão completa/reserva/erro é determinística. **Commit:** `(feature) preflight adaptive music memory and media requirements`.
+  - **Nota (14/12/2026):** `adaptativa/recursos.mjs`: `politicaInicialAdaptativa()` (tetos ST03 de `studio/recursos.mjs`: 128 MiB de trabalho, 15 MiB comprimido por decode), `chaveCache` e `estimarPreparoAdaptativo` determinístico (canais ordenados por `layerId`). Total = PCM residente na taxa do contexto + cópias em `AudioBuffer` + maior transitório de um decode (comprimido + PCM original + convertido quando a taxa difere; canal já pinado não decodifica) + execução anterior ativa. Metadados desconhecidos bloqueiam o caminho completo; decisão `completo` → `reserva` → `erro`, sempre com aviso de que a estimativa não garante ausência de OOM. Casa vazia: 49,152 MB sem decode pendente. 10 testes em `tests/adaptativa-recursos.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 810/810.
 - [ ] **MA09b — Carregamento cancelável e reserva.**
   - **Depende de:** MA09a. **Arquivos:** preparo; criar `tests/adaptativa-preparo.test.mjs`.
   - **Como:** fila de decode, cache por hash/taxa, pin por execução e token por tentativa. Falha não expulsa fonte ativa; liberar só recursos próprios. Se não houver memória para preparar nova cena com anterior ativa, oferecer reserva ou parada confirmada antes de novo preparo, sem parar automaticamente.
