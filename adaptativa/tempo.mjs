@@ -154,3 +154,20 @@ export function posicaoMusical(relogio, quadroExecucao) {
         anacruse: quadroMaterial < g.firstBeatFrame,
     };
 }
+
+/**
+ * Menor quadro do material, `>= quadroMaterial`, que cai num pulso (`'beat'`) ou início de compasso (`'bar'`) da grade.
+ * A grade vale também antes de `firstBeatFrame` (anacruse), enquanto o quadro for >= 0. Sem grade lança `RangeError`.
+ * @param {Readonly<Relogio>} relogio
+ * @param {number} quadroMaterial Inteiro >= 0.
+ * @param {'beat' | 'bar'} tipo
+ */
+export function primeiroDaGradeDesde(relogio, quadroMaterial, tipo) {
+    const g = grade(relogio);
+    const quadroDe = tipo === 'bar' ? (/** @type {number} */ i) => compassoBruto(relogio, i) : (/** @type {number} */ i) => pulsoBruto(relogio, i);
+    const periodo = relogio.quadrosPorPulso * (tipo === 'bar' ? relogio.pulsosPorCompasso : 1);
+    let i = Math.ceil((quadroMaterial - g.firstBeatFrame) / periodo);
+    while (quadroDe(i - 1) >= quadroMaterial) i--;
+    while (quadroDe(i) < quadroMaterial) i++;
+    return quadroDe(i);
+}
