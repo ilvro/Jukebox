@@ -168,10 +168,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA05 — Relógio musical
 
-- [ ] **MA05a — Grade e posição absoluta.**
+- [x] **MA05a — Grade e posição absoluta.**
   - **Depende de:** MA04. **Arquivos:** criar `adaptativa/tempo.mjs`, `tests/adaptativa-tempo.test.mjs`.
   - **Como:** converter quadro↔pulso/compasso/ciclo com origem e unidade explícitas; loop usa índice absoluto sem acumular arredondamento. Separar anacruse, posição local e contador. Retorno de posição traz unidade, não número ambíguo de “tempo”.
   - **Testes/pronto quando:** 4/4, 3/4, 6/8 com pulso de colcheia, BPM fracionário, silêncio inicial e 100 ciclos conservam posição esperada. **Commit:** `(feature) compute adaptive musical position from absolute frames`.
+  - **Nota (14/12/2026):** `adaptativa/tempo.mjs`: `criarRelogio({ grid, loop }, sampleRate)`, `materialDaExecucao`/`execucaoDoMaterial` (execução toca `[0, loop.end)` e repete `[loop.start, loop.end)`; ciclo começa em 1 e o fim do loop é exclusivo), `quadroDoPulso`/`quadroDoCompasso` calculados do índice absoluto (`firstBeatFrame + round(i · taxa · 60 / bpm)`, índice negativo na anacruse) e `posicaoMusical` com unidades explícitas (quadros de execução e do material, ciclo, segundos, pulso, compasso, anacruse). 8 testes em `tests/adaptativa-tempo.test.mjs` (4/4, 3/4, 6/8 com pulso de colcheia, 3/8 fracionário, 97,3 BPM, anacruse, introdução, 100 ciclos e ida-e-volta exata até 2^40); `npm run typecheck`: 0 erros; `npm test`: 786/786.
 - [ ] **MA05b — Fronteiras e antecedência.**
   - **Depende de:** MA05a. **Arquivos:** tempo/transições; `tests/adaptativa-fronteiras.test.mjs`.
   - **Como:** retornar fronteira válida e motivo de adiamento a partir de pedido/relógio/antecedência. Começar com 100 ms centralizados, medidos em MA15; não é promessa de latência. Marcador no loop pode aparecer no ciclo seguinte; fim do ciclo tem semântica exclusiva.
