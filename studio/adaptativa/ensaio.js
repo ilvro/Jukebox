@@ -3,7 +3,7 @@
 // (nunca o contexto do player, `abrirSaidaDeSessao`, mix, prontidão ou pedidos à Mesa). Trocar de estado para e reinicia:
 // transições sincronizadas dependem do motor (MA06–08); nada aqui emula sincronismo com timers.
 
-import { criarBufferDaVariante } from '../grafo-audio.js';
+import { criarGrafoComposicao } from '../../adaptativa/grafo.js';
 
 export const MENSAGEM_LIMITACAO_ENSAIO = 'Troca de estado no ensaio reinicia a música; transições sincronizadas chegam com o motor (MA06–08).';
 /** Antecedência entre `currentTime` e o início comum das camadas. */
@@ -22,7 +22,7 @@ let contador = 0;
 export function criarEnsaioAdaptativo(opcoes) {
     const { escuta, fontesPcm } = opcoes;
     const dono = `ensaio-adaptativo-${++contador}`;
-    /** @type {{ stateId: string, nos: Array<{ layerId: string, fonte: any, ganho: any, base: number }>, remover: () => void } | null} */
+    /** @type {{ stateId: string, nos: Array<{ layerId: string, fonte: any, base: number }>, grafo: any, remover: () => void } | null} */
     let ativo = null;
     /** @type {any[]} */
     let pinadas = [];
@@ -36,8 +36,9 @@ export function criarEnsaioAdaptativo(opcoes) {
         if (ativo) {
             for (const n of ativo.nos) {
                 try { n.fonte.stop?.(); } catch { /* já parado */ }
-                try { n.fonte.disconnect?.(); n.ganho.disconnect?.(); } catch { /* já desconectado */ }
+                try { n.fonte.disconnect?.(); } catch { /* já desconectado */ }
             }
+            ativo.grafo.descartar();
             ativo.remover();
             ativo = null;
         }
@@ -102,32 +103,33 @@ export function criarEnsaioAdaptativo(opcoes) {
         const ctx = res.contexto;
         const destino = res.destino;
 
-        /** @type {Array<{ layerId: string, fonte: any, ganho: any, base: number }>} */
+        /** @type {Array<{ layerId: string, fonte: any, base: number }>} */
         const nos = [];
+        let grafo = null;
         try {
+            grafo = criarGrafoComposicao({ contexto: ctx, destino, layerIds: planejadas.map((p) => p.camada.id) });
             const t0 = ctx.currentTime + ANTECEDENCIA_SEGUNDOS;
             for (const { camada, variante, base } of planejadas) {
                 const fonte = ctx.createBufferSource();
-                fonte.buffer = criarBufferDaVariante(ctx, variante);
+                fonte.buffer = grafo.criarBuffer({ canais: variante.canais, sampleRate: variante.sampleRate, frames: variante.convertedFrames });
                 const deslocamento = camada.offsetFrames ?? 0;
                 // Quadros viram segundos só aqui, na borda Web Audio.
                 fonte.loop = true;
                 fonte.loopStart = (dados.loop.startFrame - deslocamento) / taxa;
                 fonte.loopEnd = (dados.loop.endFrame - deslocamento) / taxa;
-                const ganho = ctx.createGain();
-                ganho.gain.value = solo.size > 0 && !solo.has(camada.id) ? 0 : base;
-                fonte.connect(ganho);
-                ganho.connect(destino);
-                nos.push({ layerId: camada.id, fonte, ganho, base });
+                grafo.ganhoDaCamada(camada.id).value = solo.size > 0 && !solo.has(camada.id) ? 0 : base;
+                fonte.connect(grafo.entradaDaCamada(camada.id));
+                nos.push({ layerId: camada.id, fonte, base });
             }
             for (const n of nos) n.fonte.start(t0, n.fonte.loopStart);
         } catch (erro) {
             for (const n of nos) { try { n.fonte.stop?.(); } catch { /* não iniciou */ } }
+            grafo?.descartar();
             liberar();
             return recusa(erro instanceof Error ? erro.message : 'Falha ao preparar o ensaio.');
         }
         const remover = escuta.registrarDescartavel(() => { if (ativo?.nos === nos) { liberar(); notificar(); } });
-        ativo = { stateId, nos, remover };
+        ativo = { stateId, nos, grafo, remover };
         notificar();
         return { ok: true };
     }
@@ -136,7 +138,7 @@ export function criarEnsaioAdaptativo(opcoes) {
     function atualizarSolo(solo) {
         if (!ativo) return;
         const s = new Set(solo);
-        for (const n of ativo.nos) n.ganho.gain.value = s.size > 0 && !s.has(n.layerId) ? 0 : n.base;
+        for (const n of ativo.nos) ativo.grafo.ganhoDaCamada(n.layerId).value = s.size > 0 && !s.has(n.layerId) ? 0 : n.base;
     }
 
     function parar() {

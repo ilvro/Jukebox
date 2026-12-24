@@ -43,6 +43,13 @@ function ensureAudioContext() {
     return audioContext;
 }
 
+// Saída compartilhada para uma sessão (música adaptativa): mesmo contexto e mesmo mestre
+// dos demais sons, sem criar outro; o tap de gravação já captura o mestre.
+export function abrirSaidaDeSessao() {
+    const contexto = ensureAudioContext();
+    return { contexto, entrada: mainGainNode };
+}
+
 export async function decodeAudioDataSafe(arrayBuffer) {
     // Prefer an OfflineAudioContext for waveform decoding so we never open a
     // second live hardware output stream that competes with playback.

@@ -193,7 +193,7 @@ test('ensaio: N fontes com o mesmo start, ganhos corretos, troca reinicia, solo 
         assert.equal(log.fontes.length, 4);
         assert.equal(new Set(log.fontes.map((f) => f.t)).size, 1);
         assert.ok(log.fontes.every((f) => f.t > 10 && f.loop && f.loopStart === 0 && f.loopEnd === QUADROS / TAXA && f.off === 0));
-        const g = (i) => log.ganhos[i].gain.value;
+        const g = (i) => log.ganhos[i + 1].gain.value; // [0] é o ganho da composição
         assert.ok(Math.abs(g(0) - dbParaLinear(-3)) < 1e-12);
         assert.ok(Math.abs(g(1) - dbParaLinear(-6)) < 1e-12);
         assert.ok(Math.abs(g(2) - dbParaLinear(-3)) < 1e-12);
