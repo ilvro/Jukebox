@@ -132,10 +132,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA02 — Camadas prontas
 
-- [ ] **MA02a — Validação de grupo e mídia.**
+- [x] **MA02a — Validação de grupo e mídia.**
   - **Depende de:** MA01, IN03 e ST11. **Arquivos:** criar `adaptativa/preparo.js`; validação e `tests/adaptativa-camadas.test.mjs`.
   - **Como:** importar stems ou versões completas, validar origem/taxa/quadros e exclusividade; registrar pico e intervalo de loop. Converter no Studio e verificar depois de decodificar. Não corrigir deriva esticando ou normalizando camadas em segredo.
   - **Pronto quando:** fixture soma como referência; versão atrasada ou mixagens exclusivas sobrepostas são bloqueadas até correção. **Commit:** `(feature) validate synchronized adaptive music layers`.
+  - **Nota (14/12/2026):** camada ganha `analysis { sourceHash, sampleRate, frames, channels, peak }` medida depois da decodificação (`adaptativa/preparo.js:analisarCamada`, decodificador injetado, sem reamostrar); trocar a fonte remove a análise. `adaptativa/camadas.mjs`: `verificarAlinhamento` (grupo IN03 com offsets relativos à origem e `acceptance`; sem grupo, offsets iguais e cobertura do loop), `medirCanais`, `verificarSomaReferencia`. Publicação bloqueada por `CAMADA_NAO_ANALISADA`, `ANALISE_DESATUALIZADA`, `TAXA_DIVERGENTE`, `CAMADA_DESALINHADA`, `GRUPO_NAO_ACEITO`, `FONTE_FORA_DO_GRUPO`; `COMPRIMENTOS_DIVERGENTES` é só aviso. 16 testes em `tests/adaptativa-camadas.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 753/753.
 - [ ] **MA02b — Ligação com timeline e instrumentos.**
   - **Depende de:** MA02a e ST08; IN14 somente para camada sintetizada. **Arquivos:** criar `studio/adaptativa/camadas.js`; biblioteca/timeline.
   - **Como:** localizar camada na timeline, substituir fonte por revisão pronta e invalidar só manifesto dependente. Pré-renderizar efeitos/instrumentos antes da publicação; importação manual funciona sem banco/modelo. Mostrar fonte indisponível, sem inventar estado tocável.

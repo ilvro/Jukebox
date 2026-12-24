@@ -3,13 +3,14 @@
 // `estruturais`: rascunho inválido, não pode ser salvo. `publicacao`: rascunho salvável, publicação bloqueada.
 
 import { ehObjetoSimples as ehObjetoEstrito } from '../studio/validacao.mjs';
-import { ehInteiroSeguro, ehQuadroValido } from '../studio/tempo.mjs';
+import { ehInteiroSeguro, ehQuadroValido, ehTaxaAmostragemValida } from '../studio/tempo.mjs';
 import { lerExtensaoInstrumentos } from '../studio/instrumentos/documento.mjs';
 import {
     CHAVES_PROIBIDAS, CODIGOS_ADAPTATIVA as C, CURVAS, FALLBACKS_MARCADOR, FRONTEIRAS,
     GANHO_MAXIMO_CAMADA, GANHO_MAXIMO_ESTADO, MODOS_CAMADA, NAMESPACE_ADAPTATIVA, VERSAO_ESQUEMA_ADAPTATIVA,
 } from './documento.mjs';
 import { clonarProjeto } from '../studio/projeto.mjs';
+import { verificarAlinhamento } from './camadas.mjs';
 
 const BASE = `extensions.${NAMESPACE_ADAPTATIVA}.data`;
 const ehObjetoSimples = /** @type {(v: unknown) => v is Record<string, any>} */ (ehObjetoEstrito);
@@ -132,6 +133,17 @@ export function validarComposicao(data, contexto = {}) {
         else if (c.mode === 'exclusive' && !ehTexto(c.exclusiveGroupId)) e(C.COMBINACAO_INVALIDA, `${k}.exclusiveGroupId`, 'Camada exclusive exige exclusiveGroupId.');
         else if (c.mode === 'additive' && c.exclusiveGroupId !== undefined) e(C.COMBINACAO_INVALIDA, `${k}.exclusiveGroupId`, 'Camada additive não pode ter exclusiveGroupId.');
         if (c.offsetFrames !== undefined && !ehQuadroValido(c.offsetFrames)) e(C.QUADRO_INVALIDO, `${k}.offsetFrames`, 'offsetFrames deve ser inteiro >= 0.');
+        const a = c.analysis;
+        if (a !== undefined) {
+            if (!ehObjetoSimples(a)) e(C.CAMPO_INVALIDO, `${k}.analysis`, 'analysis deve ser um objeto.');
+            else {
+                if (!ehTexto(a.sourceHash)) e(C.CAMPO_INVALIDO, `${k}.analysis.sourceHash`, 'sourceHash deve ser texto não vazio.');
+                if (!ehTaxaAmostragemValida(a.sampleRate)) e(C.CAMPO_INVALIDO, `${k}.analysis.sampleRate`, 'sampleRate deve ser inteiro positivo.');
+                if (!ehQuadroValido(a.frames)) e(C.QUADRO_INVALIDO, `${k}.analysis.frames`, 'frames deve ser inteiro >= 0.');
+                if (!ehInteiroSeguro(a.channels) || a.channels < 1 || a.channels > 32) e(C.CAMPO_INVALIDO, `${k}.analysis.channels`, 'channels deve ser inteiro em 1..32.');
+                if (typeof a.peak !== 'number' || !Number.isFinite(a.peak) || a.peak < 0) e(C.CAMPO_INVALIDO, `${k}.analysis.peak`, 'peak deve ser finito >= 0.');
+            }
+        }
     });
 
     // Estados
@@ -188,12 +200,18 @@ export function validarComposicao(data, contexto = {}) {
     if (!loop) w(C.LOOP_AUSENTE, `${BASE}.loop`, 'Publicar exige um loop definido.');
     cams.forEach((c, i) => {
         if (c.sourceId === null) w(C.CAMADA_SEM_FONTE, `${BASE}.layers[${i}].sourceId`, `A camada "${c.name}" não tem fonte.`);
-        else if (loop && fontes) {
-            const frames = fontes.get(c.sourceId);
-            const fim = (c.offsetFrames ?? 0) + (frames ?? NaN);
-            if (frames !== undefined && Number.isFinite(fim) && loop.endFrame > fim) w(C.LOOP_FORA_DAS_FONTES, `${BASE}.layers[${i}].sourceId`, `O loop termina em ${loop.endFrame}, depois do fim da fonte da camada (${fim}).`);
+        else {
+            const a = c.analysis;
+            const k = `${BASE}.layers[${i}]`;
+            if (a === undefined) w(C.CAMADA_NAO_ANALISADA, `${k}.analysis`, `A camada "${c.name}" ainda não foi medida após decodificar.`);
+            else if (projeto && fontes) {
+                const fonte = projeto.sources.find((/** @type {any} */ f) => f?.id === c.sourceId);
+                if (fonte && fonte.hash !== a.sourceHash) w(C.ANALISE_DESATUALIZADA, `${k}.analysis.sourceHash`, `A medição da camada "${c.name}" é de outra versão da fonte.`);
+                if (a.sampleRate !== projeto.sampleRate) w(C.TAXA_DIVERGENTE, `${k}.analysis.sampleRate`, `A medição está a ${a.sampleRate} Hz e o projeto a ${projeto.sampleRate} Hz.`);
+            }
         }
     });
+    if (projeto) pub.push(...verificarAlinhamento(data, projeto));
     /** @type {any[]} */ const trans = data.transitions;
     trans.forEach((t, i) => {
         const k = `${BASE}.transitions[${i}]`;
@@ -212,7 +230,8 @@ export function validarComposicao(data, contexto = {}) {
         for (const [id, ganho] of Object.entries(s.gains)) {
             const c = cams.find((x) => x.id === id);
             if (ganho > 0 && c.mode === 'exclusive') porGrupo.set(c.exclusiveGroupId, [...(porGrupo.get(c.exclusiveGroupId) ?? []), id]);
-            if (typeof picos[id] === 'number') soma += /** @type {number} */ (ganho) * c.gain * picos[id];
+            const pico = picos[id] ?? c.analysis?.peak;
+            if (typeof pico === 'number') soma += /** @type {number} */ (ganho) * c.gain * pico;
         }
         for (const [grupo, ids] of porGrupo) if (ids.length > 1) w(C.EXCLUSIVAS_SOBREPOSTAS, `${k}.gains`, `Camadas exclusivas do grupo "${grupo}" soam juntas: ${ids.join(', ')}.`);
         if (soma > 1) w(C.PICO_SOMA_EXCEDE, k, `A soma dos picos do estado "${s.name}" é ${soma.toFixed(3)} (> 1).`);
@@ -222,7 +241,7 @@ export function validarComposicao(data, contexto = {}) {
 
 /** @param {ResultadoComposicao} resultado */
 export function podePublicar(resultado) {
-    return resultado.estruturais.length === 0 && resultado.publicacao.length === 0;
+    return resultado.estruturais.length === 0 && resultado.publicacao.every((p) => p.aviso);
 }
 
 // ---------------------------------------------------------------------------

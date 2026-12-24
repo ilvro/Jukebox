@@ -51,6 +51,13 @@ export const CODIGOS_ADAPTATIVA = Object.freeze({
     LOOP_FORA_DAS_FONTES: 'LOOP_FORA_DAS_FONTES',
     EXCLUSIVAS_SOBREPOSTAS: 'EXCLUSIVAS_SOBREPOSTAS',
     PICO_SOMA_EXCEDE: 'PICO_SOMA_EXCEDE',
+    CAMADA_NAO_ANALISADA: 'CAMADA_NAO_ANALISADA',
+    ANALISE_DESATUALIZADA: 'ANALISE_DESATUALIZADA',
+    TAXA_DIVERGENTE: 'TAXA_DIVERGENTE',
+    FONTE_FORA_DO_GRUPO: 'FONTE_FORA_DO_GRUPO',
+    GRUPO_NAO_ACEITO: 'GRUPO_NAO_ACEITO',
+    CAMADA_DESALINHADA: 'CAMADA_DESALINHADA',
+    COMPRIMENTOS_DIVERGENTES: 'COMPRIMENTOS_DIVERGENTES',
     // Manifesto runtime
     FORMATO_FUTURO: 'FORMATO_FUTURO',
     MANIFESTO_INVALIDO: 'MANIFESTO_INVALIDO',
@@ -63,6 +70,7 @@ export const CODIGOS_ADAPTATIVA = Object.freeze({
  * @property {string} codigo
  * @property {string} caminho Ex.: `extensions.adaptativa.data.states[2].gains.cordas`.
  * @property {string} mensagem
+ * @property {boolean} [aviso] Em `publicacao`: aviso que não bloqueia (ex. `COMPRIMENTOS_DIVERGENTES`).
  */
 
 /**
@@ -87,6 +95,17 @@ export const CODIGOS_ADAPTATIVA = Object.freeze({
  * @property {'additive' | 'exclusive'} mode
  * @property {string} [exclusiveGroupId] Obrigatório se `exclusive`, proibido se `additive`.
  * @property {number} [offsetFrames] Inteiro >= 0 (padrão 0).
+ * @property {AnaliseCamada} [analysis] Medição após decodificar; removida ao trocar a fonte.
+ */
+
+/**
+ * Medição feita depois da decodificação, na taxa do projeto (nada reamostrado ou esticado).
+ * @typedef {Object} AnaliseCamada
+ * @property {string} sourceHash Hash da fonte medida.
+ * @property {number} sampleRate Taxa do projeto.
+ * @property {number} frames Comprimento em quadros (>= 0).
+ * @property {number} channels Inteiro 1..32.
+ * @property {number} peak Pico linear amostral, finito >= 0.
  */
 
 /** @typedef {{ id: string, name: string, icon: string | null, gains: Record<string, number> }} EstadoAdaptativa */

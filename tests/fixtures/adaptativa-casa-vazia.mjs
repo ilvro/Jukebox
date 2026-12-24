@@ -31,6 +31,7 @@ export function dadosCasaVazia() {
         initialStateId: 'exploracao',
         layers: CAMADAS_CASA_VAZIA.map((id) => ({
             id, name: id, sourceId: `src-${id}`, gain: 1, mode: /** @type {const} */ ('additive'), offsetFrames: 0,
+            analysis: { sourceHash: `hash-${id}`, sampleRate: TAXA_CASA_VAZIA, frames: QUADROS_CASA_VAZIA, channels: 2, peak: 0.2 },
         })),
         states: Object.entries(MATRIZ_DB).map(([id, db]) => ({
             id,

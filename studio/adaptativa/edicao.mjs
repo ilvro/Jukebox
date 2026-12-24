@@ -167,6 +167,17 @@ export function definirFonteCamada(doc, id, sourceId) {
         const o = achar(dados, 'camadas', id, 'Camada');
         if (o.erro) return o;
         o.item.sourceId = sourceId;
+        delete o.item.analysis; // mudar a fonte invalida a medição
+    });
+}
+
+/** @param {any} doc @param {string} layerId @param {import('../../adaptativa/documento.mjs').AnaliseCamada} analysis Medição após decodificar (validada como estrutural). */
+export function registrarAnalise(doc, layerId, analysis) {
+    return transacao(doc, (dados) => {
+        const o = achar(dados, 'camadas', layerId, 'Camada');
+        if (o.erro) return o;
+        if (o.item.sourceId === null) return { erro: /** @type {ErroOperacao} */ ({ codigo: C.PARAMETRO_INVALIDO, caminho: '$.sourceId', mensagem: 'A camada não tem fonte para medir.' }) };
+        o.item.analysis = clonarProjeto(analysis);
     });
 }
 
