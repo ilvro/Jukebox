@@ -66,12 +66,13 @@ export function manifestoCasaVazia() {
     return {
         formatVersion: 1, catalogVersion: 1, engineVersion: 1,
         compositionId: d.id, revision: d.revision, sampleRate: TAXA_CASA_VAZIA, originFrame: 0, lengthFrames: QUADROS_CASA_VAZIA,
-        channels: CAMADAS_CASA_VAZIA.map((layerId) => ({ layerId, ref: `canais/${layerId}.wav`, hash: `hash-${layerId}`, format: 'wav-pcm', channelCount: 2, frames: QUADROS_CASA_VAZIA })),
+        grid: d.grid, markers: d.markers,
+        channels: CAMADAS_CASA_VAZIA.map((layerId) => ({ layerId, name: layerId, gain: 1, ref: `canais/${layerId}.wav`, hash: `hash-${layerId}`, format: 'wav-pcm', channelCount: 2, frames: QUADROS_CASA_VAZIA })),
         states: d.states,
         transitions: [
             { id: 'padrao', from: null, to: null, boundary: 'bar', durationFrames: 48000, curve: 'linear', priority: 0 },
         ],
         loop: d.loop, exit: d.exit, initialStateId: d.initialStateId,
-        fallback: { ref: 'reserva.wav', hash: 'hash-reserva' },
+        fallback: { ref: 'reserva.wav', hash: 'hash-reserva', stateId: 'exploracao', frames: QUADROS_CASA_VAZIA, channelCount: 2 },
     };
 }

@@ -153,12 +153,14 @@ export const CODIGOS_ADAPTATIVA = Object.freeze({
  */
 
 /**
- * Manifesto runtime V1 (a geração é MA10). Posições na taxa `sampleRate`; os canais cobrem
+ * Manifesto runtime V1 (gerado por `pacote.js`). Posições na taxa `sampleRate`; os canais cobrem
  * `[originFrame, originFrame + lengthFrames)` e `loop` usa esses mesmos quadros do projeto.
  * @typedef {Object} CanalManifesto
  * @property {string} layerId
- * @property {string} ref
- * @property {string} hash
+ * @property {string} name
+ * @property {number} gain Ganho de preparo, 0..GANHO_MAXIMO_CAMADA.
+ * @property {string} ref Nome do arquivo dentro do pacote.
+ * @property {string} hash SHA-256 dos bytes do WAV.
  * @property {'wav-pcm'} format
  * @property {number} channelCount
  * @property {number} frames Deve ser igual a `lengthFrames`.
@@ -174,17 +176,21 @@ export const CODIGOS_ADAPTATIVA = Object.freeze({
  * @property {number} sampleRate
  * @property {number} originFrame
  * @property {number} lengthFrames
+ * @property {GradeAdaptativa | null} grid
+ * @property {MarcadorAdaptativa[]} markers
  * @property {CanalManifesto[]} channels
  * @property {EstadoAdaptativa[]} states
  * @property {Array<Omit<TransicaoAdaptativa, 'durationPulses'> & { durationFrames: number }>} transitions Compiladas: duração já em quadros.
  * @property {LoopAdaptativa | null} loop
  * @property {{ stateId: string } | null} exit
  * @property {string | null} initialStateId
- * @property {{ ref: string, hash: string } | null} fallback Reserva estéreo convencional.
+ * @property {{ ref: string, hash: string, stateId: string, frames: number, channelCount: number } | null} fallback Reserva estéreo
+ *   convencional: o loop inteiro (`frames`) no estado `stateId`, escolhido na publicação.
  */
 
 const ehObjetoSimples = /** @type {(v: unknown) => v is Record<string, any>} */ (ehObjetoEstrito);
 const ehTexto = (/** @type {unknown} */ v) => typeof v === 'string' && v.trim().length > 0;
+const ehPotenciaDe2 = (/** @type {unknown} */ v) => ehInteiroSeguro(v) && v >= 1 && v <= 64 && (v & (v - 1)) === 0;
 
 // ---------------------------------------------------------------------------
 // Criação
@@ -245,6 +251,8 @@ export function validarManifestoRuntime(m) {
             if (!ehTexto(c.layerId)) erro(C.ID_INVALIDO, `${k}.layerId`, 'layerId deve ser texto não vazio.');
             else if (idsCamada.has(c.layerId)) erro(C.ID_DUPLICADO, `${k}.layerId`, `layerId "${c.layerId}" duplicado.`);
             else idsCamada.add(c.layerId);
+            if (typeof c.name !== 'string') erro(C.MANIFESTO_INVALIDO, `${k}.name`, 'name deve ser texto.');
+            if (typeof c.gain !== 'number' || !Number.isFinite(c.gain) || c.gain < 0 || c.gain > GANHO_MAXIMO_CAMADA) erro(C.GANHO_INVALIDO, `${k}.gain`, `Ganho deve ser finito e estar em 0..${GANHO_MAXIMO_CAMADA}.`);
             if (!ehTexto(c.ref)) erro(C.MANIFESTO_INVALIDO, `${k}.ref`, 'ref deve ser texto não vazio.');
             if (!ehTexto(c.hash)) erro(C.HASH_AUSENTE, `${k}.hash`, 'O canal precisa de hash para ser verificado.');
             if (c.format !== 'wav-pcm') erro(C.MANIFESTO_INVALIDO, `${k}.format`, 'format deve ser "wav-pcm".');
@@ -261,6 +269,21 @@ export function validarManifestoRuntime(m) {
         } else if (ehQuadroValido(m.originFrame) && ehDuracaoQuadrosValida(m.lengthFrames) && (l.startFrame < m.originFrame || l.endFrame > m.originFrame + m.lengthFrames)) {
             erro(C.QUADROS_INCOERENTES, 'loop', 'loop sai do trecho coberto pelos canais.');
         }
+    }
+
+    if (m.grid !== null) {
+        const g = m.grid;
+        if (!ehObjetoSimples(g) || typeof g.bpm !== 'number' || !Number.isFinite(g.bpm) || g.bpm <= 0 || !ehInteiroSeguro(g.numerator) || g.numerator < 1
+            || !ehPotenciaDe2(g.denominator) || !ehPotenciaDe2(g.pulseUnit) || !ehQuadroValido(g.firstBeatFrame)) erro(C.GRADE_INVALIDA, 'grid', 'grid deve ser null ou uma grade válida.');
+    }
+    const idsMarcador = new Set();
+    if (!Array.isArray(m.markers)) erro(C.COLECAO_INVALIDA, 'markers', 'markers deve ser uma lista.');
+    else {
+        m.markers.forEach((/** @type {any} */ x, /** @type {number} */ i) => {
+            if (!ehObjetoSimples(x) || !ehTexto(x.id) || idsMarcador.has(x.id)) erro(C.ID_INVALIDO, `markers[${i}].id`, 'Marcador precisa de id único não vazio.');
+            else if (!ehQuadroValido(x.frame)) erro(C.QUADRO_INVALIDO, `markers[${i}].frame`, 'frame deve ser inteiro >= 0.');
+            if (ehObjetoSimples(x)) idsMarcador.add(x.id);
+        });
     }
 
     const idsEstado = new Set();
@@ -289,13 +312,21 @@ export function validarManifestoRuntime(m) {
             for (const ponta of ['from', 'to']) if (t[ponta] !== null && !idsEstado.has(t[ponta])) erro(C.REFERENCIA_ESTADO_INEXISTENTE, `${k}.${ponta}`, `Estado "${t[ponta]}" não existe.`);
             if (!ehQuadroValido(t.durationFrames) || Object.hasOwn(t, 'durationPulses')) erro(C.CAMPO_INVALIDO, `${k}.durationFrames`, 'A transição compilada usa só durationFrames inteiro >= 0.');
             if (!FRONTEIRAS.includes(t.boundary)) erro(C.CAMPO_INVALIDO, `${k}.boundary`, 'boundary inválido.');
+            else if ((t.boundary === 'beat' || t.boundary === 'bar') && m.grid === null) erro(C.GRADE_AUSENTE, `${k}.boundary`, `A fronteira "${t.boundary}" exige grade.`);
+            else if (t.boundary === 'marker' && !idsMarcador.has(t.markerId)) erro(C.REFERENCIA_MARCADOR_INEXISTENTE, `${k}.markerId`, `Marcador "${t.markerId}" não existe.`);
             if (!CURVAS.includes(t.curve)) erro(C.CAMPO_INVALIDO, `${k}.curve`, 'curve inválida.');
             if (!ehInteiroSeguro(t.priority)) erro(C.CAMPO_INVALIDO, `${k}.priority`, 'priority deve ser inteiro.');
         });
     }
 
-    if (m.fallback !== null && !(ehObjetoSimples(m.fallback) && ehTexto(m.fallback.ref) && ehTexto(m.fallback.hash))) {
-        erro(C.HASH_AUSENTE, 'fallback', 'fallback deve ser null ou { ref, hash } não vazios.');
+    if (m.fallback !== null) {
+        const f = m.fallback;
+        if (!ehObjetoSimples(f) || !ehTexto(f.ref) || !ehTexto(f.hash)) erro(C.HASH_AUSENTE, 'fallback', 'fallback deve ser null ou ter ref e hash não vazios.');
+        else {
+            if (!idsEstado.has(f.stateId)) erro(C.REFERENCIA_ESTADO_INEXISTENTE, 'fallback.stateId', 'A reserva deve apontar para um estado.');
+            if (!ehDuracaoQuadrosValida(f.channelCount)) erro(C.MANIFESTO_INVALIDO, 'fallback.channelCount', 'channelCount deve ser inteiro > 0.');
+            if (!ehDuracaoQuadrosValida(f.frames) || (ehObjetoSimples(m.loop) && f.frames !== m.loop.endFrame - m.loop.startFrame)) erro(C.QUADROS_INCOERENTES, 'fallback.frames', 'A reserva deve ter exatamente a duração do loop.');
+        }
     }
     return p;
 }
