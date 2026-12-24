@@ -63,7 +63,7 @@ export function criarSecaoCamadas(ctx) {
 
     /** @param {HTMLElement} pai @param {string} rotulo @param {string} acao @param {() => void} fn @param {boolean} [desabilitado] */
     function botao(pai, rotulo, acao, fn, desabilitado = false) {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-botao', rotulo));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__ad-botao', rotulo));
         b.type = 'button';
         b.dataset.studioAdaptativa = acao;
         b.disabled = desabilitado;
@@ -76,7 +76,7 @@ export function criarSecaoCamadas(ctx) {
     function campo(pai, rotulo, controle) {
         const id = `studio-adaptativa-${++contadorIds}`;
         controle.id = id;
-        const l = /** @type {HTMLLabelElement} */ (el('label', 'studio__tl-campo', rotulo));
+        const l = /** @type {HTMLLabelElement} */ (el('label', 'studio__ad-campo', rotulo));
         l.htmlFor = id;
         l.appendChild(controle);
         pai.appendChild(l);
@@ -129,17 +129,17 @@ export function criarSecaoCamadas(ctx) {
     function renderizar(projeto, dados, problemas) {
         host.textContent = '';
         const ro = ctx.somenteLeitura();
-        const secao = el('section', 'studio__tl-painel-corpo');
+        const secao = el('section', 'studio__ad-corpo');
         secao.setAttribute('aria-label', 'Camadas');
-        secao.appendChild(el('h3', 'studio__tl-subtitulo', 'Camadas'));
+        secao.appendChild(el('h3', 'studio__ad-subtitulo', 'Camadas'));
         host.appendChild(secao);
         if (!projeto.sources.some((/** @type {any} */ f) => f.id === fonteNova)) fonteNova = projeto.sources[0]?.id ?? '';
 
-        if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__tl-dica', 'Nenhuma camada. Adicione uma a partir de uma fonte do projeto.'));
-        const lista = el('ul', 'studio__tl-lista');
+        if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__ad-dica', 'Nenhuma camada. Adicione uma a partir de uma fonte do projeto.'));
+        const lista = el('ul', 'studio__ad-lista');
         lista.setAttribute('aria-label', 'Camadas da composição');
         for (const c of dados.layers) {
-            const li = el('li', 'studio__tl-item');
+            const li = el('li', 'studio__ad-item');
             li.dataset.studioAdaptativa = `camada:${c.id}`;
             const nome = /** @type {HTMLInputElement} */ (el('input'));
             nome.type = 'text';
@@ -178,12 +178,12 @@ export function criarSecaoCamadas(ctx) {
             }
 
             const status = statusDaCamada(c, projeto);
-            const p = el('p', `studio__tl-dica studio__tl-status-${status.codigo}`, analisando.has(c.id) ? 'Analisando…' : status.texto);
+            const p = el('p', `studio__ad-dica studio__ad-status-${status.codigo}`, analisando.has(c.id) ? 'Analisando…' : status.texto);
             p.dataset.studioAdaptativa = 'status';
             p.setAttribute('role', 'status');
             li.appendChild(p);
             for (const pr of problemas.filter((x) => x.caminho.startsWith(`extensions.adaptativa.data.layers[${dados.layers.indexOf(c)}]`))) {
-                const a = el('p', 'studio__tl-aviso', `${pr.codigo}: ${pr.mensagem}`);
+                const a = el('p', 'studio__ad-aviso', `${pr.codigo}: ${pr.mensagem}`);
                 a.dataset.studioAdaptativa = 'problema';
                 li.appendChild(a);
             }
@@ -194,10 +194,10 @@ export function criarSecaoCamadas(ctx) {
             botao(li, 'Remover', 'remover', () => remover(c.id, false), ro);
             const pendente = confirmando;
             if (pendente && pendente.id === c.id) {
-                const caixa = el('div', 'studio__tl-confirmacao');
+                const caixa = el('div', 'studio__ad-confirmacao');
                 caixa.setAttribute('role', 'alertdialog');
                 caixa.dataset.studioAdaptativa = 'confirmacao';
-                caixa.appendChild(el('p', 'studio__tl-aviso', `Remover "${c.name}" também limpa ${pendente.dependencias.length} referência(s):`));
+                caixa.appendChild(el('p', 'studio__ad-aviso', `Remover "${c.name}" também limpa ${pendente.dependencias.length} referência(s):`));
                 const ul = el('ul');
                 for (const d of pendente.dependencias) ul.appendChild(el('li', undefined, d.descricao));
                 caixa.appendChild(ul);
@@ -209,7 +209,7 @@ export function criarSecaoCamadas(ctx) {
         }
         secao.appendChild(lista);
 
-        const novo = el('div', 'studio__tl-linha');
+        const novo = el('div', 'studio__ad-linha');
         const sel = seletorFonte(projeto, fonteNova, false);
         sel.dataset.studioAdaptativa = 'fonte-nova';
         sel.disabled = ro || projeto.sources.length === 0;

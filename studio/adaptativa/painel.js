@@ -5,6 +5,9 @@
 import { lerExtensaoAdaptativa, validarComposicao } from '../../adaptativa/validacao.mjs';
 import { criarComposicao } from './edicao.mjs';
 import { criarSecaoCamadas } from './camadas.js';
+import { criarSecaoMatriz } from './matriz.js';
+import { criarEnsaioAdaptativo } from './ensaio.js';
+import { criarFontesPcmDeMidias } from '../transporte.js';
 
 /**
  * @typedef {Object} OpcoesPainelAdaptativa
@@ -18,6 +21,9 @@ import { criarSecaoCamadas } from './camadas.js';
  * @property {(sourceId: string) => void} localizarFonte Seleciona os clipes da fonte e leva a vista ao primeiro.
  * @property {(hash: string, sampleRate: number, signal?: AbortSignal) => Promise<any>} decodificar PCM no `sampleRate` do projeto.
  * @property {(prefixo?: string) => string} [gerarId]
+ * @property {ReturnType<typeof criarEnsaioAdaptativo> | null} [ensaio] Ensaio injetado (testes); sem ele, é criado de `escuta` + `registroMidias`.
+ * @property {any} [escuta] Escuta privada do Studio.
+ * @property {any} [registroMidias] Registro de mídias (PCM decodificado).
  */
 
 /**
@@ -37,12 +43,28 @@ export function montarPainelAdaptativa(opcoes) {
     let projeto = opcoes.projeto;
     const somenteLeitura = () => !opcoes.sessao || !opcoes.editavel();
 
-    const raiz = el('section', 'studio__tl-painel-corpo');
+    const raiz = el('section', 'studio__ad-corpo');
     raiz.dataset.studioAdaptativa = 'raiz';
     raiz.setAttribute('aria-label', 'Música adaptativa');
     host.appendChild(raiz);
     const corpo = el('div');
     const slotCamadas = el('div');
+    const slotMatriz = el('div');
+    /** Solo de camadas: monitoração privada do ensaio, nunca vai ao documento. @type {Set<string>} */
+    const solo = new Set();
+    const ensaio = opcoes.ensaio !== undefined ? opcoes.ensaio
+        : opcoes.escuta && opcoes.registroMidias
+            ? criarEnsaioAdaptativo({
+                escuta: opcoes.escuta,
+                fontesPcm: {
+                    obterPcm: (f) => criarFontesPcmDeMidias(opcoes.registroMidias, projeto.sampleRate).obterPcm(f),
+                    pinar: (f, dono) => criarFontesPcmDeMidias(opcoes.registroMidias, projeto.sampleRate).pinar(f, dono),
+                    despinar: (f, dono) => criarFontesPcmDeMidias(opcoes.registroMidias, projeto.sampleRate).despinar(f, dono),
+                },
+                aoMudar: () => renderizar(),
+            })
+            : null;
+    signal.addEventListener('abort', () => ensaio?.descartar(), { once: true });
 
     /** @param {{ ok: boolean, comando?: any, erro?: { mensagem: string } }} plano @param {string} rotulo */
     function executar(plano, rotulo) {
@@ -76,22 +98,27 @@ export function montarPainelAdaptativa(opcoes) {
         nova: () => renderizar(),
     });
 
+    const matriz = criarSecaoMatriz({
+        host: slotMatriz, signal, executar, somenteLeitura, mensagem: opcoes.mensagem, obterProjeto: () => projeto,
+        gerarId: opcoes.gerarId, nova: () => renderizar(), solo, ensaio,
+    });
+
     function renderizar() {
         raiz.textContent = '';
         const leitura = lerExtensaoAdaptativa(projeto);
         if (leitura.estado === 'futura') {
-            const p = el('p', 'studio__tl-aviso', `A composição adaptativa é de uma versão futura (esquema ${leitura.envelope.schemaVersion}): somente leitura. Os dados foram preservados.`);
+            const p = el('p', 'studio__ad-aviso', `A composição adaptativa é de uma versão futura (esquema ${leitura.envelope.schemaVersion}): somente leitura. Os dados foram preservados.`);
             p.dataset.studioAdaptativa = 'futura';
             raiz.appendChild(p);
         } else if (leitura.estado === 'invalida') {
-            raiz.appendChild(el('p', 'studio__tl-aviso', 'A composição adaptativa tem problemas estruturais e não pode ser editada aqui:'));
-            const ul = el('ul', 'studio__tl-lista');
+            raiz.appendChild(el('p', 'studio__ad-aviso', 'A composição adaptativa tem problemas estruturais e não pode ser editada aqui:'));
+            const ul = el('ul', 'studio__ad-lista');
             ul.dataset.studioAdaptativa = 'problemas-estruturais';
             for (const p of leitura.problemas) ul.appendChild(el('li', undefined, `${p.codigo} (${p.caminho}): ${p.mensagem}`));
             raiz.appendChild(ul);
         } else if (leitura.estado === 'ausente') {
-            raiz.appendChild(el('p', 'studio__tl-dica', 'Este projeto ainda não tem composição adaptativa.'));
-            const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-botao', 'Criar composição'));
+            raiz.appendChild(el('p', 'studio__ad-dica', 'Este projeto ainda não tem composição adaptativa.'));
+            const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__ad-botao', 'Criar composição'));
             b.type = 'button';
             b.dataset.studioAdaptativa = 'criar-composicao';
             b.disabled = somenteLeitura();
@@ -101,6 +128,8 @@ export function montarPainelAdaptativa(opcoes) {
             const { publicacao } = validarComposicao(leitura.envelope.data, { projeto });
             raiz.appendChild(slotCamadas);
             camadas.renderizar(projeto, leitura.envelope.data, publicacao);
+            raiz.appendChild(slotMatriz);
+            matriz.renderizar(projeto, leitura.envelope.data, publicacao);
         }
     }
     renderizar();

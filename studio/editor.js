@@ -353,6 +353,8 @@ function atualizarTimeline(slot, corpo, signal) {
         }),
         painelAdaptativa: (args) => montarPainelAdaptativa({
             ...args,
+            escuta: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).escuta,
+            registroMidias: /** @type {NonNullable<typeof montagemAtual>} */ (montagemAtual).registroMidias,
             decodificar: async (hash, taxa, sinal) => {
                 const r = await montagemAtual?.decodificador.prepararFonte({ hash, sampleRateAlvo: taxa, signal: sinal });
                 if (!r) throw new Error('O Studio foi fechado.');
