@@ -6,6 +6,7 @@
 // O laço é do próprio `AudioBufferSourceNode` (`loopStart`/`loopEnd`): nenhum ciclo depende de timer, então a aba em
 // segundo plano não atrasa a música. Camadas silenciosas tocam com ganho zero e permanecem em fase.
 
+import { criarLinha, ganhoEfetivo, verticesDesde } from './curvas.mjs';
 import { criarGrafoComposicao } from './grafo.js';
 import { ANTECEDENCIA_PADRAO_SEGUNDOS } from './fronteiras.mjs';
 import { materialDaExecucao } from './tempo.mjs';
@@ -40,8 +41,8 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
     /** Posição congelada quando não está tocando. */
     let quadroParado = 0;
     let geracao = 0;
-    /** @type {Record<string, number>} */
-    let ganhos = {};
+    /** @type {import('./curvas.mjs').LinhaDeGanhos} */
+    let linha = criarLinha({});
     /** Cópias em `AudioBuffer` reaproveitadas entre execuções. @type {Map<string, any>} */
     const buffers = new Map();
     /** Camadas audíveis na monitoração privada; `null` = todas. @type {Set<string> | null} */
@@ -150,7 +151,9 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
                 no.connect(mon);
                 mon.connect(grafo.entradaDaCamada(c.layerId));
                 fontes.push({ layerId: c.layerId, no, monitor: mon });
-                grafo.ganhoDaCamada(c.layerId).setValueAtTime(ganhos[c.layerId] ?? 0, t0);
+                const param = grafo.ganhoDaCamada(c.layerId);
+                param.setValueAtTime(ganhoEfetivo(linha, c.layerId, quadro), t0);
+                for (const v of verticesDesde(linha, c.layerId, quadro)) param.linearRampToValueAtTime(v.valor, t0 + (v.quadro - quadro) / taxa);
                 // Só na introdução (ciclo 1) o arquivo pode começar depois do quadro pedido.
                 const atraso = ciclo === 1 ? Math.max(0, offset - quadroMaterial) : 0;
                 no.start(t0 + atraso / taxa, Math.max(0, quadroMaterial - offset) / taxa);
@@ -194,13 +197,13 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
     return {
         /**
          * Inicia uma execução nova no quadro pedido (0 = início do material).
-         * @param {{ quadro?: number, ganhos: Record<string, number> }} params
+         * @param {{ quadro?: number, linha: import('./curvas.mjs').LinhaDeGanhos }} params
          * @returns {Resultado}
          */
-        iniciar({ quadro = 0, ganhos: novos }) {
+        iniciar({ quadro = 0, linha: nova }) {
             if (estado === 'descartado') return falha('DESCARTADO', 'O transporte foi descartado.');
             if (!ehQuadroValido(quadro)) return falha('QUADRO_INVALIDO', 'O quadro inicial deve ser inteiro >= 0.');
-            ganhos = { ...novos };
+            linha = nova;
             estado = 'parado';
             return tocarDesde(quadro, quadro > 0);
         },
@@ -236,6 +239,27 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
             encerrarExecucao(true);
             for (const ex of [...soltando]) desligar(ex);
             buffers.clear();
+        },
+        /**
+         * Troca os envelopes futuros. As duas linhas precisam coincidir até `aPartirDe`.
+         * @param {import('./curvas.mjs').LinhaDeGanhos} nova
+         * @param {number} aPartirDe Quadro de execução ainda não tocado.
+         * @returns {Resultado}
+         */
+        aplicarLinha(nova, aPartirDe) {
+            if (estado === 'descartado') return falha('DESCARTADO', 'O transporte foi descartado.');
+            if (estado !== 'tocando' || !execucao) { linha = nova; return { ok: true }; }
+            const quando = instanteDoQuadro(aPartirDe);
+            if (quando <= contexto.currentTime) return falha('JANELA_PERDIDA', 'O navegador atrasou o agendamento além da antecedência.');
+            linha = nova;
+            for (const c of canais) {
+                const param = execucao.grafo.ganhoDaCamada(c.layerId);
+                // Ancora antes de cancelar: assim a rampa em curso nunca fica sem o ponto de chegada.
+                param.linearRampToValueAtTime(ganhoEfetivo(nova, c.layerId, aPartirDe), quando);
+                param.cancelScheduledValues(quando + 0.5 / taxa);
+                for (const v of verticesDesde(nova, c.layerId, aPartirDe)) param.linearRampToValueAtTime(v.valor, instanteDoQuadro(v.quadro));
+            }
+            return { ok: true };
         },
         /** Monitoração privada (solo): não altera a matriz. @param {Iterable<string> | null} layerIds */
         definirMonitor(layerIds) {

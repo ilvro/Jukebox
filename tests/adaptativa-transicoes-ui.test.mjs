@@ -9,7 +9,7 @@ import { montarPainelAdaptativa } from '../studio/adaptativa/painel.js';
 import {
     formularioParaGrade, formularioParaLoop, formularioParaTransicao, formularioRegraVazio, framesParaSegundos, segundosParaFrames, transicaoParaFormulario,
 } from '../studio/adaptativa/formularios.mjs';
-import { projetoCasaVazia } from './fixtures/adaptativa-casa-vazia.mjs';
+import { dadosCasaVazia, projetoCasaVazia } from './fixtures/adaptativa-casa-vazia.mjs';
 
 const TAXA = 48000;
 const GRADE = { bpm: 120, numerator: 4, denominator: 4, pulseUnit: 4, firstBeatFrame: 0 };
@@ -25,10 +25,10 @@ const mudar = (c, valor) => { c.value = valor; c.dispatchEvent({ type: 'change' 
 const marcar = (c, v) => { c.checked = v; c.dispatchEvent({ type: 'change' }); };
 const dados = (doc) => lerExtensaoAdaptativa(doc).envelope.data;
 
-function montar({ selecao = null } = {}) {
+function montar({ selecao = null, composicao } = {}) {
     const dom = instalarDomFalso();
     const host = dom.novoContainer();
-    const projeto = projetoCasaVazia();
+    const projeto = projetoCasaVazia(composicao);
     const estado = { doc: projeto, msgs: [] };
     const sessao = criarSessaoEdicao({ obterDocumento: () => estado.doc, registrar: (d) => ((estado.doc = d), true), gerarId: criarGeradorIdSequencial('n') });
     const ac = new AbortController();
@@ -233,4 +233,20 @@ test('loop e marcadores: campos em segundos, régua, camada mais curta e novo ma
         clicar(achar(m.host, 'remover-marcador')[1]);
         assert.equal(dados(m.estado.doc).markers.length, 1);
     } finally { m.fim(); }
+});
+
+test('tabela de pares mostra o pico potencial da passagem e avisa acima de 0 dBFS', () => {
+    const comPico = (/** @type {number | null} */ pico) => {
+        const d = dadosCasaVazia();
+        for (const c of d.layers) if (pico === null) delete c.analysis; else c.analysis.peak = pico;
+        return d;
+    };
+    const textos = (d) => {
+        const m = montar({ composicao: d });
+        try { return Object.fromEntries(achar(m.host, 'pico-par').map((td) => [td.parentNode.dataset.studioAdaptativa, td.textContent])); } finally { m.fim(); }
+    };
+    // Exploração: 0,2 x (1 + 0,708) = -9,3 dBFS; Desfecho é mais baixo
+    assert.equal(textos(comPico(0.2))['par:exploracao:desfecho'], 'Pico de até -9.3 dBFS');
+    assert.match(textos(comPico(0.9))['par:exploracao:desfecho'], /^Pico de até 3\.7 dBFS: pode distorcer$/);
+    assert.match(textos(comPico(null))['par:exploracao:desfecho'], /Analise as camadas/);
 });

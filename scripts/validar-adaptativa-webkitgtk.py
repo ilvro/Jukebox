@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Roda `validar-adaptativa-casos.mjs` no WebKitGTK 4.1 nativo, o motor do app desktop no Linux."""
+"""Roda `validar-adaptativa-casos.mjs` no WebKitGTK 4.1 nativo, o motor do app desktop no Linux.
+
+Uso: python3 scripts/validar-adaptativa-webkitgtk.py [repetições do caso de impulsos]"""
 
 import http.server
 import json
@@ -17,6 +19,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('WebKit2', '4.1')
 from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
 
+REPETICOES = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -34,10 +37,10 @@ class Servidor(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"""<!doctype html><script type="module">
             let r;
-            try { r = await (await import('/scripts/validar-adaptativa-casos.mjs')).executarCasos(); }
+            try { r = await (await import('/scripts/validar-adaptativa-casos.mjs')).executarCasos({ repeticoes: %d }); }
             catch (e) { r = [{ nome: 'carregar', ok: false, medida: String(e) }]; }
             window.webkit.messageHandlers.resultado.postMessage(JSON.stringify(r));
-        </script>""")
+        </script>""" % REPETICOES)
 
     def log_message(self, *_):
         pass

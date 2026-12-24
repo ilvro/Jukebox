@@ -3,11 +3,13 @@
 // a contagem real até a fronteira chega com o relógio musical (MA05–08). Não toca som. Abrir/cancelar o formulário
 // não emite comando; a edição só acontece ao confirmar.
 
+import { ganhosDoEstado, picoPotencial } from '../../adaptativa/curvas.mjs';
 import { resumoPares } from '../../adaptativa/transicoes.mjs';
 import { atualizarTransicao, criarTransicao, removerTransicao } from './edicao.mjs';
 import {
     FRONTEIRAS_UI, formularioParaTransicao, formularioRegraVazio, framesParaSegundos, transicaoParaFormulario,
 } from './formularios.mjs';
+import { formatarDb } from './matriz-formato.mjs';
 import { campo, criarBotao, el, entrada, seletor } from './ui.js';
 
 export const MENSAGEM_RELOGIO = 'A contagem real até a fronteira chega com o relógio musical (MA05–08); aqui só se declara a intenção.';
@@ -23,6 +25,16 @@ export function descreverRegra(t, taxa, dados) {
     const marcador = t.boundary === 'marker' ? ` "${dados.markers.find((/** @type {any} */ m) => m.id === t.markerId)?.name ?? t.markerId}" (${t.markerFallback === 'cycle' ? 'senão, ciclo' : 'senão, erro'})` : '';
     const dur = t.durationPulses !== undefined ? `${t.durationPulses} pulso(s)` : `${framesParaSegundos(t.durationFrames ?? 0, taxa)} s`;
     return `${f}${marcador}, ${dur}, ${t.curve === 'linear' ? 'linear' : 'potência constante'}, prioridade ${t.priority}`;
+}
+
+/** Maior pico que a soma das camadas pode atingir na passagem. @param {any} dados @param {any} curva @param {string} de @param {string} para */
+function descreverPico(dados, curva, de, para) {
+    const passagem = { de: ganhosDoEstado(dados, de), para: ganhosDoEstado(dados, para), curva };
+    const semMedida = dados.layers.some((/** @type {any} */ c) => !c.analysis && (passagem.de[c.id] > 0 || passagem.para[c.id] > 0));
+    if (semMedida) return { texto: 'Analise as camadas para estimar o pico', alto: false };
+    const pico = picoPotencial(passagem, Object.fromEntries(dados.layers.map((/** @type {any} */ c) => [c.id, c.analysis?.peak])));
+    if (pico === 0) return { texto: 'Silêncio', alto: false };
+    return { texto: `Pico de até ${formatarDb(pico)} dBFS${pico > 1 ? ': pode distorcer' : ''}`, alto: pico > 1 };
 }
 
 /**
@@ -169,6 +181,10 @@ export function criarSecaoTransicoes(ctx) {
             tr.appendChild(etiqueta);
             const texto = par.transicao ? descreverRegra(par.transicao, taxa, dados) : '';
             tr.appendChild(el('td', undefined, par.problema ? `${par.problema.codigo === 'SEM_REGRA' ? 'PAR_SEM_REGRA' : par.problema.codigo}: ${par.problema.mensagem}` : texto));
+            const pico = par.transicao ? descreverPico(dados, par.transicao.curve, par.from, par.to) : { texto: '', alto: false };
+            const tdPico = el('td', pico.alto ? 'studio__ad-aviso' : 'studio__ad-dica', pico.texto);
+            tdPico.dataset.studioAdaptativa = 'pico-par';
+            tr.appendChild(tdPico);
             const acoes = el('td');
             botao(acoes, 'Criar exceção para este par', 'excecao-do-par', () => {
                 const base = par.transicao ? transicaoParaFormulario(par.transicao, taxa) : formularioRegraVazio();

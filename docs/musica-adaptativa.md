@@ -208,10 +208,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA07 — Curvas de transição
 
-- [ ] **MA07 — Aplicar ganhos contínuos.**
+- [x] **MA07 — Aplicar ganhos contínuos.**
   - **Depende de:** MA06. **Arquivos:** criar `adaptativa/curvas.mjs`; grafo e `tests/adaptativa-curvas.test.mjs`.
   - **Como:** função pura de ganho efetivo por camada em qualquer instante; scheduler usa a mesma curva. Cancelar eventos futuros e ancorar valor calculado antes de substituir envelope. Linear padrão para correlacionados; potência constante explícita para distintos, com pico potencial mostrado. Uma camada compartilhada não ganha fonte duplicada durante fade.
   - **Testes/pronto quando:** ganho final igual à matriz, interrupção no meio contínua, cruzamento do loop e nota sustentada sem salto técnico; clipping da soma detectado. **Commit:** `(feature) apply continuous adaptive layer transition envelopes`.
+  - **Nota (14/12/2026):** `adaptativa/curvas.mjs`: a execução tem uma linha de envelopes em quadros; `ganhoEfetivo` responde em qualquer instante e `verticesDesde` dá as rampas que o transporte agenda (`aplicarLinha`), então cálculo e som são a mesma polilinha. Potência constante por `hypot(de·cos, para·sen)` em 64 segmentos, sem subir camada que não muda. Interromper um fade ancora no valor calculado antes de cancelar o futuro. `picoPotencial` dá o limite superior da soma e aparece por par no painel do Studio, com aviso acima de 0 dBFS. 8 testes em `tests/adaptativa-curvas.test.mjs` e 1 na UI; render real com fade interrompido na volta do loop, inclusive com troca durante o render: erro máximo de 7,5e-7 contra a função pura no Chromium 145 e no WebKitGTK 2.54.3 (o Firefox 146 não tem `OfflineAudioContext.suspend`, só o caso agendado antes). `npm run typecheck`: 0 erros; `npm test`: 847/847.
 
 ### MA08 — Pedidos e cancelamento
 
