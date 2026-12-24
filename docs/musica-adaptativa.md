@@ -217,10 +217,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA08 — Pedidos e cancelamento
 
-- [ ] **MA08a — Máquina de estados pura.**
+- [x] **MA08a — Máquina de estados pura.**
   - **Depende de:** MA07. **Arquivos:** criar `adaptativa/pedidos.mjs`, `tests/adaptativa-pedidos.test.mjs`.
   - **Como:** estados preparado/tocando/pausado/transicionando/encerrando/parado, mais destino pendente; aplicar prioridades definidas. Cada redução produz intenções de agendamento/cancelamento e novo estado, sem tocar áudio. Distinguir estado estável de mistura intermediária para retorno durante fade.
   - **Testes/pronto quando:** tensão→combate→exploração antes da mesma borda mantém só última intenção; duplicata é idempotente; parada vence saída e automação. **Commit:** `(feature) arbitrate adaptive music requests deterministically`.
+  - **Nota (14/12/2026):** `adaptativa/pedidos.mjs`: `congelarComposicao` (cópia imutável) e `reduzir(composicao, estado, evento)` puro, com fases `preparado/tocando/transicionando/pausado/encerrando/parado` e intenções `iniciar/reprogramar/pausar/retomar/parar`. Prioridade parada > saída > manual > regra; duas regras com destinos diferentes no mesmo instante são `CONFLITO_AUTOMATICO` em qualquer ordem. Um pedido é trocável até faltar a antecedência para a fronteira; depois está confirmado e só pode ser sucedido. Fade interrompido resolve a regra a partir do destino em curso e marca `de: null` (mistura). Encerrar passa pelo estado de saída, se houver, e faz fade de 2 s na próxima volta do loop, até a MA13 trazer seções. 12 testes em `tests/adaptativa-pedidos.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 860/860.
 - [ ] **MA08b — Ligar estado e scheduler.**
   - **Depende de:** MA08a. **Arquivos:** transporte/pedidos; criar `adaptativa/sessao.js` e testes de execução.
   - **Como:** aplicar intenções com token/revisão e snapshot dos ganhos; pausa remove eventos e retoma com posição congelada. Parada invalida qualquer pedido futuro antes de soltar nós; descarte repetido é seguro. Edição do projeto não muda a execução congelada.
