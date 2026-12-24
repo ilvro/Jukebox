@@ -118,11 +118,12 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA01 — Documento adaptativo
 
-- [ ] **MA01a — Modelo e validação pura.**
+- [x] **MA01a — Modelo e validação pura.**
   - **Depende de:** ST02. **Ler:** contratos de projeto ST02 e grupo IN03.
   - **Arquivos:** criar `adaptativa/documento.mjs`, `validacao.mjs`, `tests/adaptativa-documento.test.mjs`; incluir `adaptativa/` no typecheck.
   - **Como:** extensão e manifesto runtime separados; IDs, referências, intervalos, matriz, exclusividade e grade explícitos. Permitir rascunho incompleto com erros localizados; bloquear publicação inválida. Reserva convencional não legitima manifesto adaptativo corrompido.
   - **Testes/pronto quando:** formato futuro protegido, cena antiga sem extensão, estado inicial ausente, NaN/BPM inválido e destinos inexistentes tratados sem correção silenciosa. **Commit:** `(feature) define versioned adaptive music documents`.
+  - **Nota (14/12/2026):** `adaptativa/documento.mjs` (constantes, tipos, envelope, `validarManifestoRuntime`) e `adaptativa/validacao.mjs` (`validarComposicao` → `{ estruturais, publicacao }`, `podePublicar`, `lerExtensaoAdaptativa` com ausente/invalida/futura/valida); fixture `tests/fixtures/adaptativa-casa-vazia.mjs`; 22 testes em `tests/adaptativa-documento.test.mjs`. Campos `grid`, `initialStateId`, `groupId` e `icon` são obrigatórios no rascunho (com `null`); duração da transição é `durationFrames` xor `durationPulses`; marcador com `markerFallback` `cycle`/`error`; manifesto runtime cobre `[originFrame, originFrame + lengthFrames)`. `npm run typecheck`: 0 erros; `npm test`: 730/730.
 - [ ] **MA01b — Comandos e persistência da extensão.**
   - **Depende de:** MA01a, ST04 e ST06. **Arquivos:** documento e comandos/editor do Studio; testes da extensão.
   - **Como:** comandos reversíveis criam/renomeiam/removem estados e referências; remoção mostra dependências antes de confirmar. Salvar pela revisão ST04; view state, ensaio e contador ficam fora da definição.
