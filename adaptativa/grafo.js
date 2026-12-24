@@ -45,16 +45,6 @@ export function criarGrafoComposicao({ contexto, destino, layerIds, ganhoComposi
             if (quando !== undefined && typeof composicao.gain.setValueAtTime === 'function') composicao.gain.setValueAtTime(valor, quando);
             else composicao.gain.value = valor;
         },
-        /** @param {{ canais: Float32Array[], sampleRate: number, frames: number }} pcm */
-        criarBuffer(pcm) {
-            vivo();
-            const buffer = contexto.createBuffer(pcm.canais.length, pcm.frames, pcm.sampleRate);
-            pcm.canais.forEach((canal, i) => {
-                if (typeof buffer.copyToChannel === 'function') buffer.copyToChannel(canal, i);
-                else buffer.getChannelData(i).set(canal);
-            });
-            return buffer;
-        },
         descartado: () => descartado,
         descartar() {
             if (descartado) return;

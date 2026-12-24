@@ -23,7 +23,6 @@ const contexto = {
     destination: criarNo('destino'),
     createGain: () => criarNo('ganho'),
     createMediaStreamDestination: () => ({ ...criarNo('tap'), stream: {} }),
-    createBuffer: (c, n, sr) => ({ c, n, sr, copiado: [], copyToChannel(canal, i) { this.copiado[i] = canal; } }),
     close() { fechado += 1; },
 };
 globalThis.window = { AudioContext: function () { return contexto; } };
@@ -84,12 +83,9 @@ test('topologia, ganhos iniciais e erros claros', () => {
     grafo.definirGanhoComposicao(0.8);
     assert.equal(grafo.ganhoComposicao.value, 0.8);
     assert.throws(() => grafo.entradaDaCamada('x'), /desconhecida/);
-    const buf = grafo.criarBuffer({ canais: [new Float32Array(4)], sampleRate: 1000, frames: 4 });
-    assert.equal(buf.n, 4);
     grafo.descartar();
     assert.equal(grafo.descartado(), true);
     assert.throws(() => grafo.ganhoDaCamada('a'), /descartado/);
-    assert.throws(() => grafo.criarBuffer({ canais: [], sampleRate: 1, frames: 1 }), /descartado/);
 });
 
 test('descartar preserva nós de outras faixas, o mestre e o contexto; duplo descarte é seguro', () => {
