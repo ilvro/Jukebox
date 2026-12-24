@@ -1,0 +1,115 @@
+// @ts-check
+// Painel "Música adaptativa" do Studio (lateral da timeline). Esta ficha traz só a seção de camadas; a matriz (MA03) e as
+// transições (MA04b) entram como novas seções. Edições passam pela sessão (histórico/autosave); nada aqui toca som.
+
+import { lerExtensaoAdaptativa, validarComposicao } from '../../adaptativa/validacao.mjs';
+import { criarComposicao } from './edicao.mjs';
+import { criarSecaoCamadas } from './camadas.js';
+
+/**
+ * @typedef {Object} OpcoesPainelAdaptativa
+ * @property {HTMLElement} host
+ * @property {any} projeto
+ * @property {any} sessao
+ * @property {() => boolean} editavel
+ * @property {(texto: string, erro?: boolean) => void} mensagem
+ * @property {(documento: any) => void} aoEditar
+ * @property {AbortSignal} signal
+ * @property {(sourceId: string) => void} localizarFonte Seleciona os clipes da fonte e leva a vista ao primeiro.
+ * @property {(hash: string, sampleRate: number, signal?: AbortSignal) => Promise<any>} decodificar PCM no `sampleRate` do projeto.
+ * @property {(prefixo?: string) => string} [gerarId]
+ */
+
+/**
+ * @param {string} tag @param {string} [classe] @param {string} [texto]
+ * @returns {HTMLElement}
+ */
+function el(tag, classe, texto) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+}
+
+/** @param {OpcoesPainelAdaptativa} opcoes */
+export function montarPainelAdaptativa(opcoes) {
+    const { host, signal } = opcoes;
+    let projeto = opcoes.projeto;
+    const somenteLeitura = () => !opcoes.sessao || !opcoes.editavel();
+
+    const raiz = el('section', 'studio__tl-painel-corpo');
+    raiz.dataset.studioAdaptativa = 'raiz';
+    raiz.setAttribute('aria-label', 'Música adaptativa');
+    host.appendChild(raiz);
+    const corpo = el('div');
+    const slotCamadas = el('div');
+
+    /** @param {{ ok: boolean, comando?: any, erro?: { mensagem: string } }} plano @param {string} rotulo */
+    function executar(plano, rotulo) {
+        if (somenteLeitura()) {
+            opcoes.mensagem('Projeto somente leitura: a composição não pode ser alterada.', true);
+            return false;
+        }
+        if (!plano.ok) {
+            opcoes.mensagem(/** @type {any} */ (plano).erro.mensagem, true);
+            return false;
+        }
+        const r = opcoes.sessao.executar(plano.comando, rotulo);
+        if (!r.ok) {
+            opcoes.mensagem(r.erro.mensagem, true);
+            return false;
+        }
+        opcoes.aoEditar(r.documento);
+        return true;
+    }
+
+    const camadas = criarSecaoCamadas({
+        host: slotCamadas,
+        signal,
+        executar,
+        somenteLeitura,
+        mensagem: opcoes.mensagem,
+        decodificar: opcoes.decodificar,
+        localizarFonte: opcoes.localizarFonte,
+        obterProjeto: () => projeto,
+        gerarId: opcoes.gerarId,
+        nova: () => renderizar(),
+    });
+
+    function renderizar() {
+        raiz.textContent = '';
+        const leitura = lerExtensaoAdaptativa(projeto);
+        if (leitura.estado === 'futura') {
+            const p = el('p', 'studio__tl-aviso', `A composição adaptativa é de uma versão futura (esquema ${leitura.envelope.schemaVersion}): somente leitura. Os dados foram preservados.`);
+            p.dataset.studioAdaptativa = 'futura';
+            raiz.appendChild(p);
+        } else if (leitura.estado === 'invalida') {
+            raiz.appendChild(el('p', 'studio__tl-aviso', 'A composição adaptativa tem problemas estruturais e não pode ser editada aqui:'));
+            const ul = el('ul', 'studio__tl-lista');
+            ul.dataset.studioAdaptativa = 'problemas-estruturais';
+            for (const p of leitura.problemas) ul.appendChild(el('li', undefined, `${p.codigo} (${p.caminho}): ${p.mensagem}`));
+            raiz.appendChild(ul);
+        } else if (leitura.estado === 'ausente') {
+            raiz.appendChild(el('p', 'studio__tl-dica', 'Este projeto ainda não tem composição adaptativa.'));
+            const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-botao', 'Criar composição'));
+            b.type = 'button';
+            b.dataset.studioAdaptativa = 'criar-composicao';
+            b.disabled = somenteLeitura();
+            b.addEventListener('click', () => executar(criarComposicao(projeto, { gerarId: opcoes.gerarId }), 'criar composição'), { signal });
+            raiz.appendChild(b);
+        } else {
+            const { publicacao } = validarComposicao(leitura.envelope.data, { projeto });
+            raiz.appendChild(slotCamadas);
+            camadas.renderizar(projeto, leitura.envelope.data, publicacao);
+        }
+    }
+    renderizar();
+
+    return {
+        /** @param {any} novo */
+        atualizarProjeto(novo) {
+            projeto = novo;
+            renderizar();
+        },
+    };
+}

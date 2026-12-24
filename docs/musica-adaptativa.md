@@ -141,6 +141,7 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
   - **Depende de:** MA02a e ST08; IN14 somente para camada sintetizada. **Arquivos:** criar `studio/adaptativa/camadas.js`; biblioteca/timeline.
   - **Como:** localizar camada na timeline, substituir fonte por revisão pronta e invalidar só manifesto dependente. Pré-renderizar efeitos/instrumentos antes da publicação; importação manual funciona sem banco/modelo. Mostrar fonte indisponível, sem inventar estado tocável.
   - **Pronto quando:** três estados podem ser preparados só com canais próprios; trocar timbre não destrói versão anterior. **Commit:** `(feature) prepare adaptive layers from studio renders`.
+  - **Nota (14/12/2026):** painel "Música adaptativa" na lateral da timeline (`studio/adaptativa/painel.js`, opção `painelAdaptativa` em `studio/timeline.js`, ligação mínima em `studio/editor.js`) com a seção de camadas (`studio/adaptativa/camadas.js`): criar composição, adicionar camada por fonte, renomear, trocar fonte (a anterior continua no projeto), modo aditivo/exclusivo, analisar com o decodificador do Studio, localizar clipes da fonte na timeline e remover com confirmação das dependências; status sem fonte/indisponível/não analisada/desatualizada. 5 testes com DOM falso em `tests/adaptativa-painel.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 758/758. Caixa aberta: sem verificação no navegador nem no WebKitGTK.
 
 ### MA03 — Matriz de estados
 

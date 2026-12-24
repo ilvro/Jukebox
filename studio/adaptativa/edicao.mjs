@@ -161,6 +161,18 @@ export function renomearCamada(doc, id, name) {
     });
 }
 
+/** @param {any} doc @param {string} id @param {'additive' | 'exclusive'} mode @param {string} [exclusiveGroupId] Só vale em `exclusive`; em `additive` é removido. */
+export function definirModoCamada(doc, id, mode, exclusiveGroupId) {
+    return transacao(doc, (dados) => {
+        const o = achar(dados, 'camadas', id, 'Camada');
+        if (o.erro) return o;
+        if (!MODOS_CAMADA.includes(mode)) return { erro: { codigo: C.PARAMETRO_INVALIDO, caminho: '$.mode', mensagem: 'Modo de camada inválido.' } };
+        o.item.mode = mode;
+        if (mode === 'exclusive' && ehTexto(exclusiveGroupId)) o.item.exclusiveGroupId = exclusiveGroupId;
+        else delete o.item.exclusiveGroupId;
+    });
+}
+
 /** @param {any} doc @param {string} id @param {string | null} sourceId */
 export function definirFonteCamada(doc, id, sourceId) {
     return transacao(doc, (dados) => {

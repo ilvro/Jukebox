@@ -86,6 +86,7 @@ const ROTULO_PARAMETRO = { gain: 'Ganho', pan: 'Pan' };
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos; sem ele, só placeholder.
  * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelStems] Fábrica do painel "Stems sincronizados" (IN03b); sem ela não há painel.
+ * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal, localizarFonte: (sourceId: string) => void }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelAdaptativa] Fábrica do painel "Música adaptativa" (MA02b); sem ela não há painel.
  * @property {((args: ArgsPainelPianoRoll) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelPianoRoll] Fábrica do piano roll (IN11b), montado sob as pistas e alinhado à régua; sem ela não há piano roll.
  */
 
@@ -406,8 +407,12 @@ export function montarTimeline(opcoes) {
     const detStems = marcar(el('details', 'studio__tl-painel'), {}, 'stems');
     detStems.append(el('summary', 'studio__tl-resumo', 'Stems sincronizados'), slotStems);
     detStems.hidden = !opcoes.painelStems;
+    const slotAdaptativa = el('div', 'studio__tl-slot-adaptativa');
+    const detAdaptativa = marcar(el('details', 'studio__tl-painel'), {}, 'adaptativa');
+    detAdaptativa.append(el('summary', 'studio__tl-resumo', 'Música adaptativa'), slotAdaptativa);
+    detAdaptativa.hidden = !opcoes.painelAdaptativa;
     const lateral = el('aside', 'studio__tl-lateral');
-    lateral.append(detProps, detMixer, detStems);
+    lateral.append(detProps, detMixer, detStems, detAdaptativa);
 
     raiz.append(biblioteca, centro, lateral);
     host.appendChild(raiz);
@@ -918,6 +923,30 @@ export function montarTimeline(opcoes) {
         if (!opcoes.painelStems) return;
         if (painelStems) painelStems.atualizarProjeto(projeto);
         else painelStems = opcoes.painelStems({ host: slotStems, projeto, sessao, editavel, mensagem: mostrarMensagem, aoEditar: (doc) => atualizarProjeto(doc), signal });
+    }
+
+    /** @type {{ atualizarProjeto: (projeto: Projeto) => void } | null} */
+    let painelAdaptativa = null;
+
+    /** Seleciona os clipes da fonte e leva a vista ao primeiro (o mais cedo). */
+    function localizarFonte(/** @type {string} */ sourceId) {
+        const clipes = projeto.clips.filter((c) => c.sourceId === sourceId);
+        if (clipes.length === 0) {
+            mostrarMensagem('A fonte não tem clipes na timeline.');
+            return;
+        }
+        const primeiro = clipes.reduce((a, c) => (c.startFrame < a.startFrame ? c : a));
+        selecionados = new Set(clipes.map((c) => c.id));
+        selecionado = primeiro.id;
+        vista = centralizarEmQuadro(vista, primeiro.startFrame, larguraPx);
+        mostrarMensagem(`${clipes.length} clipe(s) da fonte selecionados.`);
+        mudouVista();
+    }
+
+    function renderizarAdaptativa() {
+        if (!opcoes.painelAdaptativa) return;
+        if (painelAdaptativa) painelAdaptativa.atualizarProjeto(projeto);
+        else painelAdaptativa = opcoes.painelAdaptativa({ host: slotAdaptativa, projeto, sessao, editavel, mensagem: mostrarMensagem, aoEditar: (doc) => atualizarProjeto(doc), signal, localizarFonte });
     }
 
     /** @type {{ atualizarProjeto: (projeto: Projeto) => void } | null} */
@@ -1753,6 +1782,7 @@ export function montarTimeline(opcoes) {
         renderizarPistas();
         renderizarMixer();
         renderizarStems();
+        renderizarAdaptativa();
         renderizarPianoRoll();
         agendarRender();
     }
@@ -1764,6 +1794,7 @@ export function montarTimeline(opcoes) {
     renderizarPistas();
     renderizarMixer();
     renderizarStems();
+    renderizarAdaptativa();
     renderizarPianoRoll();
     renderizar();
 

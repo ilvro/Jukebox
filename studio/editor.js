@@ -32,6 +32,7 @@ import { criarSessaoEdicao, interpretarAtalhoHistorico } from './gestos.mjs';
 import { criarDecodificadorStudio } from './decodificacao.js';
 import { criarFontesPcmDeMidias, criarTransporte } from './transporte.js';
 import { montarPainelStems } from './instrumentos/comparacao.js';
+import { montarPainelAdaptativa } from './adaptativa/painel.js';
 import { montarPianoRoll } from './instrumentos/piano-roll.js';
 import { montarDialogoRender } from './render-ui.js';
 import { criarControleReproducao } from './reproducao.js';
@@ -348,6 +349,14 @@ function atualizarTimeline(slot, corpo, signal) {
                 const r = await montagemAtual?.decodificador.prepararFonte({ hash, sampleRateAlvo: taxa, signal: sinal });
                 if (!r) throw new Error('O Studio foi fechado.');
                 return { originalSampleRate: r.variante.originalSampleRate, channels: r.variante.channels, originalFrames: r.variante.originalFrames, canais: r.variante.canais };
+            },
+        }),
+        painelAdaptativa: (args) => montarPainelAdaptativa({
+            ...args,
+            decodificar: async (hash, taxa, sinal) => {
+                const r = await montagemAtual?.decodificador.prepararFonte({ hash, sampleRateAlvo: taxa, signal: sinal });
+                if (!r) throw new Error('O Studio foi fechado.');
+                return { sampleRate: r.variante.sampleRate, originalSampleRate: r.variante.originalSampleRate, channels: r.variante.channels, originalFrames: r.variante.originalFrames, canais: r.variante.canais };
             },
         }),
         painelPianoRoll: (args) => montarPianoRoll({
