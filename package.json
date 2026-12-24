@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/browser/fluxo-editor-repetido.mjs",
     "typecheck": "tsc -p jsconfig.json"
   },
   "repository": {
