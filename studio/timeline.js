@@ -86,7 +86,7 @@ const ROTULO_PARAMETRO = { gain: 'Ganho', pan: 'Pan' };
  * @property {(() => boolean) | null} [podeEditar] Falso em documento somente leitura.
  * @property {import('./picos.js').ServicoPicos | null} [picos] Serviço de picos; sem ele, só placeholder.
  * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelStems] Fábrica do painel "Stems sincronizados" (IN03b); sem ela não há painel.
- * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal, localizarFonte: (sourceId: string) => void }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelAdaptativa] Fábrica do painel "Música adaptativa" (MA02b); sem ela não há painel.
+ * @property {((args: { host: HTMLElement, projeto: Projeto, sessao: ReturnType<typeof import('./gestos.mjs').criarSessaoEdicao> | null, editavel: () => boolean, mensagem: (texto: string, erro?: boolean) => void, aoEditar: (documento: Projeto) => void, signal: AbortSignal, localizarFonte: (sourceId: string) => void, obterSelecaoRegua: () => ({ inicioFrame: number, fimFrame: number } | null) }) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelAdaptativa] Fábrica do painel "Música adaptativa" (MA02b); sem ela não há painel.
  * @property {((args: ArgsPainelPianoRoll) => ({ atualizarProjeto: (projeto: Projeto) => void } | null)) | null} [painelPianoRoll] Fábrica do piano roll (IN11b), montado sob as pistas e alinhado à régua; sem ela não há piano roll.
  */
 
@@ -946,7 +946,7 @@ export function montarTimeline(opcoes) {
     function renderizarAdaptativa() {
         if (!opcoes.painelAdaptativa) return;
         if (painelAdaptativa) painelAdaptativa.atualizarProjeto(projeto);
-        else painelAdaptativa = opcoes.painelAdaptativa({ host: slotAdaptativa, projeto, sessao, editavel, mensagem: mostrarMensagem, aoEditar: (doc) => atualizarProjeto(doc), signal, localizarFonte });
+        else painelAdaptativa = opcoes.painelAdaptativa({ host: slotAdaptativa, projeto, sessao, editavel, mensagem: mostrarMensagem, aoEditar: (doc) => atualizarProjeto(doc), signal, localizarFonte, obterSelecaoRegua: () => (selecaoRegua ? { ...selecaoRegua } : null) });
     }
 
     /** @type {{ atualizarProjeto: (projeto: Projeto) => void } | null} */

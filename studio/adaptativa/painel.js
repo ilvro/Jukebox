@@ -6,6 +6,8 @@ import { lerExtensaoAdaptativa, validarComposicao } from '../../adaptativa/valid
 import { criarComposicao } from './edicao.mjs';
 import { criarSecaoCamadas } from './camadas.js';
 import { criarSecaoMatriz } from './matriz.js';
+import { criarSecaoComposicao } from './composicao.js';
+import { criarSecaoTransicoes } from './transicoes.js';
 import { criarEnsaioAdaptativo } from './ensaio.js';
 import { criarFontesPcmDeMidias } from '../transporte.js';
 
@@ -20,6 +22,7 @@ import { criarFontesPcmDeMidias } from '../transporte.js';
  * @property {AbortSignal} signal
  * @property {(sourceId: string) => void} localizarFonte Seleciona os clipes da fonte e leva a vista ao primeiro.
  * @property {(hash: string, sampleRate: number, signal?: AbortSignal) => Promise<any>} decodificar PCM no `sampleRate` do projeto.
+ * @property {() => ({ inicioFrame: number, fimFrame: number } | null)} [obterSelecaoRegua] Seleção atual da régua da timeline.
  * @property {(prefixo?: string) => string} [gerarId]
  * @property {ReturnType<typeof criarEnsaioAdaptativo> | null} [ensaio] Ensaio injetado (testes); sem ele, é criado de `escuta` + `registroMidias`.
  * @property {any} [escuta] Escuta privada do Studio.
@@ -50,6 +53,8 @@ export function montarPainelAdaptativa(opcoes) {
     const corpo = el('div');
     const slotCamadas = el('div');
     const slotMatriz = el('div');
+    const slotComposicao = el('div');
+    const slotTransicoes = el('div');
     /** Solo de camadas: monitoração privada do ensaio, nunca vai ao documento. @type {Set<string>} */
     const solo = new Set();
     const ensaio = opcoes.ensaio !== undefined ? opcoes.ensaio
@@ -103,6 +108,10 @@ export function montarPainelAdaptativa(opcoes) {
         gerarId: opcoes.gerarId, nova: () => renderizar(), solo, ensaio,
     });
 
+    const base = { signal, executar, somenteLeitura, mensagem: opcoes.mensagem, obterProjeto: () => projeto, gerarId: opcoes.gerarId, nova: () => renderizar() };
+    const composicao = criarSecaoComposicao({ ...base, host: slotComposicao, obterSelecaoRegua: opcoes.obterSelecaoRegua });
+    const transicoes = criarSecaoTransicoes({ ...base, host: slotTransicoes });
+
     function renderizar() {
         raiz.textContent = '';
         const leitura = lerExtensaoAdaptativa(projeto);
@@ -130,6 +139,10 @@ export function montarPainelAdaptativa(opcoes) {
             camadas.renderizar(projeto, leitura.envelope.data, publicacao);
             raiz.appendChild(slotMatriz);
             matriz.renderizar(projeto, leitura.envelope.data, publicacao);
+            raiz.appendChild(slotComposicao);
+            composicao.renderizar(projeto, leitura.envelope.data);
+            raiz.appendChild(slotTransicoes);
+            transicoes.renderizar(projeto, leitura.envelope.data, publicacao);
         }
     }
     renderizar();

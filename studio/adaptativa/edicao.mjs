@@ -265,3 +265,117 @@ export function removerCamada(doc, id, opcoes = {}) {
         for (const s of d.states) delete s.gains[id];
     });
 }
+
+// ---------------------------------------------------------------------------
+// Tempo: loop, grade e marcadores
+// ---------------------------------------------------------------------------
+
+/** @param {any} doc @param {{ startFrame: number, endFrame: number } | null} loop Intervalo `[início, fim)` em quadros do projeto. */
+export function definirLoop(doc, loop) {
+    return transacao(doc, (dados) => { dados.loop = loop === null ? null : { startFrame: loop.startFrame, endFrame: loop.endFrame }; });
+}
+
+/** @param {any} doc @param {import('../../adaptativa/documento.mjs').GradeAdaptativa | null} grade `null` desliga a grade (regras de grade ficam impublicáveis, nada é apagado). */
+export function definirGrade(doc, grade) {
+    return transacao(doc, (dados) => { dados.grid = grade === null ? null : { ...grade }; });
+}
+
+/** @param {any} doc @param {{ name: string, frame: number } & OpcoesId} p */
+export function criarMarcador(doc, { name, frame, ...opcoes }) {
+    return transacao(doc, (dados) => {
+        const ruim = nomeValido(name);
+        if (ruim) return ruim;
+        const id = novoId(dados, 'marcador', opcoes);
+        dados.markers.push({ id, name, frame });
+        return { id };
+    });
+}
+
+/** @param {Dados} dados @param {string} id */
+function achaMarcador(dados, id) {
+    const m = dados.markers.find((x) => x.id === id);
+    return m ? { item: m } : { erro: /** @type {ErroOperacao} */ ({ codigo: C.INEXISTENTE, caminho: '$', mensagem: `Marcador "${id}" não existe.` }) };
+}
+
+/** @param {any} doc @param {string} id @param {string} name */
+export function renomearMarcador(doc, id, name) {
+    return transacao(doc, (dados) => {
+        const ruim = nomeValido(name);
+        if (ruim) return ruim;
+        const o = achaMarcador(dados, id);
+        if (o.erro) return o;
+        o.item.name = name;
+    });
+}
+
+/** @param {any} doc @param {string} id @param {number} frame */
+export function moverMarcador(doc, id, frame) {
+    return transacao(doc, (dados) => {
+        const o = achaMarcador(dados, id);
+        if (o.erro) return o;
+        o.item.frame = frame;
+    });
+}
+
+/** Regras que usam o marcador. @param {any} doc @param {string} id @returns {Dependencia[]} */
+export function regrasDoMarcador(doc, id) {
+    const leitura = lerExtensaoAdaptativa(doc);
+    if (leitura.estado !== 'valida') return [];
+    return leitura.envelope.data.transitions.filter((t) => t.markerId === id).map((t) => ({ tipo: 'transicao', id: t.id, descricao: `Regra ${t.id}: ${t.from ?? 'qualquer'} → ${t.to ?? 'qualquer'}` }));
+}
+
+/** Bloqueia (`MARCADOR_EM_USO`, com a lista) enquanto alguma regra usar o marcador; troque a fronteira antes. @param {any} doc @param {string} id */
+export function removerMarcador(doc, id) {
+    return transacao(doc, (dados) => {
+        const o = achaMarcador(dados, id);
+        if (o.erro) return o;
+        const dependencias = regrasDoMarcador(doc, id);
+        if (dependencias.length > 0) return { erro: { codigo: 'MARCADOR_EM_USO', caminho: '$', mensagem: 'O marcador é usado por regras; troque a fronteira delas antes de removê-lo.', dependencias } };
+        dados.markers = dados.markers.filter((m) => m.id !== id);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Regras de transição
+// ---------------------------------------------------------------------------
+
+/** @typedef {Omit<import('../../adaptativa/documento.mjs').TransicaoAdaptativa, 'id'>} CorpoTransicao */
+
+/** @param {any} doc @param {CorpoTransicao & OpcoesId} p */
+export function criarTransicao(doc, { gerarId, ...corpo }) {
+    return transacao(doc, (dados) => {
+        const id = novoId(dados, 'transicao', { gerarId });
+        dados.transitions.push(/** @type {any} */ ({ id, ...limpar(corpo) }));
+        return { id };
+    });
+}
+
+/** Remove chaves `undefined` e campos que a fronteira/duração tornam inaplicáveis. @param {Record<string, any>} t */
+function limpar(t) {
+    const r = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined));
+    if (r.boundary !== 'marker') { delete r.markerId; delete r.markerFallback; }
+    return r;
+}
+
+/**
+ * Atualiza campos da regra; `undefined` remove. Definir `durationFrames` remove `durationPulses` e vice-versa.
+ * @param {any} doc @param {string} id @param {Partial<CorpoTransicao>} mudancas
+ */
+export function atualizarTransicao(doc, id, mudancas) {
+    return transacao(doc, (dados) => {
+        const i = dados.transitions.findIndex((t) => t.id === id);
+        if (i < 0) return { erro: { codigo: C.INEXISTENTE, caminho: '$', mensagem: `Regra "${id}" não existe.` } };
+        const novo = /** @type {Record<string, any>} */ ({ ...dados.transitions[i], ...mudancas });
+        if (mudancas.durationFrames !== undefined) delete novo.durationPulses;
+        if (mudancas.durationPulses !== undefined) delete novo.durationFrames;
+        dados.transitions[i] = /** @type {any} */ (limpar(novo));
+    });
+}
+
+/** @param {any} doc @param {string} id */
+export function removerTransicao(doc, id) {
+    return transacao(doc, (dados) => {
+        if (!dados.transitions.some((t) => t.id === id)) return { erro: { codigo: C.INEXISTENTE, caminho: '$', mensagem: `Regra "${id}" não existe.` } };
+        dados.transitions = dados.transitions.filter((t) => t.id !== id);
+    });
+}

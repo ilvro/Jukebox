@@ -162,6 +162,7 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
   - **Depende de:** MA04a. **Arquivos:** criar `studio/adaptativa/transicoes.js`; comandos e testes de conversão de formulário.
   - **Como:** formulário por par, duração/curva, origem/destino e regra efetiva. Exibir intenção musical sem som antes do scheduler; contagem real só depois de MA05–08. Abrir/cancelar não muda a publicação.
   - **Pronto quando:** percorrer ida/volta de todos os pares, ajustar e desfazer, com indicação de padrão/exceção. **Commit:** `(feature) edit simple adaptive music transitions`.
+  - **Nota (14/12/2026):** seções "Tempo e loop" (`studio/adaptativa/composicao.js`: loop em segundos com quadros exibidos, seleção da régua ou camada mais curta; grade com unidade de pulso explícita; desligar a grade lista as regras que ficam impublicáveis sem apagá-las; marcadores com remoção bloqueada enquanto usados) e "Transições" (`studio/adaptativa/transicoes.js`: regra padrão, exceções, formulário que só emite comando ao confirmar, erros por campo sem correção silenciosa, tabela de regra efetiva por par com Padrão/Exceção). Conversões puras em `studio/adaptativa/formularios.mjs`; helpers de DOM em `studio/adaptativa/ui.js`; operações de loop/grade/marcadores/transições em `edicao.mjs`. 6 testes em `tests/adaptativa-transicoes-ui.test.mjs` (12 pares da Casa vazia); `npm run typecheck`: 0 erros; `npm test`: 778/778. Caixa aberta: sem verificação no navegador.
 
 ## Fase 2 — Tempo, memória e transporte
 
