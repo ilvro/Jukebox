@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Instrumentos](instrumentos.md) · [Editor compartilhado](../../Atlas/docs/plano/editor-de-fluxos.md)
 
-Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Nenhuma tarefa implementada nem limite homologado.** MA01–19 continuam sendo marcos; fichas com sufixo são unidades de execução. A ordem técnica abaixo antecipa a análise de compatibilidade remota de MA14, preservando os IDs existentes.
+Plano técnico revisto em 12/12/2026. **Estado em 14/12/2026:** Fases 1 e 2 (MA01–MA09) implementadas; MA02b, MA03 e MA04b seguem abertas à espera de conferência manual da autoria no navegador e no app desktop. Nenhum limite homologado (MA15); a composição ainda não é publicada nem tocada pelo player (Fase 3). MA01–19 continuam sendo marcos; fichas com sufixo são unidades de execução. A ordem técnica abaixo antecipa a análise de compatibilidade remota de MA14, preservando os IDs existentes.
 
 **Objetivo** — preparar versões musicais no Studio e conduzir intensidade pelo player com áudio pronto, inclusive offline. Durante a sessão não separar, transcrever, sintetizar ou renderizar. O Studio e o canvas podem permanecer fechados.
 
@@ -194,12 +194,13 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA06 — Execução sincronizada
 
-- [ ] **MA06a — Saídas e propriedade do áudio.**
+- [x] **MA06a — Saídas e propriedade do áudio.**
   - **Depende de:** MA09 e ST07. **Ler:** `mixing/audio-context.js`, `motor.js`, `player.js:getMixSources` e tap de gravação.
   - **Arquivos:** criar `adaptativa/grafo.js`, adaptar API de barramento em `mixing/audio-context.js`, `tests/adaptativa-saida.test.mjs`; adaptar ensaio privado.
   - **Como:** implementar contrato de saída definido acima e conectar ganho da composição ao mestre compartilhado; manter prévia em contexto privado injetado. Sem fechar contexto do player, criar `HTMLAudioElement` falso ou duplicar barramento mestre. Separar extração da API de sua integração se exceder a ficha.
   - **Testes/pronto quando:** mestre/duck e tap incluem composição de sessão, prévia fica ausente; descarte não afeta SFX ou faixas antigas. Captura real é obrigatória. **Commit:** `(feature) route adaptive session audio through the shared master bus`.
   - **Nota (14/12/2026):** `abrirSaidaDeSessao()` em `mixing/audio-context.js` devolve o contexto compartilhado e o `mainGainNode` (sem mestre paralelo; o tap de gravação já o captura); `adaptativa/grafo.js` (`criarGrafoComposicao`): fonte → ganho da camada → ganho da composição → destino injetado, com `descartar()` que só solta os próprios nós. O ensaio do Studio usa o mesmo grafo com o destino privado. 5 testes em `tests/adaptativa-saida.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 828/828.
+  - **Nota (14/12/2026, captura):** `scripts/validar-adaptativa.mjs` e `scripts/validar-adaptativa-webkitgtk.py` gravam o tap do player com áudio ao vivo: a sessão aparece na gravação (tons de 440 e 660 Hz a -20 dB, trocando com o estado), o mestre em 0 a silencia, parar a silencia sem fechar o contexto e o ensaio privado não aparece. Igual no Chromium 145, Firefox 146 e WebKitGTK 2.54.3. O player não tem comando de duck hoje; o que existir no mestre vale para a composição.
 - [x] **MA06b — Fontes, loop e reconstrução.**
   - **Depende de:** MA06a e MA05. **Arquivos:** criar `adaptativa/transporte.js`, `tests/adaptativa-transporte.test.mjs`.
   - **Como:** mesmo contexto/start para todas as fontes, offsets em quadros convertidos só na borda Web Audio. Agendar janela de antecipação por relógio; manter canais silenciosos em fase. Recriar fontes ao retomar/buscar, invalidando tokens antigos; em atraso irrecuperável pausar com erro, sem reiniciar música escondido.
@@ -222,10 +223,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
   - **Como:** estados preparado/tocando/pausado/transicionando/encerrando/parado, mais destino pendente; aplicar prioridades definidas. Cada redução produz intenções de agendamento/cancelamento e novo estado, sem tocar áudio. Distinguir estado estável de mistura intermediária para retorno durante fade.
   - **Testes/pronto quando:** tensão→combate→exploração antes da mesma borda mantém só última intenção; duplicata é idempotente; parada vence saída e automação. **Commit:** `(feature) arbitrate adaptive music requests deterministically`.
   - **Nota (14/12/2026):** `adaptativa/pedidos.mjs`: `congelarComposicao` (cópia imutável) e `reduzir(composicao, estado, evento)` puro, com fases `preparado/tocando/transicionando/pausado/encerrando/parado` e intenções `iniciar/reprogramar/pausar/retomar/parar`. Prioridade parada > saída > manual > regra; duas regras com destinos diferentes no mesmo instante são `CONFLITO_AUTOMATICO` em qualquer ordem. Um pedido é trocável até faltar a antecedência para a fronteira; depois está confirmado e só pode ser sucedido. Fade interrompido resolve a regra a partir do destino em curso e marca `de: null` (mistura). Encerrar passa pelo estado de saída, se houver, e faz fade de 2 s na próxima volta do loop, até a MA13 trazer seções. 12 testes em `tests/adaptativa-pedidos.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 860/860.
-- [ ] **MA08b — Ligar estado e scheduler.**
+- [x] **MA08b — Ligar estado e scheduler.**
   - **Depende de:** MA08a. **Arquivos:** transporte/pedidos; criar `adaptativa/sessao.js` e testes de execução.
   - **Como:** aplicar intenções com token/revisão e snapshot dos ganhos; pausa remove eventos e retoma com posição congelada. Parada invalida qualquer pedido futuro antes de soltar nós; descarte repetido é seguro. Edição do projeto não muda a execução congelada.
   - **Pronto quando:** parar no fade e trocar projeto não ressuscitam fontes; ensaio e sessão usam mesma lógica com donos distintos. **Commit:** `(feature) bind adaptive request state to cancellable audio scheduling`.
+  - **Nota (14/12/2026):** `adaptativa/sessao.js`: `criarExecucaoAdaptativa` aplica as intenções da máquina ao transporte (atraso irrecuperável ou contexto suspenso pausam com mensagem) e `criarSessaoAdaptativa` acrescenta preparo com token, revisão congelada, uma composição ativa e troca que só solta a anterior depois que a nova está agendada; parar invalida também um início que ainda espera o navegador liberar o áudio. O ensaio do Studio usa a mesma execução com o destino privado: "Ouvir" com a música tocando pede a transição, com trocar agora, cancelar, pausar, encerrar e contagem até a fronteira; só esse bloco é refeito, sem tirar o foco da edição. A posse global (comandos do player e cenas) continua na MA11. 11 testes em `tests/adaptativa-sessao.test.mjs` e o do ensaio em `tests/adaptativa-matriz.test.mjs`; painel conferido no Chromium 145 com áudio real. `npm run typecheck`: 0 erros; `npm test`: 871/871.
 
 ## Fase 3 — Publicação e integração de sessão
 

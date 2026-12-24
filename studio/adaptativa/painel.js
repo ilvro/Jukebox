@@ -66,7 +66,8 @@ export function montarPainelAdaptativa(opcoes) {
                     pinar: (f, dono) => criarFontesPcmDeMidias(opcoes.registroMidias, projeto.sampleRate).pinar(f, dono),
                     despinar: (f, dono) => criarFontesPcmDeMidias(opcoes.registroMidias, projeto.sampleRate).despinar(f, dono),
                 },
-                aoMudar: () => renderizar(),
+                aoMudar: () => matriz.renderizarEnsaio(),
+                aoTique: () => matriz.atualizarContagem(),
             })
             : null;
     signal.addEventListener('abort', () => ensaio?.descartar(), { once: true });

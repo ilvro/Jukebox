@@ -60,8 +60,6 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
      */
     /** @type {Execucao | null} */
     let execucao = null;
-    /** Execuções já paradas que ainda soam a rampa final. @type {Set<Execucao>} */
-    const soltando = new Set();
 
     /** Instante do contexto em que o quadro de execução soa. @param {number} quadro */
     function instanteDoQuadro(quadro) {
@@ -142,7 +140,6 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
 
     /** Desliga os nós de uma execução já encerrada. @param {Execucao} ex */
     function desligar(ex) {
-        soltando.delete(ex);
         ex.fonte.onended = null;
         for (const no of [ex.fonte, ex.divisor, ...ex.monitores.values()]) { try { no.disconnect(); } catch { /* já desconectado */ } }
         ex.grafo.descartar();
@@ -167,7 +164,6 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
         }
         try { ex.fonte.stop(fim); } catch { /* não iniciou */ }
         if (!suave) { desligar(ex); return; }
-        soltando.add(ex);
         ex.fonte.onended = () => desligar(ex);
     }
 
@@ -272,12 +268,11 @@ export function criarTransporteAdaptativo({ contexto, destino, relogio, canais, 
             encerrarExecucao(false);
             quadroParado = 0;
         },
-        /** Solta tudo na hora, sem fechar o contexto. */
+        /** Encerra de vez, com a mesma rampa curta de `parar`, sem fechar o contexto. */
         descartar() {
             if (estado === 'descartado') return;
             estado = 'descartado';
-            encerrarExecucao(true);
-            for (const ex of [...soltando]) desligar(ex);
+            encerrarExecucao(false);
             buffer = null;
         },
         /**

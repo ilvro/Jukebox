@@ -161,6 +161,7 @@ test('parar e descartar são repetíveis, não fecham o contexto e impedem novo 
     ctx.currentTime += 1;
     transporte.descartar();
     transporte.descartar();
+    ctx.avancar(1);
     assert.ok(fontes.every((f) => f.fim !== null && f.conexoes.length === 0));
     assert.equal(transporte.iniciar({ linha: GANHOS }).codigo, 'DESCARTADO');
     assert.equal(ctx.log.fechado, 0);

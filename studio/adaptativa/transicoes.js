@@ -1,6 +1,6 @@
 // @ts-check
 // Seção "Transições": regra padrão, exceções, formulário e tabela "regra efetiva por par". É só intenção musical:
-// a contagem real até a fronteira chega com o relógio musical (MA05–08). Não toca som. Abrir/cancelar o formulário
+// a contagem até a fronteira aparece no ensaio. Não toca som. Abrir/cancelar o formulário
 // não emite comando; a edição só acontece ao confirmar.
 
 import { ganhosDoEstado, picoPotencial } from '../../adaptativa/curvas.mjs';
@@ -12,7 +12,7 @@ import {
 import { formatarDb } from './matriz-formato.mjs';
 import { campo, criarBotao, el, entrada, seletor } from './ui.js';
 
-export const MENSAGEM_RELOGIO = 'A contagem real até a fronteira chega com o relógio musical (MA05–08); aqui só se declara a intenção.';
+export const MENSAGEM_RELOGIO = 'Para conferir uma passagem, toque "Ouvir" num estado e depois em outro: o ensaio espera a fronteira da regra e mostra a contagem.';
 const ETIQUETAS = { excecao: 'Exceção', 'padrao-origem': 'Padrão de origem', 'padrao-destino': 'Padrão de destino', padrao: 'Padrão' };
 const CURVAS_UI = [
     { valor: 'linear', rotulo: 'Linear (camadas correlacionadas)' },

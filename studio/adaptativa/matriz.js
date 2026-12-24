@@ -2,13 +2,20 @@
 // Seção "Estados" do painel adaptativo: grade estados x camadas com ganhos em dB, silêncio explícito, ordem, ícone,
 // duplicar, remover (com confirmação) e ensaio. Cada edição de célula é um comando na sessão (um desfazer por célula).
 
-import { MENSAGEM_LIMITACAO_ENSAIO } from './ensaio.js';
 import {
     criarEstado, definirEstadoInicial, definirGanho, definirIconeEstado, moverEstado, removerEstado, renomearEstado,
 } from './edicao.mjs';
 import { DB_MAXIMO, ICONES_ESTADO, dbParaLinear, formatarDb, interpretarDb } from './matriz-formato.mjs';
 
 let contadorIds = 0;
+
+const FRONTEIRAS_TEXTO = /** @type {Record<string, string>} */ ({
+    'imediata-possivel': 'o quanto antes',
+    'fallback-ciclo': 'na volta do loop (o marcador não passa mais)',
+    'marcador-proximo-ciclo': 'no marcador, no próximo ciclo',
+    'antecedencia-insuficiente': 'na fronteira seguinte (esta já está perto demais)',
+    'atraso-agendador': 'na fronteira seguinte (o navegador atrasou)',
+});
 
 /**
  * @param {string} tag @param {string} [classe] @param {string} [texto]
@@ -76,7 +83,65 @@ export function criarSecaoMatriz(ctx) {
         const projeto = ctx.obterProjeto();
         const r = await ctx.ensaio.tocarEstado(projeto, projeto.extensions.adaptativa.data, stateId, { solo: ctx.solo });
         if (!r.ok) ctx.mensagem(r.mensagem, true);
-        ctx.nova();
+        renderizarEnsaio();
+    }
+
+    const slotEnsaio = el('div', 'studio__ad-bloco');
+    /** @type {HTMLElement | null} */
+    let contagem = null;
+
+    /** Só este bloco acompanha o ensaio: refazer a seção inteira tiraria o foco de quem está editando. */
+    function renderizarEnsaio() {
+        slotEnsaio.textContent = '';
+        contagem = null;
+        if (!ctx.ensaio) return;
+        const ensaio = ctx.ensaio;
+        const { execucao, mensagem } = ensaio.estado();
+        const dados = ctx.obterProjeto().extensions?.adaptativa?.data;
+        const nome = (/** @type {string | null} */ id) => dados?.states.find((/** @type {any} */ s) => s.id === id)?.name ?? 'mistura';
+        let texto = mensagem ?? 'Toque "Ouvir" num estado para ensaiar. Com a música tocando, "Ouvir" pede a transição.';
+        if (execucao) {
+            const { fase, estavel, transicao, pendente } = execucao;
+            texto = transicao ? `${nome(transicao.de)} → ${nome(transicao.para)}` : `Ouvindo ${nome(estavel)}`;
+            if (fase === 'pausado') texto += ', pausado';
+            if (fase === 'encerrando') texto += ', encerrando';
+            if (pendente) texto += `. Depois: ${nome(pendente.destino)}, ${FRONTEIRAS_TEXTO[pendente.fronteira.motivo] ?? 'na próxima fronteira'}`;
+            if (mensagem) texto += `. ${mensagem}`;
+        }
+        const status = el('p', 'studio__ad-dica', texto);
+        status.dataset.studioAdaptativa = 'status-ensaio';
+        status.setAttribute('role', 'status');
+        slotEnsaio.appendChild(status);
+        if (!execucao) return;
+        // Fora do `role=status`: o leitor de tela não deve anunciar cada décimo de segundo.
+        contagem = el('p', 'studio__ad-dica');
+        contagem.dataset.studioAdaptativa = 'contagem-ensaio';
+        contagem.setAttribute('aria-hidden', 'true');
+        slotEnsaio.appendChild(contagem);
+        atualizarContagem();
+        const linha = el('div', 'studio__ad-linha');
+        const comandar = (/** @type {'agora' | 'cancelar' | 'pausar' | 'retomar' | 'encerrar'} */ c) => () => {
+            const r = ensaio.comandar(c);
+            if (!r.ok) ctx.mensagem(r.mensagem, true);
+            renderizarEnsaio();
+        };
+        const pausado = execucao.fase === 'pausado';
+        botao(linha, 'Trocar agora', 'ensaio-agora', comandar('agora'), !execucao.pendente);
+        botao(linha, 'Cancelar troca', 'ensaio-cancelar', comandar('cancelar'), !execucao.pendente && execucao.fase !== 'encerrando');
+        botao(linha, pausado ? 'Retomar' : 'Pausar', 'ensaio-pausar', comandar(pausado ? 'retomar' : 'pausar'));
+        botao(linha, 'Encerrar', 'ensaio-encerrar', comandar('encerrar'), execucao.fase === 'encerrando');
+        botao(linha, 'Parar ensaio', 'parar-ensaio', () => { ensaio.parar(); renderizarEnsaio(); });
+        slotEnsaio.appendChild(linha);
+    }
+
+    /** Chamada a cada tique do ensaio. */
+    function atualizarContagem() {
+        const e = ctx.ensaio?.estado().execucao;
+        if (!contagem || !e) return;
+        const { ciclo, compasso, pulso } = e.posicao;
+        const onde = compasso && pulso && compasso.indice >= 0 ? `ciclo ${ciclo}, compasso ${compasso.indice + 1}, tempo ${compasso.tempoNoCompasso + 1}` : `ciclo ${ciclo}`;
+        const falta = e.pendente ? ` · troca em ${e.pendente.segundosRestantes.toFixed(1).replace('.', ',')} s` : '';
+        contagem.textContent = onde + falta;
     }
 
     /** @param {HTMLElement} td @param {any} estado @param {any} camada */
@@ -229,15 +294,10 @@ export function criarSecaoMatriz(ctx) {
 
         const rodape = el('div', 'studio__ad-linha');
         botao(rodape, 'Adicionar estado', 'adicionar-estado', () => aplicar(criarEstado(ctx.obterProjeto(), { name: `Estado ${dados.states.length + 1}`, gerarId: ctx.gerarId }), 'adicionar estado'), ro);
-        botao(rodape, 'Parar ensaio', 'parar-ensaio', () => { ctx.ensaio?.parar(); ctx.nova(); }, !ctx.ensaio || !ctx.ensaio.estado().tocando);
         secao.appendChild(rodape);
-        const est = ctx.ensaio?.estado();
-        const status = el('p', 'studio__ad-dica', est?.tocando ? `Ouvindo o estado ${dados.states.find((/** @type {any} */ s) => s.id === est.stateId)?.name ?? ''} (ensaio privado).` : (est?.mensagem ?? ''));
-        status.dataset.studioAdaptativa = 'status-ensaio';
-        status.setAttribute('role', 'status');
-        secao.appendChild(status);
-        secao.appendChild(el('p', 'studio__ad-dica', MENSAGEM_LIMITACAO_ENSAIO));
+        secao.appendChild(slotEnsaio);
+        renderizarEnsaio();
     }
 
-    return { renderizar };
+    return { renderizar, renderizarEnsaio, atualizarContagem };
 }
