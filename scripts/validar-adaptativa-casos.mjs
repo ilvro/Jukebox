@@ -2,7 +2,11 @@
 
 import { acrescentarTransicao, criarLinha, ganhoEfetivo } from '../adaptativa/curvas.mjs';
 import { criarRelogio } from '../adaptativa/tempo.mjs';
+import { congelarComposicao } from '../adaptativa/pedidos.mjs';
+import { criarExecucaoAdaptativa, criarSessaoAdaptativa } from '../adaptativa/sessao.js';
+import { criarPreparador } from '../adaptativa/preparo.js';
 import { criarTransporteAdaptativo } from '../adaptativa/transporte.js';
+import { abrirSaidaDeSessao, createRecordingTap, setMasterVolume } from '../mixing/audio-context.js';
 
 /** Roda no navegador. Cada caso devolve `{ nome, ok, medida }`. */
 export async function executarCasos({ repeticoes = 1 } = {}) {
@@ -86,5 +90,65 @@ export async function executarCasos({ repeticoes = 1 } = {}) {
     await caso('troca com o render em andamento, potência constante', () => fadeInterrompido('potencia-constante', true));
     for (let i = 0; i < repeticoes; i += 1) await caso('impulsos em fase, 48 kHz', () => impulsos(48000, 100));
     await caso('impulsos em fase, projeto 48 kHz em contexto 44,1 kHz', () => impulsos(44100, 100));
+
+    /** Saída ao vivo: o tap de gravação do player ouve a sessão, obedece ao mestre e não ouve o ensaio privado. */
+    await caso('sessão ao vivo na gravação, ensaio privado fora dela', async () => {
+        const esperar = (/** @type {number} */ ms) => new Promise((r) => { setTimeout(r, ms); });
+        const { contexto } = abrirSaidaDeSessao();
+        if (contexto.state !== 'running') await Promise.race([contexto.resume(), esperar(1500)]);
+        if (contexto.state !== 'running') return { ok: true, medida: 'pulado: o navegador não liberou áudio ao vivo' };
+        const TAXA = contexto.sampleRate; const L = TAXA;
+        const tom = (/** @type {number} */ hz) => Float32Array.from({ length: L }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / TAXA));
+        const tons = { a: tom(440), b: tom(660) };
+        const dados = /** @type {any} */ ({
+            id: 'v', revision: 1, grid: null, markers: [], loop: { startFrame: 0, endFrame: L }, initialStateId: 'calma', exit: null,
+            layers: ['a', 'b'].map((id) => ({ id, name: id, gain: 1 })),
+            states: [{ id: 'calma', gains: { a: 1 } }, { id: 'tensa', gains: { b: 1 } }],
+            transitions: [{ id: 'p', from: null, to: null, boundary: 'now', durationFrames: Math.round(TAXA / 10), curve: 'linear', priority: 0 }],
+        });
+        const tap = createRecordingTap();
+        const escuta = contexto.createAnalyser();
+        escuta.fftSize = 8192;
+        escuta.smoothingTimeConstant = 0;
+        contexto.createMediaStreamSource(tap.stream).connect(escuta);
+        const nivel = (/** @type {number} */ hz) => {
+            const db = new Float32Array(escuta.frequencyBinCount);
+            escuta.getFloatFrequencyData(db);
+            return Math.max(...db.slice(Math.round((hz * escuta.fftSize) / TAXA) - 2, Math.round((hz * escuta.fftSize) / TAXA) + 3));
+        };
+        const ouvir = async () => { await esperar(900); return [nivel(440), nivel(660)].map((v) => Math.round(Math.max(v, -120))); };
+
+        const privado = new AudioContext();
+        const c = congelarComposicao(dados, TAXA);
+        if (!c.ok) throw new Error(c.mensagem);
+        const ensaio = criarExecucaoAdaptativa({ composicao: c.composicao, contexto: privado, destino: privado.destination, canais: [{ layerId: 'a', pcm: { canais: [tons.a], sampleRate: TAXA, frames: L } }] });
+        ensaio.iniciar();
+        const soEnsaio = await ouvir();
+        ensaio.descartar();
+
+        const sessao = criarSessaoAdaptativa({ abrirSaida: abrirSaidaDeSessao, preparador: criarPreparador({ decodificar: async (hash) => ({ canais: [tons[hash]], sampleRate: TAXA }) }) });
+        const canais = ['a', 'b'].map((id) => ({ layerId: id, hash: id, sampleRate: TAXA, channelCount: 1, frames: L, bytesComprimidos: 1 }));
+        const p = await sessao.preparar({ dados, sampleRate: TAXA, canais });
+        if (!p.ok) throw new Error(p.mensagem);
+        const inicio = await sessao.iniciar();
+        if (!inicio.ok) throw new Error(inicio.mensagem);
+        const calma = await ouvir();
+        sessao.pedirEstado('tensa');
+        const tensa = await ouvir();
+        setMasterVolume(0);
+        const mudo = await ouvir();
+        setMasterVolume(1);
+        sessao.parar();
+        const parada = await ouvir();
+        const vivo = contexto.state === 'running';
+        sessao.descartar();
+        tap.release();
+        await privado.close();
+        const [soa, cala] = [(/** @type {number} */ v) => v > -30, (/** @type {number} */ v) => v < -70];
+        return {
+            ok: soEnsaio.every(cala) && soa(calma[0]) && cala(calma[1]) && soa(tensa[1]) && cala(tensa[0]) && mudo.every(cala) && parada.every(cala) && vivo,
+            medida: `440/660 Hz em dB: ensaio ${soEnsaio.join('/')}, calma ${calma.join('/')}, tensa ${tensa.join('/')}, mestre 0 ${mudo.join('/')}, parada ${parada.join('/')}`,
+        };
+    });
     return resultados;
 }
