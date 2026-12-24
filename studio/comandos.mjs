@@ -32,6 +32,7 @@
 //                           (pista com clipes que ficam, grupo pai de pistas/grupos que ficam, fonte usada por clipes que ficam):
 //                           remover uma pista exige remover seus clipes no mesmo comando
 //   extensao-instrumentos   { envelope }   substitui (ou remove, com null) extensions.instrumentos (inversas e operações de instrumentos)
+//   extensao-adaptativa    { envelope }   substitui (ou remove, com null) extensions.adaptativa; recusa envelope com problemas estruturais ou extensão futura
 //   lote      { comandos }                           composto atômico
 //   patch     { remover: string[], inserir: { indice, clipe }[] }   usado pelas inversas
 
@@ -42,6 +43,7 @@ import { FORMAS_CURVA } from './curvas.mjs';
 import { PARAMETROS_AUTOMACAO, problemasDePontos } from './automacao.mjs';
 import { problemasDoEfeito, resolverParametros } from './efeitos-catalogo.mjs';
 import { TIPO_COMANDO_EXTENSAO_INSTRUMENTOS, aplicarComandoExtensaoInstrumentos } from './instrumentos/revisoes.mjs';
+import { TIPO_COMANDO_EXTENSAO_ADAPTATIVA, aplicarComandoExtensaoAdaptativa, problemasNovosAdaptativa } from './adaptativa/comando.mjs';
 
 /** @typedef {import('./projeto.mjs').ProjetoStudioV1} ProjetoStudioV1 */
 /** @typedef {import('./projeto.mjs').ClipeProjeto} ClipeProjeto */
@@ -72,6 +74,7 @@ export const TIPOS_COMANDO = Object.freeze({
     EFEITO_BYPASS: 'efeito-bypass',
     EFEITO_PARAMETRO: 'efeito-parametro',
     EXTENSAO_INSTRUMENTOS: TIPO_COMANDO_EXTENSAO_INSTRUMENTOS,
+    EXTENSAO_ADAPTATIVA: TIPO_COMANDO_EXTENSAO_ADAPTATIVA,
     INSERIR_ESTRUTURA: 'inserir-estrutura',
     REMOVER_ESTRUTURA: 'remover-estrutura',
     LOTE: 'lote',
@@ -346,6 +349,18 @@ function diferencaExtensaoInstrumentos(de, para) {
     const a = de.extensions?.instrumentos;
     if (iguais(a, para.extensions?.instrumentos)) return [];
     return [{ tipo: TIPOS_COMANDO.EXTENSAO_INSTRUMENTOS, envelope: a === undefined ? null : structuredClone(a) }];
+}
+
+/**
+ * Comando `extensao-adaptativa` que restaura a extensão de `de` se ela difere da de `para`.
+ * @param {ProjetoStudioV1} de
+ * @param {ProjetoStudioV1} para
+ * @returns {Record<string, any>[]}
+ */
+function diferencaExtensaoAdaptativa(de, para) {
+    const a = de.extensions?.adaptativa;
+    if (iguais(a, para.extensions?.adaptativa)) return [];
+    return [{ tipo: TIPOS_COMANDO.EXTENSAO_ADAPTATIVA, envelope: a === undefined ? null : structuredClone(a) }];
 }
 
 /** Ordem canônica da lista: parâmetro (gain, pan) e quadro. */
@@ -695,6 +710,12 @@ function executar(estado, comando, caminho) {
             estado.documento.extensions = resultado.documento.extensions;
             return;
         }
+        case TIPOS_COMANDO.EXTENSAO_ADAPTATIVA: {
+            const resultado = aplicarComandoExtensaoAdaptativa(estado.documento, /** @type {any} */ (comando));
+            if (!resultado.ok) falhar(resultado.erro.codigo, `${caminho}.envelope`, resultado.erro.mensagem);
+            estado.documento.extensions = resultado.documento.extensions;
+            return;
+        }
         case TIPOS_COMANDO.LOTE: {
             if (!Array.isArray(comando.comandos) || comando.comandos.length === 0) {
                 parametroInvalido(`${caminho}.comandos`, 'lote exige lista não vazia de comandos.');
@@ -737,6 +758,11 @@ export function aplicarComando(documento, comando, opcoes = {}) {
                 erro: { codigo: CODIGOS_COMANDO.PROJETO_INVALIDO, caminho: primeiro.caminho, mensagem: primeiro.mensagem, problemas: validacao.problemas },
             };
         }
+        // Integridade da composição adaptativa (ex.: fonte removida ainda usada por camada): só recusa o que piora.
+        const novos = problemasNovosAdaptativa(documento, copia);
+        if (novos.length > 0) {
+            return { ok: false, erro: { codigo: CODIGOS_COMANDO.PROJETO_INVALIDO, caminho: novos[0].caminho, mensagem: novos[0].mensagem, problemas: novos } };
+        }
         // `documento` não é mutado: serve de estado anterior para as diferenças.
         const inversaClipes = diferencaClipes(copia.clips, documento.clips);
         const diretaClipes = diferencaClipes(documento.clips, copia.clips);
@@ -754,8 +780,8 @@ export function aplicarComando(documento, comando, opcoes = {}) {
         return {
             ok: true,
             documento: copia,
-            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia), ...diferencaEstrutura(documento, copia), ...diferencaExtensaoInstrumentos(documento, copia)]),
-            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento), ...diferencaEstrutura(copia, documento), ...diferencaExtensaoInstrumentos(copia, documento)]),
+            inversa: compor(inversaClipes, diferencaMixer(documento, copia), [...diferencaAutomacao(documento, copia), ...diferencaEfeitos(documento, copia), ...diferencaEstrutura(documento, copia), ...diferencaExtensaoInstrumentos(documento, copia), ...diferencaExtensaoAdaptativa(documento, copia)]),
+            direta: compor(diretaClipes, diferencaMixer(copia, documento), [...diferencaAutomacao(copia, documento), ...diferencaEfeitos(copia, documento), ...diferencaEstrutura(copia, documento), ...diferencaExtensaoInstrumentos(copia, documento), ...diferencaExtensaoAdaptativa(copia, documento)]),
             criados: estado.criados,
         };
     } catch (erro) {
