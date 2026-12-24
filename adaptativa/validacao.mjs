@@ -11,6 +11,7 @@ import {
 } from './documento.mjs';
 import { clonarProjeto } from '../studio/projeto.mjs';
 import { verificarAlinhamento } from './camadas.mjs';
+import { problemasEstruturaisRegras, problemasPublicacaoRegras } from './transicoes.mjs';
 
 const BASE = `extensions.${NAMESPACE_ADAPTATIVA}.data`;
 const ehObjetoSimples = /** @type {(v: unknown) => v is Record<string, any>} */ (ehObjetoEstrito);
@@ -189,6 +190,7 @@ export function validarComposicao(data, contexto = {}) {
         if (!ehInteiroSeguro(t.priority)) e(C.CAMPO_INVALIDO, `${k}.priority`, 'priority deve ser inteiro.');
     });
 
+    est.push(...problemasEstruturaisRegras(data.transitions));
     if (est.length > 0) return { estruturais: est, publicacao: pub };
 
     // ---- Publicação (dados já estruturalmente válidos) ----
@@ -212,6 +214,7 @@ export function validarComposicao(data, contexto = {}) {
         }
     });
     if (projeto) pub.push(...verificarAlinhamento(data, projeto));
+    pub.push(...problemasPublicacaoRegras(/** @type {any} */ (data)));
     /** @type {any[]} */ const trans = data.transitions;
     trans.forEach((t, i) => {
         const k = `${BASE}.transitions[${i}]`;

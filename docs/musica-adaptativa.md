@@ -153,10 +153,11 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
 
 ### MA04 — Transições simples
 
-- [ ] **MA04a — Regras e resolução padrão.**
+- [x] **MA04a — Regras e resolução padrão.**
   - **Depende de:** MA03. **Arquivos:** documento/validação; criar `adaptativa/transicoes.mjs`, `tests/adaptativa-transicoes.test.mjs`.
   - **Como:** uma exceção por par, senão regra padrão; IDs e prioridades estáveis. Duração explicitamente em segundos convertidos a quadros ou pulsos da grade. Sem grade, só agora/marcador válido; sem marcador futuro usar fallback declarado ou erro. Rascunho inválido pode salvar, não publicar.
   - **Pronto quando:** cada par tem saída alcançável; conflitos, marcador removido e fronteira indefinida localizados. **Commit:** `(feature) define deterministic adaptive transition rules`.
+  - **Nota (14/12/2026):** `adaptativa/transicoes.mjs`: `resolverTransicao` por especificidade (par exato > origem > destino > padrão) e depois prioridade; empate é `CONFLITO_REGRAS`, que só ocorre com duplicata exata de (from, to, priority) e por isso é estrutural. `resumoPares`, `duracaoEmQuadros` (pulsos convertidos do total, sem deriva), `segundosParaDuracaoQuadros` e `compilarTransicoes` (durações em quadros, para MA10). Publicação exige regra para todo par ordenado (`PAR_SEM_REGRA`); `from === to` é estrutural. 9 testes em `tests/adaptativa-transicoes.test.mjs`; `npm run typecheck`: 0 erros; `npm test`: 772/772.
 - [ ] **MA04b — Editor de regras e prévia das escolhas.**
   - **Depende de:** MA04a. **Arquivos:** criar `studio/adaptativa/transicoes.js`; comandos e testes de conversão de formulário.
   - **Como:** formulário por par, duração/curva, origem/destino e regra efetiva. Exibir intenção musical sem som antes do scheduler; contagem real só depois de MA05–08. Abrir/cancelar não muda a publicação.
