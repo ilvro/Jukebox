@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Instrumentos](instrumentos.md) · [Editor compartilhado](../../Atlas/docs/plano/editor-de-fluxos.md)
 
-Plano técnico revisto em 12/12/2026. **Estado em 14/12/2026:** Fases 1 a 3 (MA01–MA12 e MA14a) implementadas; MA02b, MA03 e MA04b seguem abertas à espera de conferência manual da autoria no navegador e no app desktop. A composição é publicada pelo Studio (pacote e reserva estéreo), viaja no preset e toca nas cenas do Jukebox com o Studio fechado, com cartão, atalhos e reserva para a mesa online; falta a escuta manual e o WebKitGTK dessa parte. Nenhum limite homologado (MA15); MA13, MA14b–c e MA15 formam a Fase 4. MA01–19 continuam sendo marcos; fichas com sufixo são unidades de execução. A ordem técnica abaixo antecipa a análise de compatibilidade remota de MA14, preservando os IDs existentes.
+Plano técnico revisto em 12/12/2026. **Estado em 14/12/2026:** Fases 1 a 3 (MA01–MA12 e MA14a) implementadas; MA02b, MA03 e MA04b seguem abertas à espera de conferência manual da autoria no navegador e no app desktop. A composição é publicada pelo Studio (pacote e reserva estéreo), viaja no preset e toca nas cenas do Jukebox com o Studio fechado, com cartão, atalhos e reserva para a mesa online; falta a escuta manual e o WebKitGTK dessa parte. Nenhum limite homologado (MA15). **Revisão de 15/12/2026:** a autoria ainda expõe o modelo interno; a nova Fase 4 (MA20–MA23) cria um assistente por momentos e leva a sessão à identidade da plataforma, junto da Fase 6 do [Studio](studio.md). MA13, MA14b–c e MA15 passam a ser a Fase 5, e o editor avançado, a Fase 6. MA01–19 continuam sendo marcos; fichas com sufixo são unidades de execução. A ordem técnica abaixo antecipa a análise de compatibilidade remota de MA14, preservando os IDs existentes.
 
 **Objetivo** — preparar versões musicais no Studio e conduzir intensidade pelo player com áudio pronto, inclusive offline. Durante a sessão não separar, transcrever, sintetizar ou renderizar. O Studio e o canvas podem permanecer fechados.
 
@@ -108,6 +108,7 @@ O grafo termina ao produzir intenção; loop pertence ao transporte. Não desenh
 | Autoria simples | MA01a–b → MA02a–b → MA03 → MA04a–b | Matriz e regras salvas/reabertas sem comando à sessão. |
 | Tempo e recursos | MA05a–b → MA09a–b → MA06a–b → MA07 → MA08a–b | Impulsos alinhados, cancelamento e preflight sob orçamento. |
 | Sessão convencional/adaptativa | MA10a–b → MA14a → MA11a–b → MA12a–b | Reinício offline, controles globais e reserva remota compatível comprovados. |
+| Fluxo simples | MA20a → MA20b → MA21 → MA22 → MA23 (depois da ST15a–ST18a do Studio) | Criar, ensaiar e publicar uma composição pelo assistente, sem abrir a matriz. |
 | Estrutura e homologação | MA13a–b → MA14b–c → MA15a–b | Introdução/saída, grade variável e limites reais registrados. |
 | Canvas opcional | MA16a–b → MA17a–b → MA18a–b → MA19a–b | Simulação e execução compilada equivalentes, sem editor no player. |
 
@@ -289,7 +290,64 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
   - **Pronto quando:** iniciar/parar pela Mesa, falha de decode/quota e atualização em uso conservam a cena anterior ou deixam erro claro sem dupla reprodução. **Commit:** `(feature) activate adaptive scenes atomically after preparation`.
   - **Nota (14/12/2026):** `scenes.js` ativa a cena adaptativa por `decidirAtivacaoAdaptativa` (pelo `jukebox.tocar` da Mesa com `evento.app`, ou pelo clique, como `local`): com o pacote preparado, a cena vira a ativa na hora e o pacote começa quando o navegador libera o áudio; só então as faixas da cena anterior saem em fade e as companheiras entram (a reserva não toca junto). Sem o pacote pronto, a Mesa recebe a recusa com o motivo e o preparo segue em segundo plano sem iniciar som ao terminar; o Atlas, que ignora recusas, recebe a reserva; o clique local prepara e toca. Um token invalida a ativação substituída (outra cena, parar tudo, desligar), e `runtime.parar` agora cancela também um início que ainda espera o áudio. Falha ao iniciar (áudio bloqueado) devolve a cena anterior como ativa, com erro claro; pacote com canal faltando recusa a ativação completa até a reserva ser escolhida. Nova versão publicada com a cena tocando é preparada à parte e só vale na próxima ativação. Excluir a cena ativa para a composição e mantém a publicação. Modo reserva: a cena toca pelas faixas, o cartão mostra a limitação, e migrar de completo para reserva (botão “Tocar a reserva para todos” no cartão, quando alguém ouve pela mesa online) para o pacote antes de a reserva entrar. `adaptativa/runtime-navegador.js` monta o cartão e os atalhos da MA11b na página e avisa quando um ouvinte liga ou desliga; a ponte do assistente considera a composição como algo tocando. No Studio, a seção “Publicar para as cenas” (`studio/adaptativa/publicar.js`) escolhe o estado da reserva, publica nova versão da mesma cena ou outra cena e pode ser cancelada sem perder a versão anterior; usa a instância única de publicações, sem mexer em `editor.js`. `tests/adaptativa-cena.test.mjs` (12 testes) e `tests/adaptativa-publicar-ui.test.mjs` (2). `npm run typecheck`: 0 erros; `npm test`: 916/916. Fumaça no Chromium (Playwright, app real e IndexedDB): publicar, cena “pronta”, ativar, cartão com “Tocando: Calmo”, tecla W agendando Tenso com contagem e fade geral calando a composição, sem erros no console; sem escuta manual nem WebKitGTK.
 
-## Fase 4 — Estrutura horizontal e homologação
+## Fase 4 — Fluxo simples de autoria
+
+Planejada em 15/12/2026. A autoria das Fases 1–3 expõe o modelo interno: camadas aditivas ou exclusivas, matriz de ganhos, regras padrão e exceções por par, prioridade, marcadores, grade com numerador, denominador e unidade de pulso. Para criar uma música adaptativa, o usuário precisa entender esse modelo antes de ouvir qualquer coisa. Esta fase cria um **assistente** que gera o mesmo documento (`extensions.adaptativa`) a partir de poucas perguntas. O editor atual continua no modo Avançado do Studio (ST16a). **O documento, o motor, o pacote e as cenas não mudam.**
+
+### Decisões
+
+- **"Momento" na interface, `state` no documento.** O usuário escolhe momentos como Calmo, Tenso e Combate. Camada, matriz, regra, fronteira e marcador só aparecem no avançado.
+- **Dois jeitos de preparar, perguntados no começo.** **Versões da mesma música** (um arquivo completo por momento) viram camadas exclusivas, um momento por camada a 0 dB. **Partes que se somam** (stems) viram camadas aditivas: o usuário marca quais partes tocam em cada momento. Os dois caminhos geram matriz e regra padrão válidas por `validarComposicao`.
+- **Trocar de momento em três escolhas.** **Suave** (cruzamento de 3 s, fronteira `now`), **No próximo compasso** (fronteira `bar` com cruzamento de um tempo; exige ritmo) e **Corte seco** (fronteira `now`, 50 ms). A escolha vale para todos os pares; exceções por par ficam no avançado.
+- **Ritmo sem jargão.** Para "No próximo compasso", o usuário toca a música e **bate no ritmo** (tap tempo), confere com um clique de metrônomo sobre a música e escolhe 3 ou 4 tempos. O primeiro tempo se ajusta arrastando uma marca sobre a onda. Não há detecção automática de BPM nesta fase: a medição exigiria um experimento próprio.
+- **A reserva estéreo se escolhe sozinha.** É o primeiro momento, e pode ser trocada em "Publicar". O loop padrão é a música inteira; marcar um trecho é opcional.
+- **Executores.** MA20–MA22 vão ao Sonnet. A MA23 é visual e fica com o Opus. A interface segue as regras da [Fase 6 do Studio](studio.md#fase-6--fluxo-do-usuário-e-identidade): componentes `mc-*`, tempo em `m:ss` e mensagens do catálogo `studio/mensagens.mjs`.
+
+### MA20 — Assistente "Criar música adaptativa"
+
+- [ ] **MA20a — Gerar a composição a partir das respostas.**
+  - **Depende de:** MA12; ST16a. **Ler:** `adaptativa/documento.mjs` (`validarComposicao`, `FRONTEIRAS`), `studio/adaptativa/edicao.mjs`, `studio/adaptativa/comando.mjs`.
+  - **Arquivos:** criar `adaptativa/assistente.mjs` e `tests/adaptativa-assistente.test.mjs`.
+  - **Como:** `composicaoDoAssistente(respostas, ids)` recebe `{ tipo: 'versoes' | 'partes', momentos: [{ nome, fontes, partes? }], loop: null | {inicio, fim}, troca: 'suave' | 'compasso' | 'corte', grade?: { bpm, tempos, primeiroTempo } }` e devolve a extensão completa ou problemas com código. Nomes repetidos ou vazios, fontes de comprimentos diferentes e "compasso" sem grade viram problemas com frase pronta, nunca correções silenciosas. Aplicar ao projeto por um único comando reversível. `respostasDaComposicao(extensao)` faz o caminho inverso quando a composição ainda cabe no assistente, e senão devolve `null` ("editada no avançado").
+  - **Não fazer:** interface ou mudança de formato.
+  - **Pronto quando:** o ida e volta é estável para os dois tipos e as três trocas, e a composição gerada toca no runtime da Fase 2 (teste com contexto falso). **Commit:** `(feature) build adaptive compositions from simple answers`.
+- [ ] **MA20b — Passos do assistente.**
+  - **Depende de:** MA20a, ST18a. **Arquivos:** criar `studio/adaptativa/assistente.js`; mudar `studio/adaptativa/painel.js` e `studio/guias.mjs` (tarefa "Criar música adaptativa").
+  - **Como:** o guia da ST18 conduz seis passos sobre o editor:
+    1. **Como são seus arquivos?** — Versões da mesma música / Partes que se somam.
+    2. **Escolha os momentos** — para cada um: nome (sugestões Calmo, Tenso e Combate) e a faixa da biblioteca ou do projeto, ou as partes ligadas.
+    3. **Conferir** — mostra se as faixas têm a mesma duração. Se não tiverem, oferece "Usar a duração da mais curta" ou explica por que não dá.
+    4. **Repetição** — "A música inteira" ou "Só um trecho", marcado na onda.
+    5. **Como trocar** — Suave, No próximo compasso ou Corte seco, cada um com um botão "Ouvir exemplo" que usa o ensaio da MA06.
+    6. **Ensaiar** — um botão por momento, com o atalho visível, tocando na escuta privada.
+    
+    O passo 7 é o **Publicar** da MA10b ("Publicar para as cenas"), já com o nome do projeto.
+  - **Pronto quando:** com duas faixas da biblioteca, criar, ensaiar e publicar não exige abrir o avançado. **Commit:** `(feature) step-by-step adaptive music assistant in the studio`.
+
+### MA21 — Ritmo pelo ouvido
+
+- [ ] **MA21 — Bater no ritmo e conferir com o metrônomo.**
+  - **Depende de:** MA20b. **Arquivos:** criar `adaptativa/batida.mjs` e `tests/adaptativa-batida.test.mjs`; mudar `studio/adaptativa/assistente.js`.
+  - **Como:** `estimarAndamento(toques)` usa a mediana dos intervalos, descarta toques fora de ±25 % e pede pelo menos 6 toques. Devolve BPM com uma casa e a confiança. Na tela: "Toque a música e aperte Espaço no ritmo", com o BPM ao vivo, depois "Ouvir com o metrônomo" (clique só na escuta privada) e uma marca do primeiro tempo arrastável sobre a onda. Gera `grid` com semínima e 3 ou 4 tempos.
+  - **Pronto quando:** sequências sintéticas com jitter de ±20 ms dão o BPM a ±0,5, e o clique fica alinhado na captura da escuta privada. **Commit:** `(feature) set adaptive tempo by tapping along`.
+
+### MA22 — Painel da composição
+
+- [ ] **MA22 — Lista de momentos no modo simples.**
+  - **Depende de:** MA20b. **Arquivos:** `studio/adaptativa/painel.js`, `ui.js`, `matriz.js`, `transicoes.js`, `camadas.js`.
+  - **Como:** no simples, o painel mostra só a lista de momentos (nome, faixas ou partes, volume, Ouvir), "Como trocar", "Repetição" e "Publicar para as cenas". "Editar no assistente" reabre os passos com as respostas da `respostasDaComposicao`. Matriz, exceções, prioridade, marcadores e grade ficam no avançado. Uma composição editada no avançado de um jeito que o assistente não representa aparece com "Editada no modo avançado" e só o ensaio e a publicação.
+  - **Pronto quando:** alternar de modo não perde edições, e o teste de UI cobre os dois tipos. **Commit:** `(feature) adaptive panel lists moments in simple mode`.
+
+### MA23 — Sessão com a identidade (Opus)
+
+- [ ] **MA23 — Cartão e linha da cena.**
+  - **Depende de:** ST15a. **Arquivos:** `adaptativa/cartao.js`, `adaptativa/controles.js` (textos), `scenes.js` (linha adaptativa), `style.css`, `style-classico.css`.
+  - **Como:** o cartão vira `mc-papel mc-papel--leve`, com os momentos como botões de recorte, o atual em `--sinal`, a tecla em `mc-tecla`, a contagem até a troca em itálico e "Trocar agora", "Cancelar" e "Encerrar" como `mc-botao-leve`. Os textos falam em "momento". Capturas nos três temas, avulso e embutido.
+  - **Pronto quando:** o cartão parece parte da aba Cenas, e os atalhos e testes da MA11b continuam passando. **Commit:** `(visual) adaptive session card follows the platform identity`.
+
+## Fase 5 — Estrutura horizontal e homologação
+
+As telas desta fase seguem a Fase 4: introdução e desfecho entram no assistente como um passo opcional ("A música tem uma introdução? Um final?") e o restante fica no avançado. A MA15b passa a alimentar o roteiro de conferência da ST20.
 
 ### MA13 — Introdução, ciclo e saída
 
@@ -313,7 +371,7 @@ Título indica objetivo; `Ler`, quando omitido, inclui contratos acima e módulo
   - **Como:** documentar preparo, cancelamento, reserva remota, compatibilidade e limites. Ensaiar roteiro comum sem processador, reiniciar e tocar sem Studio. Pendência de ambiente/escuta mantém homologação pendente, mesmo com testes puros verdes.
   - **Pronto quando:** typecheck/testes, ensaio de navegador/desktop, evidências e `desktop:prep` registrados. **Commit:** `(docs) document verified adaptive session workflows`.
 
-## Fase 5 — Editor avançado opcional
+## Fase 6 — Editor avançado opcional
 
 ### MA16 — Integração e conversão
 

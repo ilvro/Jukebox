@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Tutorial](studio-tutorial.md) · [Validação](studio-validacao.md) · [Instrumentos](instrumentos.md) · [Música adaptativa](musica-adaptativa.md)
 
-Plano técnico revisto em 13/12/2026, conferido contra o código desta revisão. **Fases 1–5 (ST01–14) implementadas em código, documentação e testes automatizados** (`npm run typecheck`: 0 erros; `npm test`: 394 testes; `node scripts/validar-studio.mjs`: 8/8 verificações reais em Chromium 145 headless, registradas em [`docs/studio-validacao.md`](studio-validacao.md), com guia de uso em [`docs/studio-tutorial.md`](studio-tutorial.md)). As caixas permanecem abertas até concluir a homologação humana/nativa pendente (escuta auditiva real em dispositivo físico, app desktop Mesa/WebKitGTK após `desktop:prep` e sessão contínua de 30 minutos). ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
+Plano técnico revisto em 13/12/2026, conferido contra o código desta revisão. **Fases 1–5 (ST01–14) implementadas em código, documentação e testes automatizados** (`npm run typecheck`: 0 erros; `npm test`: 394 testes; `node scripts/validar-studio.mjs`: 8/8 verificações reais em Chromium 145 headless, registradas em [`docs/studio-validacao.md`](studio-validacao.md), com guia de uso em [`docs/studio-tutorial.md`](studio-tutorial.md)). As caixas permanecem abertas até concluir a homologação humana/nativa pendente (escuta auditiva real em dispositivo físico, app desktop Mesa/WebKitGTK após `desktop:prep` e sessão contínua de 30 minutos). **Revisão de 15/12/2026:** a conferência visual mostrou um editor técnico demais e fora da identidade do Jukebox; a [Fase 6](#fase-6--fluxo-do-usuário-e-identidade) (ST15–ST20) reorganiza a interface por tarefas, com modo simples por padrão, e aplica a identidade de recorte, sem mudar documento, motor ou formatos. ST01–14 continuam sendo os marcos usados pelos outros planos; as fichas com sufixo são as unidades de execução. Concluir ST04 significa concluir ST04a–c. Não renumerar referências IN/MA ao dividir uma ficha.
 
 **Objetivo** — abrir um espaço dedicado no Jukebox, montar uma trilha com várias pistas e publicar áudio independente do projeto. Voltar à biblioteca preserva a cena configurada. Salvar o projeto não publica áudio.
 
@@ -312,6 +312,126 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
   - **Como:** documentar atalhos, escuta simultânea, quota, religação, cópia de segurança, limites medidos, diferença salvar/publicar e formato de preset. Registrar desvios de arquitetura, sem reclassificar limitações como funcionalidade pronta. Marcar marcos apenas quando todas as fichas e aceites estiverem comprovados.
   - **Pronto quando:** executar o roteiro comum sem consultar código; publicar e reabrir em outro perfil com Studio fechado. **Commit:** `(docs) document studio workflow and verified limits`.
   - **Nota (13/12/2026):** Criado [`docs/studio-tutorial.md`](studio-tutorial.md) cobrindo abertura/fechamento (`/` e `/?casca=1`), atalhos conferidos contra `studio/editor.js`, `studio/timeline.js` e `superficie.mjs`, escuta privada e simultânea, diferença entre salvar projeto e publicar áudio, efeitos habilitados/bloqueados e políticas de cauda, quota/conflitos, abertura parcial e religação estrita por SHA-256, backup inicial e pacote `.jukebox-studio`, formato de presets MP3/WAV, limites reais medidos em [`docs/studio-validacao.md`](studio-validacao.md), desvios de arquitetura e roteiro passo a passo. Atualizados o cabeçalho deste plano e [`docs/README.md`](README.md). Todas as caixas de marcos/fichas que dependem de escuta auditiva física, validação nativa na Mesa/WebKitGTK (`desktop:prep`) e sessão contínua de 30 minutos seguem abertas até execução real desses aceites.
+
+## Fase 6 — Fluxo do usuário e identidade
+
+Planejada em 15/12/2026, depois da conferência visual do usuário. As Fases 1–5 entregaram um editor completo de recursos, mas não um fluxo: a tela mostra de uma vez cerca de 40 controles técnicos, fala em quadros e não se parece com o resto do Jukebox. Esta fase **não muda o documento, o motor nem os formatos publicados**. Ela reorganiza a interface em torno das tarefas do mestre e aplica a identidade de recorte da plataforma.
+
+### Diagnóstico (captura de 15/12/2026 e leitura do código)
+
+| Problema observado | Onde está | Consequência |
+| --- | --- | --- |
+| Cabeçalho com nove botões do mesmo peso (Abrir, Importar pacote, Exportar pacote, backup, JSON, Salvar, Publicar, Fechar, Ouvir), alguns repetidos no início. | `editor.js:renderizarEstruturaBase`, `renderizarPainelDocumento` | Não há ação principal. Salvar aparece como tarefa, apesar do autosave de 1 s (`salvamento.js:ATRASO_AUTOSAVE_PADRAO_MS`). |
+| Unidades internas na interface: "Ir ao quadro", "Zoom (quadros/px)", "Playhead (quadro)", seleção em quadros e mensagens como "o clipe ficaria antes do quadro 0 (… deslocamento -315779)". | `timeline.js` (67 ocorrências de "quadro"), `mixer.js`, `render-ui.js` | O usuário não sabe onde está nem por que a ação falhou. |
+| Todas as ferramentas visíveis sempre: crossfade, deslocar seguintes, snap, automação, pico em dBFS, stems, efeitos e Música adaptativa ao mesmo tempo. | `timeline.js`, `mixer.js`, painel lateral | Sem uma pista de por onde começar. Os botões desativados ocupam o mesmo espaço dos úteis. |
+| Isolar instrumentos não tem entrada. A separação automática está em código não commitado de outra sessão, e só a troca manual (stems e MIDI fornecidos) está pronta. | `studio/instrumentos/`, `docs/instrumentos.md` | O usuário procura "isolar a voz" e não acha nada. |
+| `studio.css` não usa nenhum componente `mc-*`: botões quadrados de contorno, Hanken Grotesk nos rótulos e cores fixas (`#7ab7ff`, `#e0a030`, `#5fcf8b`, `#181b22`, `#ff7a59`). | `studio/studio.css` | Parece outro produto, ao lado de uma barra de cima em Cinzel e de painéis de papel com borda de tinta. As cores fixas quebram o tema claro Papel. |
+
+### Decisões
+
+- **Modo simples é o padrão; o atual vira "Avançado".** Uma chave no cabeçalho alterna o modo, salva em `localStorage` (`jukebox-studio-modo-v1`), sem afetar o documento. Nada é removido: o avançado continua mostrando a interface das Fases 1–5. Cada controle declara seu nível em um catálogo puro, para o mesmo código montar os dois modos.
+- **Linguagem do mestre, não da engenharia.** No modo simples, tempo aparece em `m:ss.d`, volume em um controle com texto em dB, e as mensagens vêm de um catálogo de códigos para frases curtas que dizem o que fazer. Quadros, revisão, hash e dBFS só aparecem no avançado ou em "Detalhes". No Studio a palavra "estado" da música adaptativa vira **"momento"** na interface.
+- **Uma ação principal por tela.** No editor é **Publicar** (`mc-botao--cheio`). Salvar é automático e vira um indicador ("Salvo", "Salvando…", "Não foi possível salvar — tentar de novo"). Abrir, importar, exportar e fechar vão para um menu **Arquivo**.
+- **Começar pela tarefa.** O início pergunta "O que você quer fazer?" e cada tarefa abre um guia curto de passos numerados sobre o próprio editor, não um assistente que esconde a tela. O guia pode ser fechado e reaberto, e cada passo se conclui pelo estado do documento, não por clique em "próximo".
+- **Identidade da plataforma, sem estilo próprio.** O Studio usa os componentes `mc-*` do `vendor/mesa-core/estilo-base.css` (recorte, papel, `mc-rot`, `mc-tecla`, `mc-menu`, `mc-dialogo`) e só os tokens do tema (`--massa`, `--massa-2`, `--texto`, `--apagado`, `--sutil`, `--linha`, `--osso`, `--sinal`, `--perigo`, `--aviso-quente`). O gabarito é a prancha v10 (`../Mesa/public/prancha-mesa-10.html`) e o catálogo vivo (`../Mesa/public/catalogo.html`). As regras do `style.css` valem aqui: Cinzel em títulos e rótulos, PT Serif no corpo e nas ações, o acento só no que está vivo ou escolhido. Hanken Grotesk fica restrita a números tabulares (tempo, dB). O resultado deve funcionar nos temas Ardósia, Floresta e Papel e na aparência Clássico.
+- **Executores.** ST15 é visual e fica com o Opus (regra do `CLAUDE.md`), revisada por captura contra a prancha. As demais fichas vão ao Sonnet; o Opus revisa por captura cada entrega de interface.
+
+### Ordem e portão
+
+| Ordem | Fichas | Evidência para avançar |
+| --- | --- | --- |
+| 0. Pré-requisito | Outra sessão commita o trabalho de instrumentos em `editor.js` e `studio.css` | `git status` sem alterações de terceiros nesses arquivos. Esta fase reescreve os dois. |
+| 1. Base visual | ST15a | Botões, painéis e rótulos do Studio em `mc-*`; capturas nos três temas. |
+| 2. Estrutura | ST16a → ST16b → ST16c | Modo simples por padrão; cabeçalho com uma ação principal; início por tarefa. |
+| 3. Edição legível | ST17a → ST17b → ST17c | Nenhum "quadro" visível no simples; ações aparecem conforme a seleção. |
+| 4. Guias | ST18a → ST18b → ST18c | Ajustar, Loop e Juntar concluídos só pelo guia, e publicação simples. |
+| 5. Visual fino | ST15b | Timeline, piano roll e painéis com identidade. |
+| 6. Instrumentos | ST19a → ST19b (depois de IN04–IN08 commitados) | Entrada "Tirar ou trocar um instrumento" honesta para os três tipos de material. |
+| 7. Adaptativa simples | MA20–MA23 (plano da [música adaptativa](musica-adaptativa.md)) | Composição criada pelo assistente, sem abrir a matriz. |
+| 8. Conferência | MA13–MA15a → ST15c → ST20 | Roteiro curto para o usuário e validação em Chromium e WebKitGTK. |
+
+O pré-requisito é rígido. Essas fichas reescrevem o cabeçalho, o painel lateral e boa parte do CSS, e misturar isso com 900 linhas alheias não commitadas apagaria trabalho de outra sessão. Os campos comuns das fichas seguem o cabeçalho deste plano. Toda ficha de interface acrescenta casos ao DOM falso e a uma captura no Chromium (`scripts/validar-studio.mjs`), com as imagens conferidas pelo Opus.
+
+### ST15 — Identidade visual (Opus)
+
+- [ ] **ST15a — Tokens e componentes da plataforma.**
+  - **Depende de:** pré-requisito. **Ler:** `vendor/mesa-core/estilo-base.css`, o cabeçalho de `style.css`, `identidade.js`, `../Mesa/docs/plano/fase-11-identidade-recorte.md` (RC18) e a prancha v10.
+  - **Arquivos:** `studio/studio.css`, `studio/editor.js` (função `botao` e classes), `studio/mixer.js`, `studio/render-ui.js`, `studio/adaptativa/ui.js`.
+  - **Como:** apagar os apelidos `--mc-*` próprios e as cores fixas, lendo só os tokens do tema. `botao()` passa a gerar `mc-botao-leve` por padrão, `mc-botao` em ações destacadas e `mc-botao--cheio` na única ação principal da tela. Seções do painel viram `mc-papel mc-papel--leve` com título em `mc-rot`, e diálogos e menus usam `mc-dialogo` e `mc-menu`. O papel desenhado vem do `iniciarIdentidade` que o `identidade.js` já liga no documento: não desenhar bordas à mão. Hanken Grotesk só em campos numéricos (`font-variant-numeric: tabular-nums`). O estado de perigo usa `--perigo` e os avisos `--aviso-quente`.
+  - **Não fazer:** mudar a disposição (é da ST16), editar `vendor/` ou criar tokens novos sem antes pôr no `mesa-core`.
+  - **Testes:** capturas do início e do editor com um projeto em Ardósia, Floresta, Papel e Clássico, avulso e `?casca=1`. `grep` sem cor hexadecimal fixa em `studio.css`, exceto a reserva dos tokens.
+  - **Pronto quando:** lado a lado com a aba Cenas, o Studio usa a mesma tipografia, os mesmos botões e os mesmos painéis, e o tema Papel fica legível. **Commit:** `(visual) studio uses platform tokens and cut-out components`.
+- [ ] **ST15b — Timeline, piano roll e mixer com identidade.**
+  - **Depende de:** ST17, ST18. **Arquivos:** `studio/timeline.js`, `studio/picos.js`, `studio/instrumentos/piano-roll-desenho.js`, `studio/studio.css`.
+  - **Como:** forma de onda pela `mixing/paleta-onda.mjs`, igual à do player. O clipe é uma peça de massa com borda de tinta fina, e o selecionado ganha o contorno de osso. Régua com números tabulares discretos e cabeça de reprodução no `--sinal`. A seleção da régua usa `--sinal` translúcido. As notas do piano roll seguem a paleta do tema. Alças de fade visíveis no clipe.
+  - **Pronto quando:** capturas nos três temas sem cor fora do tema e com contraste legível na onda; a régua lê-se em `m:ss`. **Commit:** `(visual) studio timeline and piano roll follow the platform theme`.
+- [ ] **ST15c — Revisão final por captura.**
+  - **Depende de:** ST16–ST19, MA20–MA23. **Como:** percorrer as telas do roteiro da ST20 nos quatro visuais, avulso e embutido na Mesa, e corrigir o que destoar da prancha. **Commit:** `(visual) polish studio screens against the platform board`.
+
+### ST16 — Estrutura simples
+
+- [ ] **ST16a — Catálogo de controles e chave Simples/Avançado.**
+  - **Depende de:** ST15a. **Arquivos:** criar `studio/modo.mjs` e `tests/studio-modo.test.mjs`; mudar `editor.js`, `timeline.js`, `mixer.js`.
+  - **Como:** `modo.mjs` exporta `CONTROLES` (id → `'simples' | 'avancado'`), `visivel(id, modo)`, `lerModo` e `gravarModo` (com armazenamento injetado). Os construtores de interface marcam cada controle com `data-studio-controle` e o editor aplica `hidden` pelo modo, sem montar dois DOMs. Ficam no simples: tocar e parar, repetir seleção, zoom (− + Ajustar), desfazer, refazer, dividir, duplicar, excluir, volume, mudo e solo, fades e Publicar. O resto vai para o avançado. A chave fica no cabeçalho como `mc-botao-leve` com `aria-pressed`.
+  - **Não fazer:** remover controles ou mudar comandos.
+  - **Pronto quando:** abrir pela primeira vez mostra o simples, e a chave alterna sem perder a seleção, o zoom ou a reprodução. **Commit:** `(feature) studio opens in a simple mode with an advanced switch`.
+- [ ] **ST16b — Cabeçalho com uma ação principal e menu Arquivo.**
+  - **Depende de:** ST16a. **Arquivos:** `editor.js` (`renderizarEstruturaBase`, `renderizarPainelDocumento`, `ligarControlesSalvamento`), `studio.css`.
+  - **Como:** a linha do projeto fica com nome editável, indicador de salvamento, Desfazer e Refazer, Ouvir e Parar, a chave de modo, **Arquivo ▾** e **Publicar**. O menu Arquivo (`mc-menu`) reúne abrir projeto, importar pacote, exportar pacote, backup, JSON e fechar projeto. Tirar a segunda linha de título ("Edição e preparação de áudio…") e a duplicação de "Abrir projeto" e "Importar pacote". O indicador de salvamento usa os estados do controlador: "Alterações não salvas" só aparece por mais de 3 s se o autosave falhar, junto de "Tentar de novo". Escuta simultânea com a sessão continua exigindo escolha (ST01b), agora num `mc-dialogo` curto.
+  - **Pronto quando:** o cabeçalho cabe numa linha em 1280 px, e uma edição mostra "Salvando…" e depois "Salvo", sem clique. **Commit:** `(feature) studio header keeps one primary action and a file menu`.
+- [ ] **ST16c — Início por tarefa.**
+  - **Depende de:** ST16b. **Arquivos:** `editor.js` (estado inicial), criar `studio/inicio.js`, usar `repositorio.listar`.
+  - **Como:** a tela inicial mostra "O que você quer fazer?" com cinco cartões (`mc-cartao`): **Ajustar uma música** (cortar, volume, fades), **Fazer um loop**, **Juntar faixas**, **Tirar ou trocar um instrumento** e **Criar música adaptativa**. Embaixo, **Projetos recentes** (nome, data e duração, abrir com um clique) e a busca na biblioteca. Escolher uma tarefa pede a música (da biblioteca ou de um arquivo), cria o projeto e abre o guia da ST18. "Editar no Studio" na biblioteca cai direto em Ajustar. Projeto vazio, pacote e JSON ficam no menu Arquivo.
+  - **Pronto quando:** de qualquer cartão, a música aparece na timeline com o guia aberto em dois cliques. **Commit:** `(feature) studio starts from the task the user wants`.
+
+### ST17 — Edição em linguagem comum
+
+- [ ] **ST17a — Tempo em minutos e segundos.**
+  - **Depende de:** ST16a. **Arquivos:** criar `studio/tempo-legivel.mjs` e `tests/studio-tempo-legivel.test.mjs`; mudar `timeline.js` e `editor.js`.
+  - **Como:** `formatarTempo(quadros, taxa)` → `m:ss.d` (`h:mm:ss` acima de uma hora) e `lerTempo(texto, taxa)`, que aceita `1:23`, `83`, `83,5` e `1:23.4` e recusa o resto com motivo, arredondando para o quadro mais próximo. No simples, o relógio do transporte mostra "posição / duração", a seleção aparece como "1:02.0 – 1:34.5 (32,5 s)" e "Ir para" aceita esses formatos. O zoom só pelos botões, Ctrl+roda e Ajustar. Os campos em quadros continuam no avançado.
+  - **Pronto quando:** nenhum texto com "quadro" é visível no modo simples (o teste varre o DOM). **Commit:** `(feature) studio shows time in minutes and seconds`.
+- [ ] **ST17b — Ações conforme a seleção.**
+  - **Depende de:** ST17a. **Arquivos:** criar `studio/acoes-contexto.mjs` e testes; mudar `timeline.js`.
+  - **Como:** uma barra única troca de conteúdo pelo que está selecionado. **Nada:** Tocar e "Selecione um trecho na régua ou clique num clipe". **Trecho na régua:** Manter só este trecho, Apagar este trecho, Fazer loop deste trecho (abre o guia de loop) e Ouvir o trecho em repetição. **Clipe:** Dividir no cursor, Duplicar, Apagar, Fade de entrada, Fade de saída e Volume. As ações compõem comandos que já existem (`comandos.mjs`), cada uma em uma entrada do histórico. "Manter só este trecho" corta antes e depois e encosta o resto no começo.
+  - **Pronto quando:** cada ação desfaz em um passo, e um teste puro cobre a composição dos comandos. **Commit:** `(feature) studio offers actions for the current selection`.
+- [ ] **ST17c — Pistas com controles na linha e mensagens claras.**
+  - **Depende de:** ST17b. **Arquivos:** criar `studio/mensagens.mjs` e testes; mudar `timeline.js`, `mixer.js`, `editor.js`.
+  - **Como:** o cabeçalho de cada pista mostra nome, volume (controle deslizante com o valor em dB), mudo e solo. O painel lateral só aparece no avançado. `mensagens.mjs` traduz os códigos de recusa e erro dos comandos, do salvamento, da decodificação e da publicação para frases de uma linha ("O clipe já está no começo da música.", "Este arquivo é grande demais para editar aqui (máx. 15 MB).") e mostra o detalhe técnico só no avançado. Recusas de gesto aparecem perto do gesto, por 4 s, em vez de numa linha fixa acima da timeline.
+  - **Pronto quando:** todo código de recusa conhecido tem frase (teste varre os códigos exportados). **Commit:** `(feature) studio tracks carry their own controls and plain messages`.
+
+### ST18 — Guias de tarefa
+
+- [ ] **ST18a — Guia de passos.**
+  - **Depende de:** ST16c, ST17. **Arquivos:** criar `studio/guias.mjs`, `studio/guia.js` e `tests/studio-guias.test.mjs`.
+  - **Como:** `guias.mjs` define cada tarefa como uma lista de passos `{ id, titulo, dica, concluido(contexto) }`, em que o contexto é documento, seleção, escuta e publicação. A interface é uma faixa fina sob o cabeçalho com números de recorte (`mc-num`, `--feito` nos concluídos), o passo atual em destaque e a dica em itálico. Fechar o guia o esconde no projeto; reabrir pelo menu ou pelo `?`. Guardar a tarefa do projeto em extensão de interface, fora do documento musical.
+  - **Pronto quando:** os testes puros cobrem a conclusão de cada passo por estado, sem cliques. **Commit:** `(feature) studio task guide with numbered steps`.
+- [ ] **ST18b — Guias Ajustar, Loop e Juntar.**
+  - **Depende de:** ST18a. **Arquivos:** `studio/guias.mjs`, `studio/guia.js`, `timeline.js`; ler `mixing/loop-seam.mjs`.
+  - **Como:** **Ajustar:** 1 ouvir, 2 marcar o trecho que fica, 3 volume e fades, 4 publicar. **Loop:** 1 marcar o trecho, 2 ouvir a emenda em repetição, 3 ajustar a emenda e 4 publicar como faixa em loop. No passo 3, "Sugerir emenda" usa `findBestLoopSeam` sobre os picos já analisados, se a ficha confirmar que a entrada cabe no orçamento; caso contrário, só ajuste manual com escuta. **Juntar:** 1 trazer as faixas, 2 posicionar (encostar no fim da anterior ou sobrepor), 3 suavizar a passagem com crossfade e 4 publicar.
+  - **Pronto quando:** o roteiro da ST20 conclui as três tarefas sem abrir o avançado. **Commit:** `(feature) studio guides for trim loop and join tasks`.
+- [ ] **ST18c — Publicar em uma pergunta.**
+  - **Depende de:** ST18a. **Arquivos:** `studio/render-ui.js`, `studio/integracao.js`.
+  - **Como:** o diálogo pergunta "Como vai usar?": **Música na biblioteca** (nova versão ao lado da original, ou substituir a original com confirmação, quando o projeto veio da biblioteca), **Efeito** ou **Cena**. Mostra nome, duração e o tipo escolhido. Formato, pico, revisão e tamanho ficam em "Detalhes". O progresso e o cancelamento são os da ST11. Ao terminar, oferece "Ouvir na biblioteca" e "Voltar ao projeto".
+  - **Pronto quando:** publicar pede no máximo duas escolhas e a faixa aparece na biblioteca. **Commit:** `(feature) studio publishing asks only how the audio will be used`.
+
+### ST19 — Tirar ou trocar um instrumento
+
+- [ ] **ST19a — Entrada pelo material que o usuário tem.**
+  - **Depende de:** ST18a e IN04–IN08 commitados (estado real conferido no `docs/instrumentos.md`). **Arquivos:** `studio/guias.mjs`, `studio/guia.js` e o adaptador que a ficha IN correspondente expõe.
+  - **Como:** o guia começa perguntando "O que você tem?": **Canais separados** (stems), **A música pronta (um arquivo só)** ou **Uma partitura MIDI e o acompanhamento**. **Stems:** importar como grupo sincronizado (ST03, IN03) e cair em ST19b. **Música pronta:** se o processador local estiver instalado e houver um alvo aprovado para o instrumento, separar (IN07); senão, dizer em uma frase o que falta ("A separação automática precisa do processador local, ~X GB") com o botão de instalar da IN05b, e avisar que o resultado pode vazar. Sem alvo aprovado, mostrar "Ainda experimental" e deixar tentar com a revisão da IN08. **MIDI:** abrir o caminho de troca de timbre que já existe (piano roll, IN11–IN14).
+  - **Não fazer:** prometer qualidade que a IN04 não aprovou.
+  - **Pronto quando:** os três caminhos chegam a uma tela útil, e o da música pronta diz a verdade sobre o estado do processador. **Commit:** `(feature) instrument task starts from the material the user has`.
+- [ ] **ST19b — Ouvir só, tirar ou trocar cada parte.**
+  - **Depende de:** ST19a, ST17c. **Arquivos:** `timeline.js`, `studio/guias.mjs`.
+  - **Como:** pistas de um grupo separado ganham três ações com nomes de uso: **Ouvir só esta** (solo), **Tirar da música** (mudo que vale na publicação) e **Trocar o instrumento** (abre o piano roll da IN para aquela parte). A publicação oferece nomes como "‹música› — sem voz".
+  - **Pronto quando:** com os stems da fixture comum, publicar sem o piano gera uma faixa sem o piano. **Commit:** `(feature) studio parts can be soloed removed or replaced by name`.
+
+### ST20 — Conferência do usuário
+
+- [ ] **ST20 — Roteiro curto e validação dos fluxos.**
+  - **Depende de:** ST15c e MA15a (o ensaio integrado vem antes, para o usuário conferir tudo de uma vez). **Arquivos:** criar `docs/conferencia.md`; ampliar `scripts/validar-studio.mjs` e o roteiro WebKitGTK.
+  - **Como:** um roteiro de no máximo uma página, em linguagem de usuário, cobrindo ajustar uma música, fazer loop, tirar um instrumento com stems, criar música adaptativa, tocar a cena com o Studio fechado e a mesa online. Cada passo diz o que fazer e o que deve acontecer. A validação automática percorre os mesmos fluxos no Chromium e no WebKitGTK, sempre no modo simples. Esta ficha substitui, para o usuário, os roteiros técnicos de `studio-tutorial.md` e da MA15b, que continuam como referência.
+  - **Pronto quando:** o roteiro existe, a validação passa nos dois motores e o `desktop:prep` rodou. A escuta é do usuário: a caixa só fecha com a conferência dele. **Commit:** `(docs) add a short user review script for studio flows`.
 
 ## Matriz de validação
 
