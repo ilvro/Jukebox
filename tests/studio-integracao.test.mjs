@@ -256,9 +256,9 @@ test('obterCatalogoPublicado é idempotente: boot e Studio compartilham a mesma 
     const [a, b] = await Promise.all([obterCatalogoPublicado({ alvo, doc, repositorio }), obterCatalogoPublicado({ alvo, doc, repositorio })]);
     assert.equal(a, b);
     assert.equal(alvo[CHAVE_CATALOGO_PUBLICADO], a);
-    assert.equal(ouvintes, 3);
+    assert.equal(ouvintes, 5);
     assert.equal(await obterCatalogoPublicado({ alvo, doc }), a);
-    assert.equal(ouvintes, 3);
+    assert.equal(ouvintes, 5);
     // o boot depois do Studio reutiliza a instância; banco inexistente não impede o Studio de criar a sua
     const idbVazio = { databases: async () => [] };
     const sobBoot = await iniciarCatalogoPublicado({ alvo, doc, indexedDB: idbVazio, repositorio });
@@ -274,4 +274,34 @@ test('obterCatalogoPublicado é idempotente: boot e Studio compartilham a mesma 
     const y = await criarIntegracaoNavegador({ repositorio, doc });
     assert.equal(x.integracao, y.integracao);
     delete globalThis[CHAVE_CATALOGO_PUBLICADO];
+});
+
+test('abrir um preset limpa a biblioteca e as publicações voltam quando ele termina', async () => {
+    const { obterCatalogoPublicado } = await import('../studio/catalogo-boot.js');
+    const armazenamento = criarArmazenamentoMemoria();
+    const s = sessao(armazenamento);
+    await s.integracao.publicarEIntegrar({ ...base, render: renderFalso(), nome: 'Vento', destino: 'faixa', publicacaoId: 'pub-vento' });
+    /** @type {Map<string, Array<() => void>>} */
+    const ouvintes = new Map();
+    const doc = {
+        addEventListener: (tipo, fn) => { ouvintes.set(tipo, [...(ouvintes.get(tipo) ?? []), fn]); },
+        dispatchEvent: () => {}, createElement: globalThis.document.createElement,
+    };
+    const emitir = (tipo) => { for (const fn of ouvintes.get(tipo) ?? []) fn({}); };
+    const repositorio = criarRepositorioStudio({ armazenamento });
+    await obterCatalogoPublicado({ alvo: {}, doc, repositorio, biblioteca: s.biblioteca, cenas: criarCenasNavegador() });
+    clearSongStateRegistryForTests();
+    emitir('jukeboxSongsCleared');
+    globalThis.__isLoadingPreset = true;
+    emitir('songsUpdated');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(publicados().length, 0, 'durante o carregamento nada volta');
+    globalThis.__isLoadingPreset = false;
+    emitir('songsUpdated');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(publicados().map((e) => e.publicacao.publicacaoId), ['pub-vento']);
+    emitir('songsUpdated');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(publicados().length, 1, 'só recarrega uma vez por limpeza');
+    delete globalThis.__isLoadingPreset;
 });

@@ -50,6 +50,14 @@ export function obterCatalogoPublicado(opcoes = {}) {
         doc.addEventListener('jukeboxMixMudou', tentarTrocas);
         doc.addEventListener('sceneActivated', tentarTrocas);
         doc.addEventListener('jukeboxAtalhoMudou', (/** @type {any} */ e) => { if (e.detail?.songId) biblioteca.lembrarAtalho?.(e.detail.songId); });
+        // Abrir um preset limpa a biblioteca inteira; as publicações voltam quando ele termina de carregar.
+        let recarregar = false;
+        doc.addEventListener('jukeboxSongsCleared', () => { recarregar = true; });
+        doc.addEventListener('songsUpdated', () => {
+            if (!recarregar || /** @type {any} */ (globalThis).__isLoadingPreset) return;
+            recarregar = false;
+            void integracao.carregarCatalogo().catch(() => {});
+        });
         const instancia = { integracao, servico, repositorio };
         alvo[CHAVE_CATALOGO_PUBLICADO] = instancia;
         return instancia;
