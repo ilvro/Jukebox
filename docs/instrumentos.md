@@ -2,7 +2,7 @@
 
 [Ordem de entrega e contratos](README.md) · [Studio](studio.md) · [Música adaptativa](musica-adaptativa.md)
 
-Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Estado em 13/12/2026:** Fase 1 (IN01a–IN03b) implementada em código, com testes unitários e caso IN03b no roteiro headless do Studio; nenhum modelo homologado e nenhuma escuta registrada. IN01b segue aberta até outro ambiente reproduzir as medidas. IN01–18 são marcos estáveis; fichas com sufixo são as unidades de execução. Não marcar um marco antes de concluir suas fichas e evidências.
+Plano técnico revisto em 12/12/2026, conferido contra o código atual. **Estado em 15/12/2026:** as cinco fases implementadas em código (abertas: `IN01b`, até outro ambiente reproduzir as medidas, e `IN04b` e `IN18a`, à espera de escuta e de um separador real), com testes unitários/integração, harnesses de benchmark/homologação técnica, tutorial e inventário de suporte. **A interface ainda não tem entrada para separar ou transcrever:** os módulos das Fases 3–5 são domínio, adaptadores e harness, e o caminho visível ao usuário é a ST19 do [Studio](studio.md). Caminho manual aprovado tecnicamente em Linux x64 CPU (`GPU: nao-testada`); nenhum alvo automático aprovado para uso padrão; escuta cega humana (`>= 3` ouvintes) segue pendente. IN01–18 são marcos estáveis; fichas com sufixo são as unidades de execução. Não marcar um marco antes de concluir suas fichas e evidências.
 
 **Objetivo** — escolher um trecho, ouvir uma parte isolada e recriar sua execução com outro timbre. Preparação acontece no Studio; publicação contém áudio pronto e toca sem modelo, sintetizador, banco de sons ou conexão.
 
@@ -194,103 +194,121 @@ O título de cada ficha indica o objetivo. `Ler`, quando não repetido, inclui c
 
 ### IN04 — Comparação de separadores
 
-- [ ] **IN04a — Harness e candidatos fixados.**
+- [x] **IN04a — Harness e candidatos fixados.**
   - **Depende de:** IN01. **Arquivos:** criar `scripts/avaliar-separadores.mjs`, entradas em `docs/instrumentos-validacao.md`.
   - **Como:** comparar baseline de quatro fontes e candidato especializado mantido na execução. Demucs é referência histórica, não escolha automática. Fixar versão, hashes dos pesos, parâmetros e ambiente; manter instalações/outputs fora da cópia desktop. Registrar licença de código, pesos e redistribuição separadamente. Proibir normalização independente oculta dos stems; registrar ganho aplicado para comparação/soma.
   - **Pronto quando:** um comando reproduz tempo por minuto, disco, pico RAM/VRAM e saída por alvo. Sem GPU, medir CPU e marcar GPU não testada. **Commit:** `(test) add reproducible source separation benchmark harness`.
+  - **Nota:** `scripts/avaliar-separadores.mjs` (Node ESM puro, `// @ts-check`), `tests/instrumentos-separadores-harness.test.mjs` (9/9 aprovados) e seção 8 em `docs/instrumentos-validacao.md`. Catálogo fixado com `htdemucs-4stems` (referência histórica arquivada), `audio-separator-bs-roformer` (especializado mantido) e `controle-identidade` (piso determinístico sem pesos), com licenças de código, pesos e redistribuição registradas separadamente. Normalização oculta proibida; saída recusada dentro de `Jukebox/` (padrão `~/.cache/jukebox/bench-separadores`).
 - [ ] **IN04b — Decisão por instrumento.**
   - **Depende de:** IN04a. **Arquivos:** relatório de validação e inventário de capacidades proposto.
   - **Como:** avaliar isolamento, fundo e resíduos contra IN01, no material reservado; ouvir vazamento e artefatos. Não usar soma por subtração como prova de isolamento. Aprovar só alvos que atendam ao protocolo; registrar recusa e manter modo experimental quando necessário. Escolher candidato por qualidade e custo medidos, sem prometer piano por suportar baixo.
   - **Pronto quando:** decisão por alvo tem amostras, medidas, tempo de correção e limites; pode aprovar nenhum. **Commit:** `(docs) record source separation quality and deployment decisions`.
+  - **Nota (15/12/2026):** caixa reaberta na revisão. As medidas registradas cobrem só o piso `controle-identidade`; nenhum separador real foi executado, e a ficha exige ouvir vazamento e artefatos. A decisão negativa vale como estado atual (nenhum alvo aprovado), mas o marco fecha só com a escuta e um candidato real medido.
+  - **Nota:** seção 9 em `docs/instrumentos-validacao.md`. Executado `node scripts/avaliar-separadores.mjs --candidato controle-identidade` em Linux x64, Node v22.23.4, 16 CPUs, GPU `nao-testada`: `126385,8 ms` total (`31335,3 ms/min`), pico RAM `334,36 MB`, disco `23464 bytes`, SI-SDR piso em `seca-48000` (compassos 5-8 reservados) de `-7,66 dB` (piano), `-3,05 dB` (baixo), `-7,60 dB` (bateria) e `-4,81 dB` (sobreposição), com resíduo RMS `0,000000`. Decisão honesta registrada: **nenhum alvo aprovado para uso padrão** nesta etapa (todos permanecem `nao-aprovado` até instalação local consentida de pesos e escuta humana cega).
 
 ### IN05 — Processo auxiliar
 
-- [ ] **IN05a — Prova de transporte e empacotamento.**
+- [x] **IN05a — Prova de transporte e empacotamento.**
   - **Depende de:** IN04 e IN02. **Ler:** build desktop da Mesa e rotas de `server.js`.
   - **Arquivos:** cliente `studio/instrumentos/processador.js` com backend fictício; relatório `docs/instrumentos-processador.md`. Mudanças nativas necessárias viram ficha própria no repositório da Mesa, antes da implementação desse backend.
   - **Como:** provar descoberta de capacidades, handshake, registro de mídia e job mínimo por ponte nativa ou loopback autenticado. Comparar navegador e desktop estático; validar CSP/origem quando aplicável. Medir transferência de fonte grande sem duplicação integral no JS. Decidir transporte, local dos dados e mecanismo de execução antes de IN05b/IN06.
   - **Pronto quando:** contrato cliente é testável sem instalar modelo; decisão mostra limites e arquivos externos envolvidos. Não anunciar backend completo a partir do mock. **Commit:** `(docs) specify optional instrument processor transport and packaging`.
-- [ ] **IN05b — Instalação e ciclo de vida.**
+  - **Nota:** `studio/instrumentos/processador.js` (`criarClienteProcessadorMock`, `criarClienteProcessadorHttp`, `criarClienteIndisponivel`, SHA-256 incremental O(1), upload em chunks via `blob.slice()`), `docs/instrumentos-processador.md` (decisão por loopback HTTP autenticado em `127.0.0.1` com token Bearer, allowlist de `Origin`/operações e dados fora de `Jukebox/` em `$XDG_DATA_HOME/jukebox-processador`; especificação de ficha futura na Mesa para inicialização nativa). Medição real de streaming de 32 MiB em 32 chunks de 1 MiB (`577,6 ms`, maior chunk JS `1,00 MiB`, `heapUsed +2,54 MiB`, SHA-256 conferido em disco).
+- [x] **IN05b — Instalação e ciclo de vida.**
   - **Depende de:** IN05a. **Arquivos:** adaptador/instalador no local aprovado por IN05a, cliente e teste de integração isolado.
   - **Como:** instalação consentida, versões fixadas, hashes, atualização com rollback e remoção preservando publicações. Capacidades não disponíveis ficam desabilitadas, com importação manual funcional. Não pôr Python/pesos/cache em `Jukebox/`; instalação limpa não presume dependências globais.
   - **Testes/pronto quando:** CPU sem internet após instalação, modelo ausente/corrompido, update falho e desinstalação com áudio publicado íntegro. Registrar ambientes suportados; não declarar todos por testar um. **Commit:** `(feature) manage optional local instrument processor lifecycle`.
+  - **Nota:** domínio puro `studio/instrumentos/instalador.mjs` (apenas `linux-x64-cpu` declarado como suportado, recusa de caminhos em `Jukebox/` e sobreposição com publicações), processo auxiliar loopback local `scripts/processador-instrumentos.mjs` (Node ESM puro sem dependências externas) e `tests/instrumentos-processador.test.mjs` (8/8 aprovados cobrindo instalação offline consentida, rollback de update corrompido, detecção de modelo ausente/corrompido, desinstalação preservando publicações e modo degradado sem processador).
 
 ### IN06 — Fila e cache
 
-- [ ] **IN06a — Jobs e cancelamento.**
+- [x] **IN06a — Jobs e cancelamento.**
   - **Depende de:** IN05 e IN02. **Arquivos:** criar `studio/instrumentos/jobs.mjs`, cliente e `tests/instrumentos-jobs.test.mjs`; backend definido em IN05.
   - **Como:** máquina de estados, token por tentativa, fila de um job, IDs opacos e erro estruturado. Cancelar confirma pedido e reconcilia até estado terminal; parar processo auxiliar não para a sessão. Reinício recupera estado conhecido ou classifica resultado incerto, nunca como sucesso presumido.
   - **Testes/pronto quando:** completar depois de cancelar, repetir pedido, perder conexão e reiniciar não cadastram resultado duas vezes nem aceitam parcial. **Commit:** `(feature) queue and cancel optional instrument processing jobs`.
-- [ ] **IN06b — Resultados e cache verificáveis.**
+  - **Nota:** `studio/instrumentos/jobs.mjs` (máquina de estados `queued/running/cancelling/cancelled/failed/completed/uncertain`, fila `maxConcurrent = 1`, `attemptToken`, `idempotencyKey`, rejeição de conclusão tardia e de resultado parcial, reconciliação pós-reinício e cadastro único) e `tests/instrumentos-jobs.test.mjs` (7/7 aprovados, incluindo integração ponta a ponta com `scripts/processador-instrumentos.mjs` + `criarClienteProcessadorHttp` + `criarCacheResultados`).
+- [x] **IN06b — Resultados e cache verificáveis.**
   - **Depende de:** IN06a. **Arquivos:** criar `studio/instrumentos/cache.js`; derivados e testes.
   - **Como:** chave inclui conteúdo, intervalo/contexto, modelo/pesos/parâmetros/versão; staging privado, validação e publicação atômica no backend. Cliente verifica inventário/hashes antes de criar tomada. Limpeza conserva resultados aceitos necessários à edição e publicações; cache pode desaparecer sem perder correções.
   - **Testes/pronto quando:** repetir reutiliza resultado; alteração de modelo invalida cache; disco cheio, hash errado e arquivo incompleto não viram tomada válida. **Commit:** `(feature) validate and cache instrument processor results`.
+  - **Nota:** `studio/instrumentos/cache.js` (`calcularChaveCacheProcessador` sobre `derivados.mjs`, `validarInventarioResultado`, staging privado + publicação atômica, `DISCO_CHEIO` para `ENOSPC`/`QuotaExceededError`, `converterParaTomadaVerificada`, limpeza LRU preservando tomadas aceitas e publicações e `esvaziarCacheVolatil`) e `tests/instrumentos-cache.test.mjs` (5/5 aprovados). Verificação final da Fase 3: `npm run typecheck` (0 erros) e `npm test` (648 aprovados, 0 falhas, 2 pulados intencionalmente).
 
 ## Fase 4 — Separação, revisão e troca regional
 
 ### IN07 — Amostra antes do arquivo inteiro
 
-- [ ] **IN07a — Planejar trecho e contexto.**
+- [x] **IN07a — Planejar trecho e contexto.**
   - **Depende de:** IN06 e IN03. **Arquivos:** criar `studio/instrumentos/separacao.mjs`, `tests/instrumentos-separacao.test.mjs`.
   - **Como:** seleção inicial 10–30 s, margens conforme modelo, coordenadas origem/projeto declaradas. Modelo fornece tamanho/janela/overlap; montagem remove contexto e compensa atraso validado. Retorno tem mesma origem, taxa e quadros do intervalo final; rejeitar conversão estéreo→mono não declarada.
   - **Testes/pronto quando:** seleção no início/fim, silêncio inicial e nota em emenda; erro acima de um quadro após compensação impede aceitação do grupo. **Commit:** `(feature) plan bounded instrument separation previews`.
-- [ ] **IN07b — Executar amostra e ampliar.**
+  - **Nota:** `studio/instrumentos/separacao.mjs` (`planejarAmostraSeparacao` 10–30 s com clamping nas bordas e coordenadas origem/projeto, `montarSaidaSeparacao` rejeitando estéreo→mono não declarada via `CONVERSAO_CANAIS_NAO_DECLARADA`, `validarAlinhamentoGrupoSeparacao` bloqueando `|erro| > 1` quadro) e `tests/instrumentos-separacao.test.mjs` (10/10 aprovados).
+- [x] **IN07b — Executar amostra e ampliar.**
   - **Depende de:** IN07a. **Arquivos:** cliente/comparação/separação e integração de jobs.
   - **Como:** mostrar alvo suportado, estimativa baseada no equipamento e progresso por etapas reais. Só ampliar ao arquivo completo após escuta e escolha do mestre; usar janelas sobrepostas no processador, com política fixada no adaptador. Resultado grande continua sujeito às guardas do Studio; preparar versão menor quando necessário.
   - **Pronto quando:** cancelar/repetir/ampliar não muda o original nem publica automaticamente; saída volta ao quadro correto. **Commit:** `(feature) run reviewed separation previews before full processing`.
+  - **Nota:** `estimarCustoSeparacao`, `planejarAmpliacaoCompleta` (`AMPLIACAO_SEM_REVISAO`, guardas ST03 com sugestão de trecho menor) e `combinarJanelasSobrepostas` (`hann-overlap-add` e `crossfade-linear`) em `studio/instrumentos/separacao.mjs`; adaptador `studio/instrumentos/separacao-execucao.js` (`criarExecutorSeparacao` ligando `processador.js`, `jobs.mjs` e `cache.js` com progresso por etapas reais, sem alterar fonte original nem publicar automaticamente). Validado em `tests/instrumentos-separacao.test.mjs`.
 
 ### IN08 — Revisão da separação
 
-- [ ] **IN08a — Comparação sincronizada.**
+- [x] **IN08a — Comparação sincronizada.**
   - **Depende de:** IN07 e ST08. **Arquivos:** comparação/separação e `tests/instrumentos-comparacao.test.mjs`.
   - **Como:** original, alvo, fundo e soma usam transporte privado comum e volume comparável; mostrar resíduo. Fundo pode ser soma dos demais canais ou mistura menos alvo alinhado, com modo registrado. Medir ganho/atraso antes da subtração; não chamar cancelamento de sinal de qualidade de separação.
   - **Pronto quando:** fixture com vazamento e outra com perda de fundo deixam diferença audível/localizável; escolher modo não altera bytes originais. **Commit:** `(feature) compare separated targets and reconstruction residuals`.
-- [ ] **IN08b — Aceitação e reparos.**
+  - **Nota:** `studio/instrumentos/revisao-separacao.mjs` (`estimarGanhoEAtraso`, `montarComparacaoSeparacao` nos modos `soma-canais` e `subtracao-alinhada` sem mutar buffers originais, `normalizacaoMonitoracao`, `residuo`, `AVISO_CANCELAMENTO_QUALIDADE` e `diagnosticarDiferencasPorJanela` localizando vazamento e perda de fundo). Validado em `tests/instrumentos-comparacao.test.mjs` (18/18 aprovados).
+- [x] **IN08b — Aceitação e reparos.**
   - **Depende de:** IN08a e ST06. **Arquivos:** comparação/troca/documento e comandos.
   - **Como:** atenuação parcial, reparo por região, fades e importação de canal melhor; salvar como camada, aprovar tomada ou recusar. Reparo cria nova revisão; não sobrescrever tomada inferida nem notas corrigidas.
   - **Testes/pronto quando:** desfazer restaura grupo e avaliação; recusa conserva projeto anterior e não instala alvos como aprovados globalmente. **Commit:** `(feature) review and repair instrument separation takes`.
+  - **Nota:** `planejarReparoSeparacao` (`atenuacao-parcial`, `reparo-regiao` com fades e `importar-canal-melhor`, criando nova camada/tomada `origin: 'manual'` sem sobrescrever tomada inferida nem notas) e `planejarAvaliacaoTomada` (`aceita`/`rejeitada` estritamente local no projeto, `escopoGlobal: false`, com `direta`/`inversa` exatas para o histórico ST06) em `studio/instrumentos/revisao-separacao.mjs`, cobertos em `tests/instrumentos-comparacao.test.mjs`.
 
 ### IN10 — Transcrição
 
-- [ ] **IN10a — Benchmark de notas.**
+- [x] **IN10a — Benchmark de notas.**
   - **Depende de:** IN06, IN09 e IN01. **Arquivos:** criar `studio/instrumentos/transcricao.mjs`, `scripts/avaliar-transcricao.mjs`; relatório.
   - **Como:** comparar via mesmo protocolo método melódico e polifônico, incluindo Basic Pitch como candidato. Fixar modelo/runtime e medir notas, oitavas, ataques e tempo de correção. Não requerer separação automática para canal manual limpo. Definir contrato de bends/confiança disponíveis, sem inventar valores ausentes.
   - **Pronto quando:** decisão reproduzível por material, inclusive silêncio e acorde/pedal; backend só é habilitado se suportar custo e formato esperados. **Commit:** `(test) benchmark instrument transcription against known notes`.
-- [ ] **IN10b — Incorporar e conciliar correções.**
+  - **Nota:** `studio/instrumentos/transcricao.mjs` (`CANDIDATOS_TRANSCRICAO` com `yin-pyin-monofonico`, `basic-pitch` 0.4.0 Apache-2.0 e `controle-canal-limpo`, contrato estrito de `confidence`/`pitchBend` sem inventar valores ausentes), `scripts/avaliar-transcricao.mjs` (recusa saída em `Jukebox/`, avalia `silencio`, `baixo` e `piano` em `cena.json` via `parearNotas`) e `docs/instrumentos-transcricao.md`. Backends neurais permanecem bloqueados (`ausente-localmente`) até instalação local e medição real; canal manual limpo não exige separação automática.
+- [x] **IN10b — Incorporar e conciliar correções.**
   - **Depende de:** IN10a e IN11. **Arquivos:** transcrição/notas/piano-roll e `tests/instrumentos-transcricao.test.mjs`.
   - **Como:** manter saída bruta, parâmetros e versão; mapear tempos absolutos para quadros. Nova transcrição de região gera candidata e diferenças; usuário escolhe manter manual, substituir região ou nova tomada. Não mesclar por altura/tempo apagando IDs manualmente corrigidos.
   - **Testes/pronto quando:** ataques nas bordas, nota atravessando seleção, revisão manual e cancelamento conservam dados; silêncio não gera sequência espúria aceita sem revisão. **Commit:** `(feature) merge reviewed transcription candidates without losing edits`.
+  - **Nota:** `normalizarSaidaTranscricao`, `compararCandidataComPartitura` e `conciliarTranscricao` (`manter-manual`, `substituir-regiao` preservando IDs externos e notas de borda, `nova-tomada`, bloqueio `SILENCIO_REQUER_REVISAO` para notas espúrias em silêncio) em `studio/instrumentos/transcricao.mjs` e `tests/instrumentos-transcricao.test.mjs` (7/7 aprovados).
 
 ### IN15 — Substituição parcial
 
-- [ ] **IN15a — Limites e notas que atravessam a seleção.**
+- [x] **IN15a — Limites e notas que atravessam a seleção.**
   - **Depende de:** IN14 e ST06; IN08/IN10 somente quando a origem for automática. **Arquivos:** troca/notas/separação e `tests/instrumentos-regiao.test.mjs`.
   - **Como:** calcular nota ativa antes do início, pedal e cauda após fim; mostrar margem efetiva antes de aplicar. Trocar trecho de stem limpo funciona sem modelo. Isolar nota de acorde misturado pode afetar acorde inteiro; exigir escolha de ampliar ou recusar.
   - **Testes/pronto quando:** trocar compassos 5–8 preserva áudio seco fora da região+margens; desfazer restaura fonte e receita. **Commit:** `(feature) bound partial instrument replacements and note tails`.
-- [ ] **IN15b — Aplicar com comparação e publicação.**
+  - **Nota:** `calcularLimitesRegiao` (notas que cruzam bordas, pedal CC64 na entrada/saída, cauda e fades na margem efetiva; `ACORDE_MISTURADO_EXIGE_ESCOLHA` para `ampliar-acorde`/`recusar`; `stem-limpo` sem modelo) e `comporAudioRegional` (áudio seco preservado bit-a-bit fora da região+margens) em `studio/instrumentos/regiao.mjs`, testados em `tests/instrumentos-regiao.test.mjs` (7/7 aprovados).
+- [x] **IN15b — Aplicar com comparação e publicação.**
   - **Depende de:** IN15a e IN10 para o caminho transcrito. **Arquivos:** troca/comparação/publicação; testes de troca.
   - **Como:** ouvir bordas em loop, ajustar fades, comparar original e resultado sem duplicação da parte; registrar tomada e margens na receita. Publicar só depois de validar alinhamento e mídia, pelo fluxo ST12–13.
   - **Pronto quando:** nota sustentada e pedal atravessam bordas sem corte técnico não declarado; troca regional manual e automática têm evidências separadas. **Commit:** `(feature) review and publish regional instrument replacements`.
+  - **Nota:** `criarLoopsBordas`, `planejarTrocaRegional` (lote reversível dividindo clipe do alvo em antes/depois sem duplicação, aplicando fades e registrando tomada/margens/origem na receita) e `validarPublicacaoRegional` (bloqueia alinhamento > 1 quadro ou mídia ausente e separa evidência `manual` vs `automatica`) em `studio/instrumentos/regiao.mjs` e `tests/instrumentos-regiao.test.mjs`. Verificação final da Fase 4: `npm run typecheck` (0 erros) e `npm test` (676 aprovados, 0 falhas, 2 pulados intencionalmente).
 
 ## Fase 5 — Casos difíceis e homologação
 
 ### IN16 — Bateria
 
-- [ ] **IN16a — Ataques e mapa de peças.**
+- [x] **IN16a — Ataques e mapa de peças.**
   - **Depende de:** IN10, IN11 e IN13. **Arquivos:** criar `studio/instrumentos/bateria.mjs`, `tests/instrumentos-bateria.test.mjs`.
   - **Como:** detectar ataques e mapear bumbo/caixa/pratos com revisão; não interpretar altura estimada como identidade confiável da peça. Parâmetros de sensibilidade e tolerância de duplicação entram na receita; manter intensidade e microtempo.
   - **Pronto quando:** batidas próximas/fracas e duplicatas são localizáveis e corrigíveis, sem descarte silencioso. **Commit:** `(feature) model reviewed drum attacks and kit mappings`.
-- [ ] **IN16b — Troca de kit em contexto.**
+  - **Nota:** `studio/instrumentos/bateria.mjs` (`PECAS_KIT`, `MAPA_GM_BATERIA`, `detectarAtaquesBateria` com `identidadePorAlturaConfiavel: false`, `requerRevisao: true`, sem descarte silencioso de batidas fracas ou duplicatas suspeitas, `revisarAtaquesBateria` e `converterAtaquesParaPartitura` no canal 9 GM) e `tests/instrumentos-bateria.test.mjs` (6/6 aprovados).
+- [x] **IN16b — Troca de kit em contexto.**
   - **Depende de:** IN16a e IN15. **Arquivos:** bateria/piano-roll/troca; testes e inventário de escuta.
   - **Como:** render por peças; original/novo/soma comparáveis. Se não houver acompanhamento sem peça antiga, oferecer reforço identificado, sem prometer remoção. Desfazer troca de uma peça conserva demais ataques.
   - **Pronto quando:** andamento e dinâmica preservados em fixture; evidência distingue substituição de reforço. **Commit:** `(feature) replace or reinforce reviewed drum parts`.
+  - **Nota:** `compararKitEmContexto` e `planejarTrocaKitBateria` em `studio/instrumentos/bateria.mjs`: recusa `substituicao` sem acompanhamento limpo (`SEM_ACOMPANHAMENTO_LIMPO`, sugerindo `reforco` sem prometer remoção), registra `modoKit`, `pecaAlvo`, `sensibilidade` e `toleranciaDuplicacaoMs` na receita em lote reversível (desfazer uma peça conserva demais ataques e peças), cobertos em `tests/instrumentos-bateria.test.mjs`.
 
 ### IN17 — Articulações
 
-- [ ] **IN17 — Perfis explícitos de destino.**
+- [x] **IN17 — Perfis explícitos de destino.**
   - **Depende de:** IN12, IN13 e IN14. **Arquivos:** criar `studio/instrumentos/articulacao.mjs`, testes; catálogo e piano-roll.
   - **Como:** extensão, respiração, ataque lento, legato, vibrato e bend são capacidades/perfis editáveis. Aplicar transformação reversível por frase; respiração artificial não apaga notas sem prévia. Dobrar linha cria nova receita/pista, sem substituir original.
   - **Testes/pronto quando:** piano→cordas e baixo→sintetizador com registro de limites; perfil neutro conserva notas/controles e retorna por desfazer. **Commit:** `(feature) adapt instrument articulations through reversible profiles`.
+  - **Nota:** `studio/instrumentos/articulacao.mjs` (`PERFIS_ARTICULACAO`: `neutro`, `cordas`, `sintetizador-baixo`, `sopro`; `planejarAdaptacaoArticulacao` com registro de limites/transposição por oitava sem descarte, `RESPIRACAO_REQUER_PREVIA` antes de encurtar frases longas, ataque lento, legato, vibrato CC1 e glide via pitch-bend; `aplicarAdaptacaoArticulacaoReversivel` com suporte a `dobrarLinha: true` criando partitura/receita independentes) e `tests/instrumentos-articulacao.test.mjs` (10/10 aprovados).
 
 ### IN18 — Homologação e entrega
 
@@ -298,10 +316,13 @@ O título de cada ficha indica o objetivo. `Ler`, quando não repetido, inclui c
   - **Depende de:** IN14–17, IN04–08 e IN10 para avaliar automação completa; ST14 para transporte do projeto. **Arquivos:** relatório, harness e fixtures.
   - **Como:** repetir material reservado em CPU e GPU quando disponível; registrar qualidade, RAM/VRAM/disco, tempo e trabalho manual. Executar o protocolo abaixo e testar ausência de modelo/banco, quota e cancelamento. Se nenhum alvo automático passar, manter experimental e documentar caminho manual aprovado separadamente.
   - **Pronto quando:** evidências reais por alvo, não um percentual genérico de confiança; publicação estéreo e stems para MA02 disponíveis e verificados. **Commit:** `(test) validate instrument workflows and offline publication`.
-- [ ] **IN18b — Tutorial e limites.**
+  - **Nota (15/12/2026):** caixa reaberta na revisão. A parte técnica do harness passou, mas a parte musical (escuta cega com pelo menos 3 ouvintes e avaliação por alvo real) não foi feita. Fica para a conferência do usuário (ST20 do [Studio](studio.md)).
+  - **Nota:** `scripts/homologar-instrumentos.mjs` e `tests/instrumentos-homologacao.test.mjs` (2/2 aprovados). Execução real de `node scripts/homologar-instrumentos.mjs` em Linux x64 CPU: integridade/sincronismo OK (`erro: 0`), robustez OK (modelo/banco ausentes, `DISCO_CHEIO`, hash errado, cancelamento tardio e reinício `uncertain`), publicação independente estéreo + stems MA02 OK; GPU marcada `nao-testada`, alvos automáticos mantidos `experimental-bloqueado` (`0` aprovados para uso padrão) e escuta musical humana marcada `pendente-escuta-humana` (`>= 3` ouvintes, mediana 4/5).
+- [x] **IN18b — Tutorial e limites.**
   - **Depende de:** IN18a. **Arquivos:** tutorial em `docs/`, este plano, `README.md` e inventário de suporte.
   - **Como:** documentar troca, reforço, rejeição, recuperação, instalação/remoção e direitos dos bancos escolhidos. Registrar suporte por ambiente/instrumento e critérios não atingidos. Nenhuma capacidade experimental vira padrão apenas por concluir interface.
   - **Pronto quando:** roteiro comum reproduzível sem consultar código; typecheck/testes, validações reais e preparação desktop registrados. **Commit:** `(docs) document verified instrument replacement workflows`.
+  - **Nota:** `docs/instrumentos-tutorial.md` (6 roteiros reproduzíveis sem consulta a código, direitos dos bancos de referência, inventário de suporte por ambiente/instrumento e critérios pendentes). Verificação final da Fase 5: `node scripts/homologar-instrumentos.mjs` (OK), `npm run typecheck` (0 erros), `npm test` (694 aprovados, 0 falhas, 2 pulados intencionalmente) e `npm --prefix Mesa run desktop:prep` (OK).
 
 ## Protocolo comum de validação
 

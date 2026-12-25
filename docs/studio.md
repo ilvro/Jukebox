@@ -132,6 +132,7 @@ Nas fichas, o título e o primeiro passo indicam o objetivo. **Ler**, quando nã
   - **Testes:** mono/estéreo, 44,1→48 kHz com impulso e silêncio inicial, orçamento com duas fontes residentes, metadados desconhecidos, rejeição antes de alocar e cancelamento sem resultado utilizável.
   - **Pronto quando:** fonte admitida informa taxa/quadros exatos; fonte grande permanece listada com limitação explícita. **Commit:** `(feature) bound studio decoding and normalize source timing`.
   - **Nota (12/12/2026):** Implementado em `studio/recursos.mjs`, `studio/decodificacao.js`, `studio/midias.js` e `tests/studio-recursos.test.mjs`. Guardas centralizadas (15 MiB arquivo, 128 MiB trabalho PCM, `studio-pcm-v1`). `npm run typecheck`: 0 erros; `npm test`: 9/9 testes em `studio-recursos.test.mjs` passando.
+  - **Nota (15/12/2026):** desvio registrado. Em 14/12, a pedido do usuário (as faixas do preset Vigília eram quase todas recusadas), o editor passou a abrir músicas da biblioteca na taxa nativa da faixa (sem reamostrar 44,1 → 48 kHz) e a criar o registro de mídias com 32 MiB por arquivo e 512 MiB de trabalho PCM (`editor.js:abrirStudio`). Os padrões de `recursos.mjs` não mudaram. O teto maior ainda não foi medido: medir no WebKitGTK com a faixa mais longa aceita antes de fechar a ST14b, e reduzir se houver OOM.
 
 ### ST04 — Persistência e recuperação
 
