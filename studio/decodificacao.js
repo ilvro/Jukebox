@@ -187,7 +187,7 @@ function pcmDeAudioBuffer(audioBuffer) {
  * @param {{ criarContextoOffline?: FabricaContextoOffline | null, signal?: AbortSignal }} [opcoes={}]
  * @returns {Promise<BufferPcmDecodificado>}
  */
-async function converterTaxaOffline(pcm, sampleRateAlvo, opcoes = {}) {
+export async function converterTaxaOffline(pcm, sampleRateAlvo, opcoes = {}) {
     verificarAbortoDecode(opcoes.signal);
 
     if (pcm.sampleRate === sampleRateAlvo) {

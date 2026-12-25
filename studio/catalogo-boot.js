@@ -27,7 +27,8 @@ const emAndamento = new WeakMap();
 /**
  * Instância ÚNICA da integração (serviço, adaptadores e escutas de eventos), criada na primeira chamada e reutilizada
  * pelo boot e pelo Studio. Não carrega o catálogo.
- * @param {{ doc?: Document, alvo?: any, repositorio?: any, servico?: any, biblioteca?: any, cenas?: any }} [opcoes]
+ * Na página de verdade, liga também as cenas com composição adaptativa (`adaptativa/runtime-navegador.js`).
+ * @param {{ doc?: Document, alvo?: any, repositorio?: any, servico?: any, biblioteca?: any, cenas?: any, cenasAdaptativas?: boolean }} [opcoes]
  * @returns {Promise<{ integracao: ReturnType<typeof import('./integracao.js').criarIntegracaoBiblioteca>, servico: any, repositorio: any }>}
  */
 export function obterCatalogoPublicado(opcoes = {}) {
@@ -60,6 +61,12 @@ export function obterCatalogoPublicado(opcoes = {}) {
         });
         const instancia = { integracao, servico, repositorio };
         alvo[CHAVE_CATALOGO_PUBLICADO] = instancia;
+        const ligarAdaptativas = opcoes.cenasAdaptativas ?? (typeof window !== 'undefined' && window.document === doc);
+        if (ligarAdaptativas) {
+            void import('../adaptativa/runtime-navegador.js')
+                .then((m) => { m.ligarCenasAdaptativas({ servico }); })
+                .catch((erro) => console.warn('Jukebox: sem as cenas adaptativas', erro));
+        }
         return instancia;
     })().finally(() => { emAndamento.delete(alvo); });
     emAndamento.set(alvo, promessa);

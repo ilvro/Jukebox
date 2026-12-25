@@ -3244,3 +3244,22 @@ html[data-casca="1"] .settings-bg-embutido {
     text-align: center;
     text-transform: uppercase;
 }
+
+/* Modo da cena adaptativa: completa ou reserva (scenes.js) */
+.scene-modo {
+    display: flex;
+    gap: 10px;
+    margin-top: 3px;
+}
+
+.scene-modo__opcao {
+    padding: 0;
+    color: var(--sutil);
+    font-size: 12.5px;
+}
+
+.scene-modo__opcao[aria-pressed="true"] {
+    color: var(--acento-claro, var(--acento));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}

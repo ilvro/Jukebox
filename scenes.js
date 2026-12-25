@@ -11,6 +11,7 @@ import { montarCena } from './scene-build.js';
 import { decidirAtalhoBiblioteca } from './superficie.mjs';
 import { identidadeDePublicacao, resolverFaixaDeCena } from './studio/resolucao-cena.mjs';
 import { capturarFontesDeSessao, pararFontesDeSessao } from './mixing/fonte-sessao.mjs';
+import { ehCenaAdaptativa, escolhaDaCena, ehFaixaDaReserva, prontidaoAdaptativa } from './adaptativa/cena.mjs';
 import { getFadeDuration } from './settings.js';
 
 const SCENE_STORAGE_KEY = 'jukebox-scenes-v1';
@@ -278,6 +279,60 @@ function countMissingTracks(scene) {
     return scene.tracks.reduce((count, track) => count + (resolveSceneTrack(track) ? 0 : 1), 0);
 }
 
+// --- Cenas com composição adaptativa (adaptativa/cena.mjs) ---------------------------------------------------------------
+
+/**
+ * Quem prepara e toca o pacote (`adaptativa/runtime-navegador.js`), registrado pelo boot do catálogo. Sem ele, a cena
+ * adaptativa no modo completo conta como não preparada; no modo reserva é uma cena comum.
+ * @typedef {{
+ *   classificar: (cena: any) => { pacote: import('./adaptativa/cena.mjs').EstadoDoPacote, motivo: string | null },
+ *   preparar: (cena: any) => Promise<void>,
+ *   remotoAtivo: () => boolean,
+ *   aoMudarPreparo?: (fn: () => void) => () => void,
+ * }} AdaptadorCenasAdaptativas
+ */
+/** @type {AdaptadorCenasAdaptativas | null} */
+let adaptativas = null;
+/** @type {(() => void) | null} */
+let soltarPreparo = null;
+
+/** @param {AdaptadorCenasAdaptativas} adaptador @returns {() => void} */
+export function registrarCenasAdaptativas(adaptador) {
+    soltarPreparo?.();
+    adaptativas = adaptador;
+    soltarPreparo = adaptador.aoMudarPreparo?.(() => {
+        if (!scenePanel.classList.contains('is-collapsed')) renderScenes();
+    }) ?? null;
+    return () => {
+        if (adaptativas !== adaptador) return;
+        soltarPreparo?.();
+        soltarPreparo = null;
+        adaptativas = null;
+    };
+}
+
+/** Prontidão da cena adaptativa; com o pacote não preparado no modo completo, começa o preparo (sem tocar). */
+function prontidaoDaCena(scene) {
+    const reserva = scene.tracks.find(ehFaixaDaReserva(scene));
+    const { pacote, motivo } = adaptativas?.classificar(scene) ?? { pacote: 'nao-carregado', motivo: null };
+    const escolha = escolhaDaCena(scene);
+    const remoto = adaptativas?.remotoAtivo() ?? false;
+    if (adaptativas && escolha === 'completo' && !remoto && pacote === 'nao-carregado') void adaptativas.preparar(scene);
+    return prontidaoAdaptativa({
+        total: scene.tracks.length, faltandoConvencional: countMissingTracks(scene),
+        reservaPronta: Boolean(reserva && resolveSceneTrack(reserva)), escolha, remoto, pacote, motivoFalha: motivo,
+    });
+}
+
+/** @param {any} scene @param {'completo' | 'reserva'} modo */
+function escolherModoAdaptativo(scene, modo) {
+    if (!ehCenaAdaptativa(scene) || escolhaDaCena(scene) === modo) return;
+    scene.adaptativa = { ...scene.adaptativa, modo };
+    scene.updatedAt = Date.now();
+    saveScenes();
+    renderScenes();
+}
+
 function showSceneToast(message, isError = false) {
     let toast = scenePanel.querySelector('.scene-toast');
     if (!toast) {
@@ -444,7 +499,7 @@ export function estadoDaCena(id) {
     const scene = scenes.find(candidate => candidate.id === id);
     if (!scene) return { existe: false, nome: '', total: 0, faltando: 0 };
     const total = scene.tracks ? scene.tracks.length : 0;
-    const faltando = scene.tracks ? countMissingTracks(scene) : 0;
+    const faltando = !scene.tracks ? 0 : ehCenaAdaptativa(scene) ? prontidaoDaCena(scene).faltando : countMissingTracks(scene);
     return {
         existe: true,
         nome: scene.name || '',
@@ -539,6 +594,33 @@ function activateScene(scene) {
     );
 }
 
+/** Situação do pacote e escolha do modo (completa ou reserva), escritas além de cor. */
+function controlesDeModo(scene) {
+    const p = prontidaoDaCena(scene);
+    const escolha = escolhaDaCena(scene);
+    const situacao = document.createElement('span');
+    situacao.className = 'scene-summary scene-adaptativa-situacao';
+    situacao.textContent = p.classificacao === 'completo' ? 'Composição adaptativa · pronta'
+        : p.classificacao === 'reserva' ? (escolha === 'reserva' ? 'Composição adaptativa · modo reserva' : 'Composição adaptativa · reserva para a mesa online')
+            : `Composição adaptativa · ${p.motivo ?? 'indisponível'}`;
+    situacao.classList.toggle('has-missing', p.classificacao === 'indisponivel');
+    const modos = document.createElement('div');
+    modos.className = 'scene-modo';
+    modos.setAttribute('role', 'group');
+    modos.setAttribute('aria-label', `Modo de ${scene.name}`);
+    for (const [modo, rotulo] of /** @type {const} */ ([['completo', 'Completa'], ['reserva', 'Reserva']])) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'scene-modo__opcao';
+        b.textContent = escolha === modo ? `${rotulo} (escolhida)` : rotulo;
+        b.setAttribute('aria-pressed', String(escolha === modo));
+        b.title = modo === 'completo' ? 'Toca as camadas e permite mudar a intensidade' : 'Toca a mistura estéreo pronta, igual para todos';
+        b.addEventListener('click', () => escolherModoAdaptativo(scene, modo));
+        modos.appendChild(b);
+    }
+    return [situacao, modos];
+}
+
 function renderScenes() {
     sceneList.replaceChildren();
 
@@ -588,6 +670,7 @@ function renderScenes() {
             : `${scene.tracks.length} ${scene.tracks.length === 1 ? 'música' : 'músicas'}${missing ? ` · ${missing} ausente${missing === 1 ? '' : 's'}` : ''}`;
         summary.classList.toggle('has-missing', missing > 0);
         details.append(nameInput, summary);
+        if (ehCenaAdaptativa(scene)) details.append(...controlesDeModo(scene));
 
         const actions = document.createElement('div');
         actions.className = 'scene-actions';
