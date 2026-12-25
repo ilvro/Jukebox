@@ -10,7 +10,9 @@ import { escolhaDaCena } from './cena.mjs';
 import { converterTaxaOffline, decodificarWavPcm } from '../studio/decodificacao.js';
 import { abrirSaidaDeSessao } from '../mixing/audio-context.js';
 import { registrarSessaoAdaptativa, remotoAtivo } from '../mesa.js';
-import { registrarCenasAdaptativas } from '../scenes.js';
+import { desativarCenaAtiva, migrarCenaParaReserva, mostrarAvisoDeCena, registrarCenasAdaptativas } from '../scenes.js';
+import { montarCartaoAdaptativo } from './cartao.js';
+import { AVISOS_COMPATIBILIDADE } from './compatibilidade.mjs';
 
 const CHAVE = '__jukeboxCenasAdaptativas';
 
@@ -23,14 +25,34 @@ const CHAVE = '__jukeboxCenasAdaptativas';
 export function ligarCenasAdaptativas({ servico }) {
     const alvo = /** @type {any} */ (globalThis);
     if (alvo[CHAVE]) return alvo[CHAVE];
+    /** @type {ReturnType<typeof montarCartaoAdaptativo> | null} */
+    let cartao = null;
     const adaptador = criarAdaptadorCenas({
         servico,
         abrirSaida: abrirSaidaDeSessao,
         registrarNaMesa: registrarSessaoAdaptativa,
         remotoAtivo,
+        // Alguém ligou ou desligou a escuta pela mesa online com a composição tocando: nada troca sozinho.
+        aoMudarOuvinte: (m) => {
+            if (m.migrar) mostrarAvisoDeCena(m.aviso ?? AVISOS_COMPATIBILIDADE.MIGRAR, true);
+            else if (m.podeVoltar) mostrarAvisoDeCena('Ninguém mais ouve pela mesa online. Ative a cena de novo para voltar à composição completa.');
+            cartao?.render();
+        },
     });
     const soltar = registrarCenasAdaptativas(adaptador);
-    alvo[CHAVE] = { adaptador, soltar };
+    const lista = typeof document !== 'undefined' ? document.getElementById('scene-list') : null;
+    if (lista) {
+        cartao = montarCartaoAdaptativo({
+            ancora: lista, runtime: adaptador.runtime, remotoAtivo,
+            mensagem: (texto, erro) => mostrarAvisoDeCena(texto, erro),
+            pararReserva: desativarCenaAtiva,
+            migrar: () => {
+                const r = migrarCenaParaReserva();
+                if (!r.ok && r.motivo) mostrarAvisoDeCena(r.motivo, true);
+            },
+        });
+    }
+    alvo[CHAVE] = { adaptador, soltar, cartao };
     return alvo[CHAVE];
 }
 
@@ -49,13 +71,14 @@ async function decodificarCanal(blob, taxa, signal) {
  *   servico: ReturnType<typeof import('../studio/publicacao.js').criarServicoPublicacoes>,
  *   abrirSaida: () => { contexto: any, entrada: any },
  *   registrarNaMesa?: Parameters<typeof criarRuntimeAdaptativo>[0]['registrarNaMesa'],
+ *   aoMudarOuvinte?: Parameters<typeof criarRuntimeAdaptativo>[0]['aoMudarOuvinte'],
  *   remotoAtivo?: () => boolean,
  *   decodificar?: (blob: Blob, taxa: number, signal?: AbortSignal) => Promise<{ canais: Float32Array[], sampleRate: number }>,
  *   agendarRepeticao?: import('./sessao.js').AgendarRepeticao,
  *   esperar?: (ms: number) => Promise<void>,
  * }} opcoes
  */
-export function criarAdaptadorCenas({ servico, abrirSaida, registrarNaMesa, remotoAtivo: remoto = () => false, decodificar = decodificarCanal, agendarRepeticao, esperar }) {
+export function criarAdaptadorCenas({ servico, abrirSaida, registrarNaMesa, aoMudarOuvinte, remotoAtivo: remoto = () => false, decodificar = decodificarCanal, agendarRepeticao, esperar }) {
     const preparador = criarPreparador({
         decodificar: async (hash, taxa, signal) => {
             const blob = await servico.obterArquivoAdaptativo(hash);
@@ -63,7 +86,9 @@ export function criarAdaptadorCenas({ servico, abrirSaida, registrarNaMesa, remo
             return decodificar(blob, taxa, signal);
         },
     });
-    const runtime = criarRuntimeAdaptativo({ abrirSaida, preparador, registrarNaMesa, agendarRepeticao, esperar });
+    const runtime = criarRuntimeAdaptativo({ abrirSaida, preparador, registrarNaMesa, aoMudarOuvinte, agendarRepeticao, esperar });
+    /** Nomes dos estados por versão, para o cartão no modo reserva. @type {Map<string, Array<{ id: string, name: string, icon?: string | null }>>} */
+    const rotulos = new Map();
 
     /** Pacote preparado (o único que a sessão guarda), em preparo, e falhas por versão. */
     /** @type {ChavePacote | null} */
@@ -130,6 +155,7 @@ export function criarAdaptadorCenas({ servico, abrirSaida, registrarNaMesa, remo
             if (!versao?.adaptativa) return 'A publicação desta composição não está neste navegador.';
             const conferido = await verificarPacote({ manifesto: versao.adaptativa, obterArquivo: (a) => servico.obterArquivoAdaptativo(a.hash) });
             if (!conferido.ok) return conferido.problemas[0]?.mensagem ?? 'O pacote da composição está incompleto.';
+            rotulos.set(texto(c), conferido.manifesto.states.map((s) => ({ id: s.id, name: s.name, icon: s.icon ?? null })));
             const r = await runtime.preparar({ ...pedidoDeSessao(conferido.manifesto), escolha: 'completo' });
             if (!r.ok) return r.codigo === 'CANCELADO' ? 'CANCELADO' : (r.mensagem ?? 'A composição não pôde ser preparada.');
             return null;
@@ -144,6 +170,24 @@ export function criarAdaptadorCenas({ servico, abrirSaida, registrarNaMesa, remo
         preparar,
         remotoAtivo: remoto,
         escolha: escolhaDaCena,
+        /**
+         * Toca o pacote preparado da cena; a sessão troca a composição anterior só depois de a nova estar agendada.
+         * @param {any} cena @param {Record<string, any> | null} faixaReserva
+         */
+        iniciar: (cena, faixaReserva) => runtime.iniciar({
+            referencia: { ...cena.adaptativa, modo: 'completo' }, faixaReserva, nome: cena.name,
+            ...(cena.adaptativa.estadoInicial ? { estadoId: cena.adaptativa.estadoInicial } : {}),
+        }),
+        /** @param {{ ms: number }} p */
+        parar: (p) => runtime.parar(p),
+        /** @param {string} publicacaoId */
+        tocandoPublicacao: (publicacaoId) => runtime.referencia()?.publicacaoId === publicacaoId,
+        /** @param {any | null} cena */
+        definirReserva(cena) {
+            runtime.definirReserva(cena ? {
+                referencia: { ...cena.adaptativa, modo: 'reserva' }, nome: cena.name, estados: rotulos.get(texto(chaveDe(cena))) ?? [],
+            } : null);
+        },
         /** @param {() => void} fn @returns {() => void} */
         aoMudarPreparo(fn) {
             aoMudarPreparo.add(fn);

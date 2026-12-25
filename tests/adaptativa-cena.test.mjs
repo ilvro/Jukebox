@@ -34,8 +34,8 @@ const { criarServicoPublicacoes } = await import('../studio/publicacao.js');
 const { criarIntegracaoBiblioteca, idDaCenaPublicada } = await import('../studio/integracao.js');
 const { criarBibliotecaNavegador, criarCenasNavegador } = await import('../studio/biblioteca-navegador.js');
 const { clearSongStateRegistryForTests } = await import('../song-state.mjs');
-const { obterCena, registrarCenaIntegrada, registrarCenasAdaptativas, estadoDaCena } = await import('../scenes.js');
-const { pedidoDeProntidao } = await import('../mesa.js');
+const { obterCena, registrarCenaIntegrada, registrarCenasAdaptativas, estadoDaCena, activateSceneById, getActiveSceneId, migrarCenaParaReserva, clearActiveScene } = await import('../scenes.js');
+const { pedidoDeProntidao, pedidoDeCena, pedidoDeParar } = await import('../mesa.js');
 const { publicarComposicao } = await import('../adaptativa/publicacao.js');
 const { criarAdaptadorCenas } = await import('../adaptativa/runtime-navegador.js');
 const { prontidaoAdaptativa, decidirAtivacaoAdaptativa, TEXTOS_CENA_ADAPTATIVA: T } = await import('../adaptativa/cena.mjs');
@@ -48,7 +48,8 @@ const pcm = pcmCurto();
 const obterPcm = async (/** @type {string} */ hash) => pcm.get(hash);
 
 /** Publica a composição curta e liga o adaptador com um contexto falso na taxa do pacote. */
-async function montar({ falharCanal = false, remoto = false } = {}) {
+async function montar({ falharCanal = false, remoto = false, suspenso = false } = {}) {
+    clearActiveScene();
     clearSongStateRegistryForTests();
     limparFontesDeSessaoParaTestes();
     const repositorio = criarRepositorioStudio({ armazenamento: criarArmazenamentoMemoria() });
@@ -59,10 +60,11 @@ async function montar({ falharCanal = false, remoto = false } = {}) {
     const [primeiro] = /** @type {any} */ (pub).manifesto.adaptativa.channels;
     const servicoVisto = falharCanal ? { ...servico, obterArquivoAdaptativo: async (h) => (h === primeiro.hash ? null : servico.obterArquivoAdaptativo(h)) } : servico;
     const ctx = criarContextoFalso({ sampleRate: TAXA_CURTA });
+    if (suspenso) ctx.state = 'suspended';
     const estado = { remoto };
     const adaptador = criarAdaptadorCenas({
         servico: /** @type {any} */ (servicoVisto), abrirSaida: () => ({ contexto: ctx, entrada: ctx.destination }), remotoAtivo: () => estado.remoto,
-        agendarRepeticao: () => () => {},
+        agendarRepeticao: () => () => {}, esperar: async () => {},
     });
     const soltar = registrarCenasAdaptativas(adaptador);
     const cenaId = idDaCenaPublicada('pub-viva');
@@ -70,8 +72,9 @@ async function montar({ falharCanal = false, remoto = false } = {}) {
     const cena = obterCena(cenaId);
     registrarCenaIntegrada({ ...cena, adaptativa: { ...cena.adaptativa, modo: 'completo' } });
     const ref = { app: 'jukebox', tipo: 'cena-sonora', id: cenaId };
-    const fim = () => { soltar(); adaptador.descartar(); };
-    return { servico, adaptador, cenaId, ref, ctx, estado, fim };
+    const fim = () => { clearActiveScene(); soltar(); adaptador.descartar(); };
+    const soando = () => ctx.log.fontes.filter((f) => f.fim === null).length;
+    return { servico, integracao, adaptador, cenaId, ref, ctx, estado, fim, soando };
 }
 
 /** Espera o preparo em segundo plano terminar. */
@@ -138,4 +141,115 @@ test('MA12a: sem o adaptador (boot ainda não ligou), o modo completo conta como
     const m = await montar();
     m.fim();
     assert.equal(estadoDaCena(m.cenaId).faltando, 1);
+});
+
+const pausa = () => new Promise((r) => setTimeout(r, 5));
+
+test('MA12b: pedido da Mesa antes do preparo recusa com motivo e prepara sem tocar; depois toca o pacote', async () => {
+    const m = await montar();
+    const antes = pedidoDeCena({ ref: m.ref }, { app: 'mesa' });
+    assert.deepEqual(antes, { ok: false, motivo: A.PREPARANDO });
+    assert.equal(m.adaptador.classificar(obterCena(m.cenaId)).pacote, 'preparando');
+    await esperarPreparo(m);
+    assert.equal(m.soando(), 0, 'a conclusão do preparo não inicia som');
+    assert.equal(getActiveSceneId(), null);
+    assert.deepEqual(pedidoDeCena({ ref: m.ref }, { app: 'mesa' }), { ok: true });
+    await pausa();
+    assert.equal(getActiveSceneId(), m.cenaId);
+    assert.ok(m.soando() > 0);
+    assert.equal(m.adaptador.runtime.modoAtual(), 'completo');
+    // parar pela Mesa: nada fica soando
+    assert.deepEqual(await pedidoDeParar({ ms: 0 }), { ok: true });
+    assert.equal(m.soando(), 0);
+    assert.equal(getActiveSceneId(), null);
+    m.fim();
+});
+
+test('MA12b: o Atlas, que ignora recusas, recebe a reserva enquanto o pacote prepara; nunca os dois juntos', async () => {
+    const m = await montar();
+    const r = pedidoDeCena({ ref: m.ref }, { app: 'atlas' });
+    assert.equal(r.ok, true);
+    await pausa();
+    assert.equal(m.adaptador.runtime.modoAtual(), 'reserva');
+    assert.equal(m.soando(), 0, 'o pacote não toca junto com a reserva');
+    m.fim();
+});
+
+test('MA12b: ativação local prepara e toca; outra ativação no meio cancela o preparo velho', async () => {
+    let m = await montar();
+    assert.equal(activateSceneById(m.cenaId, { chamador: 'local' }).ok, true);
+    await esperarPreparo(m);
+    await pausa();
+    assert.equal(getActiveSceneId(), m.cenaId);
+    assert.ok(m.soando() > 0);
+    m.fim();
+
+    m = await montar();
+    activateSceneById(m.cenaId, { chamador: 'local' });
+    // antes de terminar o preparo, o operador para tudo
+    clearActiveScene();
+    await esperarPreparo(m);
+    await pausa();
+    assert.equal(m.soando(), 0, 'o preparo concluído de uma ativação substituída não toca');
+    assert.equal(getActiveSceneId(), null);
+    m.fim();
+});
+
+test('MA12b: áudio bloqueado deixa a cena anterior e um erro claro, sem dupla reprodução', async () => {
+    const m = await montar({ suspenso: true });
+    await m.adaptador.preparar(obterCena(m.cenaId));
+    assert.equal(registrarCenaIntegrada({ id: 'cena-antiga', name: 'Antiga', tracks: [{ title: 'Nada' }] }).ok, true);
+    const r = pedidoDeCena({ ref: m.ref }, { app: 'mesa' });
+    assert.equal(r.ok, true, 'a resposta sai na hora');
+    await pausa();
+    assert.equal(m.soando(), 0);
+    assert.equal(getActiveSceneId(), null, 'volta à cena anterior (nenhuma)');
+    m.fim();
+});
+
+test('MA12b: nova versão publicada com a cena tocando não troca a execução até a próxima ativação', async () => {
+    const m = await montar();
+    await esperarPreparo(m);
+    pedidoDeCena({ ref: m.ref }, { app: 'mesa' });
+    await pausa();
+    assert.equal(m.adaptador.runtime.referencia()?.versao, 1);
+    const outro = projetoCurto({ revision: 2 });
+    outro.extensions.adaptativa.data.states[0].gains.ambiente = 0.9;
+    const v2 = await publicarComposicao({ servico: m.servico, integracao: m.integracao, projeto: outro, nome: 'Taverna Viva', reserva: { stateId: 'calmo' }, publicacaoId: 'pub-viva', obterPcm });
+    assert.ok(v2.ok);
+    assert.equal(obterCena(m.cenaId).adaptativa.versao, 2);
+    assert.equal(m.adaptador.runtime.referencia()?.versao, 1, 'a revisão em execução fica até a troca explícita');
+    assert.notEqual(m.adaptador.classificar(obterCena(m.cenaId)).pacote, 'pronto', 'a versão nova ainda precisa ser preparada');
+    await esperarPreparo(m);
+    assert.equal(m.adaptador.runtime.referencia()?.versao, 1, 'preparar a nova não mexe na que toca');
+    assert.ok(m.soando() > 0);
+    m.fim();
+});
+
+test('MA12b: pacote com canal faltando recusa a ativação completa com o motivo e não toca nada', async () => {
+    const m = await montar({ falharCanal: true });
+    await m.adaptador.preparar(obterCena(m.cenaId));
+    const r = pedidoDeCena({ ref: m.ref }, { app: 'atlas' });
+    assert.equal(r.ok, false);
+    assert.match(r.motivo, /Falta o áudio.*escolha o modo reserva/);
+    await pausa();
+    assert.equal(m.soando(), 0);
+    assert.equal(m.adaptador.runtime.modoAtual(), null);
+    m.fim();
+});
+
+test('MA12b: migrar para a reserva para o pacote antes de a reserva entrar', async () => {
+    const m = await montar();
+    await esperarPreparo(m);
+    pedidoDeCena({ ref: m.ref }, { app: 'mesa' });
+    await pausa();
+    assert.equal(m.adaptador.runtime.modoAtual(), 'completo');
+    assert.equal(migrarCenaParaReserva().ok, true);
+    await pausa();
+    assert.equal(m.soando(), 0, 'o pacote saiu');
+    assert.equal(m.adaptador.runtime.modoAtual(), 'reserva');
+    assert.equal(getActiveSceneId(), m.cenaId);
+    clearActiveScene();
+    assert.equal(m.adaptador.runtime.modoAtual(), null, 'parar a cena tira o modo reserva do cartão');
+    m.fim();
 });

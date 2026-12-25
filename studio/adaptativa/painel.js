@@ -8,6 +8,7 @@ import { criarSecaoCamadas } from './camadas.js';
 import { criarSecaoMatriz } from './matriz.js';
 import { criarSecaoComposicao } from './composicao.js';
 import { criarSecaoTransicoes } from './transicoes.js';
+import { criarSecaoPublicar } from './publicar.js';
 import { criarEnsaioAdaptativo } from './ensaio.js';
 import { criarFontesPcmDeMidias } from '../transporte.js';
 
@@ -27,6 +28,7 @@ import { criarFontesPcmDeMidias } from '../transporte.js';
  * @property {ReturnType<typeof criarEnsaioAdaptativo> | null} [ensaio] Ensaio injetado (testes); sem ele, é criado de `escuta` + `registroMidias`.
  * @property {any} [escuta] Escuta privada do Studio.
  * @property {any} [registroMidias] Registro de mídias (PCM decodificado).
+ * @property {() => Promise<{ servico: any, integracao: any }>} [obterCatalogo] Publicações (testes); sem ele, a instância única do Jukebox.
  */
 
 /**
@@ -55,6 +57,7 @@ export function montarPainelAdaptativa(opcoes) {
     const slotMatriz = el('div');
     const slotComposicao = el('div');
     const slotTransicoes = el('div');
+    const slotPublicar = el('div');
     /** Solo de camadas: monitoração privada do ensaio, nunca vai ao documento. @type {Set<string>} */
     const solo = new Set();
     const ensaio = opcoes.ensaio !== undefined ? opcoes.ensaio
@@ -112,6 +115,10 @@ export function montarPainelAdaptativa(opcoes) {
     const base = { signal, executar, somenteLeitura, mensagem: opcoes.mensagem, obterProjeto: () => projeto, gerarId: opcoes.gerarId, nova: () => renderizar() };
     const composicao = criarSecaoComposicao({ ...base, host: slotComposicao, obterSelecaoRegua: opcoes.obterSelecaoRegua });
     const transicoes = criarSecaoTransicoes({ ...base, host: slotTransicoes });
+    const publicar = criarSecaoPublicar({
+        host: slotPublicar, signal, somenteLeitura, mensagem: opcoes.mensagem, obterProjeto: () => projeto, decodificar: opcoes.decodificar,
+        ...(opcoes.obterCatalogo ? { obterCatalogo: opcoes.obterCatalogo } : {}),
+    });
 
     function renderizar() {
         raiz.textContent = '';
@@ -144,6 +151,8 @@ export function montarPainelAdaptativa(opcoes) {
             composicao.renderizar(projeto, leitura.envelope.data);
             raiz.appendChild(slotTransicoes);
             transicoes.renderizar(projeto, leitura.envelope.data, publicacao);
+            raiz.appendChild(slotPublicar);
+            publicar.renderizar(leitura.envelope.data, publicacao);
         }
     }
     renderizar();

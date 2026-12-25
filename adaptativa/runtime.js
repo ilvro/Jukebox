@@ -41,6 +41,8 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
     /** @type {Set<{ aoMudar?: () => void, aoTique?: () => void }>} */
     const inscritos = new Set();
     let tokenFade = 0;
+    /** Inícios esperando o navegador liberar o áudio: um "parar" global precisa cancelá-los. */
+    let iniciando = 0;
     let descartado = false;
 
     function abrirSaidaComGanho() {
@@ -89,7 +91,8 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
      */
     async function parar({ ms = 0 } = {}) {
         const meu = ++tokenFade;
-        if (!tocando()) { atual = null; return; }
+        // Sem nada tocando, `sessao.parar` ainda invalida um início pendente.
+        if (!tocando()) { sessao.parar(); atual = null; return; }
         if (ms > 0 && saida) {
             const t = saida.contexto.currentTime;
             const g = saida.ganho.gain;
@@ -107,7 +110,7 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
 
     const soltarFonte = registrarFonteDeSessao({
         id: 'adaptativa',
-        tocando,
+        tocando: () => tocando() || iniciando > 0,
         parar: (p) => parar(p),
         capturar: () => (atual ? { adaptativa: { ...atual.referencia, modo: 'completo' }, faixa: atual.faixaReserva } : null),
     });
@@ -136,7 +139,8 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
             tokenFade += 1;
             restaurarGanho();
             const novo = sessao.estado().pronta !== null;
-            const r = await sessao.iniciar(estadoId ? { estadoId } : {});
+            iniciando += 1;
+            const r = await sessao.iniciar(estadoId ? { estadoId } : {}).finally(() => { iniciando -= 1; });
             if (r.ok) {
                 atual = { referencia, faixaReserva, nome, estados: novo || !atual ? rotulosProntos : atual.estados };
                 reserva = null;

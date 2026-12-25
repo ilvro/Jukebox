@@ -11,7 +11,7 @@ import { montarCena } from './scene-build.js';
 import { decidirAtalhoBiblioteca } from './superficie.mjs';
 import { identidadeDePublicacao, resolverFaixaDeCena } from './studio/resolucao-cena.mjs';
 import { capturarFontesDeSessao, pararFontesDeSessao } from './mixing/fonte-sessao.mjs';
-import { ehCenaAdaptativa, escolhaDaCena, ehFaixaDaReserva, prontidaoAdaptativa } from './adaptativa/cena.mjs';
+import { decidirAtivacaoAdaptativa, ehCenaAdaptativa, escolhaDaCena, ehFaixaDaReserva, prontidaoAdaptativa, TEXTOS_CENA_ADAPTATIVA } from './adaptativa/cena.mjs';
 import { getFadeDuration } from './settings.js';
 
 const SCENE_STORAGE_KEY = 'jukebox-scenes-v1';
@@ -289,10 +289,19 @@ function countMissingTracks(scene) {
  *   preparar: (cena: any) => Promise<void>,
  *   remotoAtivo: () => boolean,
  *   aoMudarPreparo?: (fn: () => void) => () => void,
+ *   iniciar?: (cena: any, faixaReserva: any) => Promise<{ ok: boolean, codigo?: string, mensagem?: string }>,
+ *   parar?: (p: { ms: number }) => Promise<void>,
+ *   tocandoPublicacao?: (publicacaoId: string) => boolean,
+ *   definirReserva?: (cena: any | null) => void,
  * }} AdaptadorCenasAdaptativas
  */
 /** @type {AdaptadorCenasAdaptativas | null} */
 let adaptativas = null;
+/** Cada ativação ou parada invalida a ativação adaptativa que ainda espera preparo ou áudio. */
+let tokenAtivacao = 0;
+/** Cena adaptativa tocando pela reserva (faixa comum), para o cartão mostrar a limitação. */
+/** @type {string | null} */
+let cenaNaReserva = null;
 /** @type {(() => void) | null} */
 let soltarPreparo = null;
 
@@ -322,6 +331,108 @@ function prontidaoDaCena(scene) {
         total: scene.tracks.length, faltandoConvencional: countMissingTracks(scene),
         reservaPronta: Boolean(reserva && resolveSceneTrack(reserva)), escolha, remoto, pacote, motivoFalha: motivo,
     });
+}
+
+/**
+ * Ativa a cena adaptativa no modo decidido (`decidirAtivacaoAdaptativa`). Responde na hora; o pacote começa a tocar
+ * quando o navegador libera o áudio, e só então as faixas da cena anterior saem. Falha deixa a cena anterior tocando.
+ * @param {any} scene @param {{ chamador: string | null, forcarModo?: 'completo' | 'reserva' }} opcoes
+ * @returns {{ ok: boolean, motivo?: string, aviso?: string, faltando: number }}
+ */
+function ativarAdaptativa(scene, { chamador, forcarModo }) {
+    const reserva = scene.tracks.find(ehFaixaDaReserva(scene));
+    const { pacote, motivo } = adaptativas?.classificar(scene) ?? { pacote: 'nao-carregado', motivo: null };
+    const d = decidirAtivacaoAdaptativa({
+        escolha: forcarModo ?? escolhaDaCena(scene), remoto: adaptativas?.remotoAtivo() ?? false, pacote, motivoFalha: motivo,
+        reservaPronta: Boolean(reserva && resolveSceneTrack(reserva)), chamador,
+    });
+    if (d.acao === 'recusar') {
+        if (d.preparar) void adaptativas?.preparar(scene);
+        return { ok: false, motivo: d.motivo, faltando: prontidaoDaCena(scene).faltando };
+    }
+    if (d.acao === 'reserva') {
+        const token = ++tokenAtivacao;
+        const entrar = () => {
+            if (token !== tokenAtivacao) return;
+            ativarConvencional(scene);
+            cenaNaReserva = scene.id;
+            adaptativas?.definirReserva?.(scene);
+            if (d.aviso) showSceneToast(d.aviso);
+        };
+        // O pacote da mesma composição sai inteiro antes da reserva entrar: nunca os dois juntos.
+        if (adaptativas?.tocandoPublicacao?.(scene.adaptativa.publicacaoId)) void adaptativas.parar?.({ ms: getFadeDuration() * 1000 }).then(entrar);
+        else entrar();
+        return { ok: true, ...(d.aviso ? { aviso: d.aviso } : {}), faltando: countMissingTracks(scene) };
+    }
+    if (!adaptativas?.iniciar) return { ok: false, motivo: TEXTOS_CENA_ADAPTATIVA.NAO_CARREGADO, faltando: prontidaoDaCena(scene).faltando };
+    const token = ++tokenAtivacao;
+    if (d.acao === 'preparar-e-iniciar') {
+        showSceneToast(TEXTOS_CENA_ADAPTATIVA.PREPARANDO_LOCAL);
+        void adaptativas.preparar(scene).then(() => {
+            if (token !== tokenAtivacao || !adaptativas) return;
+            const c = adaptativas.classificar(scene);
+            if (c.pacote === 'pronto') iniciarCompleto(scene, token);
+            else showSceneToast(c.motivo ?? TEXTOS_CENA_ADAPTATIVA.NAO_CARREGADO, true);
+        });
+        return { ok: true, faltando: 0 };
+    }
+    iniciarCompleto(scene, token);
+    return { ok: true, faltando: 0 };
+}
+
+/** @param {any} scene @param {number} token */
+function iniciarCompleto(scene, token) {
+    const adaptador = /** @type {AdaptadorCenasAdaptativas} */ (adaptativas);
+    const ehReserva = ehFaixaDaReserva(scene);
+    const companheiras = scene.tracks
+        .filter(track => !ehReserva(track))
+        .map(track => ({ track, state: resolveSceneTrack(track) }))
+        .filter(entry => entry.state);
+    const anterior = activeSceneId;
+    activeSceneId = scene.id;
+    renderScenes();
+    announceActiveScene();
+    void /** @type {NonNullable<AdaptadorCenasAdaptativas['iniciar']>} */ (adaptador.iniciar)(scene, scene.tracks.find(ehReserva) ?? null).then(r => {
+        if (token !== tokenAtivacao) return;
+        if (!r.ok) {
+            // A cena anterior nunca parou: volta a ser a ativa.
+            if (activeSceneId === scene.id) {
+                activeSceneId = anterior;
+                renderScenes();
+                announceActiveScene();
+            }
+            if (r.codigo !== 'CANCELADO') showSceneToast(r.mensagem ?? 'A composição não começou.', true);
+            return;
+        }
+        const alvo = new Set(companheiras.map(entry => entry.state.id));
+        getAllSongStates().forEach(state => {
+            if (alvo.has(state.id) || state.pinnedAcrossScenes) return;
+            if (state.status === 'playing' && !state.audio?.paused) fadeOut(state.id);
+            else if (state.status === 'player-paused') stopSong(state.id);
+        });
+        companheiras.forEach(({ track, state }) => {
+            configureSongForScene(state.id, track);
+            fadeIn(state.id);
+        });
+        showSceneToast(`Cena “${scene.name}” ativada.`);
+    });
+}
+
+/** Mostra um aviso no painel de cenas (o cartão da composição usa). @param {string} texto @param {boolean} [erro] */
+export function mostrarAvisoDeCena(texto, erro = false) {
+    showSceneToast(texto, erro);
+}
+
+/** Para a cena ativa como o botão "Ativa" faz (em fade, conforme o modo dos atalhos). */
+export function desativarCenaAtiva() {
+    if (activeSceneId !== null) deactivateCurrentScene();
+}
+
+/** Troca a cena adaptativa ativa para a reserva, para todos ouvirem o mesmo (migração pedida pela mesa online). */
+export function migrarCenaParaReserva() {
+    const scene = scenes.find(candidate => candidate.id === activeSceneId);
+    if (!scene || !ehCenaAdaptativa(scene)) return { ok: false, motivo: 'Nenhuma cena adaptativa está ativa.' };
+    return ativarAdaptativa(scene, { chamador: 'local', forcarModo: 'reserva' });
 }
 
 /** @param {any} scene @param {'completo' | 'reserva'} modo */
@@ -463,7 +574,15 @@ function deleteScene(scene) {
         showInput: false,
         onConfirm: () => {
             scenes = scenes.filter(candidate => candidate.id !== scene.id);
-            if (activeSceneId === scene.id) activeSceneId = null;
+            if (activeSceneId === scene.id) {
+                // A publicação continua guardada; só a composição desta cena para.
+                if (ehCenaAdaptativa(scene)) {
+                    tokenAtivacao += 1;
+                    void pararFontesDeSessao({ ms: getFadeDuration() * 1000 });
+                }
+                activeSceneId = null;
+                announceActiveScene();
+            }
             saveScenes();
             renderScenes();
         }
@@ -481,6 +600,7 @@ export function getActiveSceneId() {
 }
 
 export function clearActiveScene() {
+    tokenAtivacao += 1;
     if (activeSceneId !== null) {
         activeSceneId = null;
         announceActiveScene();
@@ -489,6 +609,10 @@ export function clearActiveScene() {
 }
 
 function announceActiveScene() {
+    if (cenaNaReserva !== null && cenaNaReserva !== activeSceneId) {
+        cenaNaReserva = null;
+        adaptativas?.definirReserva?.(null);
+    }
     document.dispatchEvent(new CustomEvent('sceneActivated', { detail: { id: activeSceneId } }));
 }
 
@@ -519,6 +643,7 @@ export function activateSceneById(id, opcoes = {}) {
     if (!scene) return { ok: false, motivo: 'Cena não encontrada neste Jukebox.', faltando: 0 };
     if (activeSceneId === scene.id) return { ok: true, faltando: 0 };
     if (!scene.tracks || scene.tracks.length === 0) return { ok: false, motivo: 'A cena não tem faixas salvas.', faltando: 0 };
+    if (ehCenaAdaptativa(scene)) return ativarAdaptativa(scene, { chamador: opcoes.chamador ?? null });
     const faltando = countMissingTracks(scene);
     if (faltando === scene.tracks.length) return { ok: false, motivo: 'Nenhuma faixa desta cena está carregada no Jukebox.', faltando };
     activateScene(scene);
@@ -528,6 +653,7 @@ export function activateSceneById(id, opcoes = {}) {
 }
 
 function deactivateCurrentScene() {
+    tokenAtivacao += 1;
     const mode = getCurrentHotkeyMode();
     void pararFontesDeSessao({ ms: mode === 'fade' ? getFadeDuration() * 1000 : 0 });
     getAllSongStates().forEach(state => {
@@ -563,6 +689,17 @@ function activateScene(scene) {
         return;
     }
 
+    if (ehCenaAdaptativa(scene)) {
+        const r = ativarAdaptativa(scene, { chamador: 'local' });
+        if (!r.ok && r.motivo) showSceneToast(r.motivo, true);
+        return;
+    }
+    tokenAtivacao += 1;
+    ativarConvencional(scene);
+}
+
+/** Ativa a cena pelas faixas do player (inclusive a reserva de uma cena adaptativa). */
+function ativarConvencional(scene) {
     const resolvedTracks = scene.tracks
         .map(track => ({ track, state: resolveSceneTrack(track) }))
         .filter(entry => entry.state);
@@ -738,6 +875,7 @@ document.addEventListener('jukeboxPanelOpened', event => {
     if (event.detail !== 'scenes') closeScenePanel();
 });
 const clearActiveSceneOnStop = () => {
+    tokenAtivacao += 1;
     if (activeSceneId !== null) {
         activeSceneId = null;
         announceActiveScene();

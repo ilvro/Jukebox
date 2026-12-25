@@ -12,6 +12,7 @@ import { getMasterVolume } from './mixing/audio-context.js';
 import { estadoDaFaixa } from './mixing/motor.js';
 import { atenderArquivo, criarIndice, criarOuvinte, criarPublicador, montarEfeito, montarMix } from './mix.mjs';
 import { cenaDoMix, mudancaDeOuvinte } from './adaptativa/compatibilidade.mjs';
+import { haFonteDeSessaoTocando } from './mixing/fonte-sessao.mjs';
 
 const CHAVE_CAMPANHA_ATIVA = 'mesa:campanha-ativa';
 /** Refs (`app/tipo/id`) de todas as cenas e efeitos que este Jukebox já viu. Fora daqui é novo: entra na campanha ativa. */
@@ -347,7 +348,8 @@ export function contextoDaPonte() {
             if (!r.ok) return r;
             await esperar(400);
             // A rejeição de `play()` é engolida no player: sem nada tocando logo depois, foi o autoplay bloqueado.
-            const tocando = getAllSongStates().some(s => s.audio && !s.audio.paused);
+            // A composição adaptativa toca no mestre, sem elemento de áudio.
+            const tocando = getAllSongStates().some(s => s.audio && !s.audio.paused) || haFonteDeSessaoTocando();
             return tocando ? r : { ok: true, bloqueado: true };
         },
         async tocarEfeito(/** @type {string} */ slug) {

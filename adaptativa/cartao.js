@@ -30,9 +30,11 @@ function el(tag, classe, texto) {
  *   remotoAtivo?: () => boolean,
  *   mensagem?: (texto: string, erro?: boolean) => void,
  *   pararReserva?: () => void,
- * }} p `pararReserva`: no modo reserva, "Encerrar" para a cena (a reserva é uma faixa comum).
+ *   migrar?: (() => void) | null,
+ * }} p `pararReserva`: no modo reserva, "Encerrar" para a cena (a reserva é uma faixa comum). `migrar`: com ouvinte
+ *   remoto e o pacote tocando, troca para a reserva (pedido visível, nunca automático).
  */
-export function montarCartaoAdaptativo({ ancora, runtime, storage = globalThis.localStorage ?? null, remotoAtivo = () => false, mensagem = () => {}, pararReserva = () => {} }) {
+export function montarCartaoAdaptativo({ ancora, runtime, storage = globalThis.localStorage ?? null, remotoAtivo = () => false, mensagem = () => {}, pararReserva = () => {}, migrar = null }) {
     const raiz = el('section', 'scene-adaptativa');
     raiz.setAttribute('aria-label', 'Composição adaptativa');
     raiz.hidden = true;
@@ -99,7 +101,14 @@ export function montarCartaoAdaptativo({ ancora, runtime, storage = globalThis.l
         contagem = el('p', 'scene-adaptativa__contagem', m.contagem);
         contagem.setAttribute('aria-hidden', 'true');
         raiz.appendChild(contagem);
-        if (m.aviso) raiz.appendChild(el('p', 'scene-adaptativa__aviso', m.aviso));
+        if (m.aviso) {
+            raiz.appendChild(el('p', 'scene-adaptativa__aviso', m.aviso));
+            if (migrar) {
+                const linha = el('div', 'scene-adaptativa__acoes');
+                botao(linha, 'Tocar a reserva para todos', () => migrar());
+                raiz.appendChild(linha);
+            }
+        }
 
         const estados = el('div', 'scene-adaptativa__estados');
         estados.setAttribute('role', 'group');
