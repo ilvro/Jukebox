@@ -29,9 +29,17 @@ const esperarPadrao = (ms) => new Promise((r) => setTimeout(r, ms));
 export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepeticao, esperar = esperarPadrao, aoMudar, aoTique, registrarNaMesa, aoMudarOuvinte }) {
     /** @type {{ contexto: any, entrada: any, ganho: any } | null} */
     let saida = null;
-    /** O que toca agora: a referência da cena e a faixa da reserva, para "Salvar mix atual". */
-    /** @type {{ referencia: ReferenciaAdaptativa, faixaReserva: Record<string, any> | null } | null} */
+    /** @typedef {{ id: string, name: string, icon?: string | null }} Rotulo */
+    /** O que toca agora: a referência da cena, a faixa da reserva (para "Salvar mix atual") e os nomes para o cartão. */
+    /** @type {{ referencia: ReferenciaAdaptativa, faixaReserva: Record<string, any> | null, nome: string, estados: Rotulo[] } | null} */
     let atual = null;
+    /** A cena adaptativa tocando pela reserva (faixa comum do player), escolhida ou imposta pela mesa online. */
+    /** @type {{ referencia: ReferenciaAdaptativa, nome: string, estados: Rotulo[] } | null} */
+    let reserva = null;
+    /** @type {Rotulo[]} */
+    let rotulosProntos = [];
+    /** @type {Set<{ aoMudar?: () => void, aoTique?: () => void }>} */
+    const inscritos = new Set();
     let tokenFade = 0;
     let descartado = false;
 
@@ -54,10 +62,16 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
         saida.ganho.gain.setValueAtTime(1, t);
     }
 
-    const avisar = () => { try { aoMudar?.(); } catch { /* a interface não quebra o áudio */ } };
+    /** @param {'aoMudar' | 'aoTique'} qual */
+    const avisarTodos = (qual) => {
+        for (const fn of [qual === 'aoMudar' ? aoMudar : aoTique, ...[...inscritos].map((i) => i[qual])]) {
+            try { fn?.(); } catch { /* a interface não quebra o áudio */ }
+        }
+    };
+    const avisar = () => avisarTodos('aoMudar');
 
     const sessao = criarSessaoAdaptativa({
-        abrirSaida: abrirSaidaComGanho, preparador, agendarRepeticao, aoTique,
+        abrirSaida: abrirSaidaComGanho, preparador, agendarRepeticao, aoTique: () => avisarTodos('aoTique'),
         aoMudar: () => {
             // A música chegou ao fim sozinha (saída) ou o navegador fechou o áudio: nada mais toca.
             if (atual && !FASES_COM_SOM.has(sessao.estado().ativa?.fase ?? 'parado')) atual = null;
@@ -98,28 +112,57 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
         capturar: () => (atual ? { adaptativa: { ...atual.referencia, modo: 'completo' }, faixa: atual.faixaReserva } : null),
     });
 
-    const modoAtual = () => (atual && tocando() ? /** @type {const} */ ('completo') : null);
+    /** @returns {'completo' | 'reserva' | null} */
+    const modoAtual = () => (atual && tocando() ? 'completo' : reserva ? 'reserva' : null);
     const soltarMesa = registrarNaMesa?.({
         modoAtual,
-        escolha: () => atual?.referencia.modo ?? null,
+        escolha: () => (atual ?? reserva)?.referencia.modo ?? null,
         aoMudarOuvinte: (m) => { try { aoMudarOuvinte?.(m); } catch { /* idem */ } },
     }) ?? (() => {});
 
     return {
         /** @param {Parameters<ReturnType<typeof criarSessaoAdaptativa>['preparar']>[0]} pedido */
-        preparar: (pedido) => sessao.preparar(pedido),
+        async preparar(pedido) {
+            const r = await sessao.preparar(pedido);
+            if (r.ok && r.modo === 'completo') rotulosProntos = pedido.dados.states.map((s) => ({ id: s.id, name: s.name, icon: s.icon ?? null }));
+            return r;
+        },
         /**
          * Toca o pacote preparado no lugar do que tocava. Um fade de saída em curso é desfeito.
-         * @param {{ referencia: ReferenciaAdaptativa, faixaReserva?: Record<string, any> | null, estadoId?: string }} p
+         * @param {{ referencia: ReferenciaAdaptativa, faixaReserva?: Record<string, any> | null, nome?: string, estadoId?: string }} p
          */
-        async iniciar({ referencia, faixaReserva = null, estadoId }) {
+        async iniciar({ referencia, faixaReserva = null, nome = '', estadoId }) {
             if (descartado) return { ok: /** @type {const} */ (false), codigo: 'DESCARTADA', mensagem: 'A composição foi descartada.' };
             tokenFade += 1;
             restaurarGanho();
+            const novo = sessao.estado().pronta !== null;
             const r = await sessao.iniciar(estadoId ? { estadoId } : {});
-            if (r.ok) atual = { referencia, faixaReserva };
+            if (r.ok) {
+                atual = { referencia, faixaReserva, nome, estados: novo || !atual ? rotulosProntos : atual.estados };
+                reserva = null;
+            }
             avisar();
             return r;
+        },
+        /**
+         * A cena adaptativa passou a tocar (ou deixou de tocar) pela reserva, uma faixa comum: o cartão mostra a
+         * limitação e a mesa online anuncia a cena.
+         * @param {{ referencia: ReferenciaAdaptativa, nome: string, estados?: Rotulo[] } | null} r
+         */
+        definirReserva(r) {
+            reserva = r ? { referencia: r.referencia, nome: r.nome, estados: r.estados ?? [] } : null;
+            avisar();
+        },
+        /** O que o cartão mostra: nome, modo e estados da composição em uso, ou `null`. */
+        composicao() {
+            if (atual && tocando()) return { nome: atual.nome, modo: /** @type {const} */ ('completo'), referencia: atual.referencia, estados: atual.estados };
+            if (reserva) return { nome: reserva.nome, modo: /** @type {const} */ ('reserva'), referencia: reserva.referencia, estados: reserva.estados };
+            return null;
+        },
+        /** @param {{ aoMudar?: () => void, aoTique?: () => void }} ouvinte @returns {() => void} */
+        inscrever(ouvinte) {
+            inscritos.add(ouvinte);
+            return () => { inscritos.delete(ouvinte); };
         },
         parar,
         pausar: () => sessao.pausar(),
@@ -143,6 +186,8 @@ export function criarRuntimeAdaptativo({ abrirSaida, preparador, agendarRepetica
             saida?.ganho.disconnect();
             saida = null;
             atual = null;
+            reserva = null;
+            inscritos.clear();
         },
     };
 }

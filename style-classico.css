@@ -3134,3 +3134,118 @@ html[data-casca="1"] .settings-bg-embutido {
     z-index: 70;
     min-width: 195px;
 }
+
+/* Composição adaptativa no painel de cenas (adaptativa/cartao.js) */
+.scene-adaptativa {
+    display: grid;
+    gap: 8px;
+    margin: 4px 0 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--linha);
+    border-bottom: 1px solid var(--linha);
+}
+
+.scene-adaptativa[hidden] {
+    display: none;
+}
+
+.scene-adaptativa__cab {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.scene-adaptativa__nome {
+    color: var(--acento-claro, var(--acento));
+    font-size: 16px;
+    font-weight: normal;
+}
+
+.scene-adaptativa__modo,
+.scene-adaptativa__contagem,
+.scene-adaptativa__dica {
+    margin: 0;
+    color: var(--sutil);
+    font-size: 12.5px;
+}
+
+.scene-adaptativa__status,
+.scene-adaptativa__limite,
+.scene-adaptativa__aviso {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.4;
+}
+
+.scene-adaptativa__limite,
+.scene-adaptativa__aviso {
+    color: var(--aviso-quente);
+}
+
+.scene-adaptativa__estados,
+.scene-adaptativa__acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+
+.scene-adaptativa button {
+    padding: 2px 0;
+    color: var(--texto);
+    font-size: 14px;
+    background: linear-gradient(var(--texto), var(--texto)) 0 100% / 0 1px no-repeat;
+    transition: background-size var(--tempo-medio) var(--curva), color var(--tempo-medio);
+}
+
+.scene-adaptativa button:hover:not(:disabled) {
+    background-size: 100% 1px;
+}
+
+.scene-adaptativa button:disabled {
+    color: var(--sutil);
+    cursor: default;
+}
+
+.scene-adaptativa__estado.is-atual {
+    color: var(--acento-claro, var(--acento));
+    background-image: linear-gradient(var(--acento), var(--acento));
+    background-size: 100% 1px;
+}
+
+.scene-adaptativa__estado.is-pendente {
+    background-image: linear-gradient(var(--acento), var(--acento));
+    background-size: 100% 1px;
+    background-position: 0 100%;
+    text-decoration: underline dotted;
+}
+
+.scene-adaptativa__tecla {
+    margin-left: 2px;
+    padding: 0 4px;
+    border: 1px solid var(--linha);
+    color: var(--sutil);
+    font-family: inherit;
+    font-size: 11px;
+}
+
+.scene-adaptativa__atalhos summary {
+    color: var(--sutil);
+    font-size: 12.5px;
+    cursor: pointer;
+}
+
+.scene-adaptativa__atalho {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 4px;
+    font-size: 13px;
+}
+
+.scene-adaptativa__atalho input {
+    width: 2.2em;
+    text-align: center;
+    text-transform: uppercase;
+}
