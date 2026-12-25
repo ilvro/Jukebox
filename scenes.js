@@ -10,6 +10,8 @@ import { DEFAULT_SCENES } from './default-scenes.js';
 import { montarCena } from './scene-build.js';
 import { decidirAtalhoBiblioteca } from './superficie.mjs';
 import { identidadeDePublicacao, resolverFaixaDeCena } from './studio/resolucao-cena.mjs';
+import { capturarFontesDeSessao, pararFontesDeSessao } from './mixing/fonte-sessao.mjs';
+import { getFadeDuration } from './settings.js';
 
 const SCENE_STORAGE_KEY = 'jukebox-scenes-v1';
 
@@ -165,7 +167,21 @@ function getSongIdentity(state) {
     };
 }
 
-function captureCurrentMix() {
+/**
+ * O que "Salvar mix atual" guarda: as faixas que tocam e, se a composição adaptativa toca, a referência ao pacote com a
+ * faixa da reserva (uma vez só, mesmo que ela também esteja no player), para quem não conhece a extensão.
+ * @returns {{ tracks: any[], adaptativa: Record<string, any> | null }}
+ */
+export function captureCurrentMix() {
+    const tracks = captureCurrentTracks();
+    const [sessao] = capturarFontesDeSessao();
+    if (!sessao) return { tracks, adaptativa: null };
+    const pub = sessao.adaptativa.publicacaoId;
+    const semReserva = tracks.filter(t => t.publicacaoId !== pub);
+    return { tracks: sessao.faixa ? [structuredClone(sessao.faixa), ...semReserva] : semReserva, adaptativa: structuredClone(sessao.adaptativa) };
+}
+
+function captureCurrentTracks() {
     const active = getAllSongStates()
         .filter(state => {
             if (!state.audio) return false;
@@ -333,7 +349,7 @@ export function openDialog({ title, description, confirmText, name = '', placeho
 }
 
 function createScene() {
-    const tracks = captureCurrentMix();
+    const { tracks, adaptativa } = captureCurrentMix();
     if (tracks.length === 0) {
         showSceneToast('Não dá para salvar a cena: nenhuma música está tocando nem em Tocando agora.', true);
         return;
@@ -349,7 +365,8 @@ function createScene() {
                 name,
                 createdAt: Date.now(),
                 masterVolume: captureMasterVolume(),
-                tracks
+                tracks,
+                ...(adaptativa ? { adaptativa } : {})
             });
             saveScenes();
             renderScenes();
@@ -359,7 +376,7 @@ function createScene() {
 }
 
 function updateScene(scene) {
-    const tracks = captureCurrentMix();
+    const { tracks, adaptativa } = captureCurrentMix();
     if (tracks.length === 0) {
         showSceneToast(`Não dá para atualizar “${scene.name}”: nenhuma música está tocando nem em Tocando agora.`, true);
         return;
@@ -371,6 +388,8 @@ function updateScene(scene) {
         showInput: false,
         onConfirm: () => {
             scene.tracks = tracks;
+            if (adaptativa) scene.adaptativa = adaptativa;
+            else delete scene.adaptativa;
             scene.masterVolume = captureMasterVolume();
             scene.updatedAt = Date.now();
             saveScenes();
@@ -455,6 +474,7 @@ export function activateSceneById(id, opcoes = {}) {
 
 function deactivateCurrentScene() {
     const mode = getCurrentHotkeyMode();
+    void pararFontesDeSessao({ ms: mode === 'fade' ? getFadeDuration() * 1000 : 0 });
     getAllSongStates().forEach(state => {
         if (state.pinnedAcrossScenes) return;
         if (state.status === 'playing' && !state.audio?.paused) {
@@ -493,6 +513,8 @@ function activateScene(scene) {
         .filter(entry => entry.state);
     const targetSongIds = new Set(resolvedTracks.map(entry => entry.state.id));
 
+    // A composição adaptativa da cena anterior sai como as faixas dela, em fade.
+    void pararFontesDeSessao({ ms: getFadeDuration() * 1000 });
     getAllSongStates().forEach(state => {
         if (targetSongIds.has(state.id)) return;
         if (state.pinnedAcrossScenes) return;

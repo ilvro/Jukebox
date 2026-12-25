@@ -24,6 +24,7 @@ import {
     setMarkers
 } from './mixing/marcadores.mjs';
 import { promptExtendedLoopExport, exportExtendedLoopViaServer } from './mixing/loop-export-ui.js';
+import { pararFontesDeSessao } from './mixing/fonte-sessao.mjs';
 import { computeSfxVariation, hasPlaybackRateEffect, isSfxTrackElement } from './mixing/sfx-variation.mjs';
 import {
     setTrackVolume,
@@ -158,6 +159,7 @@ if (stopAllBtn) {
             if (state.status === 'player-paused') state.status = 'stopped';
         });
         renderedTracks.forEach(track => track.cancelEffectTail());
+        void pararFontesDeSessao({ ms: 0 });
         updatePlayerUI();
     });
 }
@@ -1891,6 +1893,7 @@ export function removeSongAudio(songId) {
 }
 
 export function clearAllSongs() {
+    void pararFontesDeSessao({ ms: 0 });
     const states = getAllSongStates();
     states.forEach(state => { state.status = 'stopped'; });
 

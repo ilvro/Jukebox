@@ -8,6 +8,7 @@ import {
 import { clearAccurateInterval, setAccurateInterval } from '../background-timer.js';
 import { getFadeDuration } from '../settings.js';
 import { getPlayingSongStates, getSongState } from '../song-state.mjs';
+import { pararFontesDeSessao } from './fonte-sessao.mjs';
 
 /**
  * @typedef {{
@@ -294,6 +295,16 @@ export function criarFades(ctx) {
      * @returns {Promise<void>}
      */
     function stopAllWithFade(ms = 1000) {
+        // A composição adaptativa sai junto, com o mesmo fade.
+        const sessao = pararFontesDeSessao({ ms });
+        return Promise.all([pararFaixas(ms), sessao]).then(() => {});
+    }
+
+    /**
+     * @param {number} ms
+     * @returns {Promise<void>}
+     */
+    function pararFaixas(ms) {
         const playing = /** @type {FadeSongState[]} */ (getPlayingSongStates());
         if (!playing.length) {
             ctx.updatePlayerUI();
@@ -365,6 +376,7 @@ export function criarFades(ctx) {
         const savedVolume = targetState.volume ?? 1;
         const savedTime = targetState.currentTime ?? 0;
 
+        void pararFontesDeSessao({ ms: fadeDuration });
         // fade out and stop all other active audios
         /** @type {FadeSongState[]} */ (getPlayingSongStates()).forEach(state => {
             const id = state.id;
@@ -490,6 +502,7 @@ export function criarFades(ctx) {
         const savedTime = targetState.currentTime ?? 0;
 
         // stop everything else immediately
+        void pararFontesDeSessao({ ms: 0 });
         /** @type {FadeSongState[]} */ (getPlayingSongStates()).forEach(state => {
             const id = state.id;
             if (id !== targetSongId) {
