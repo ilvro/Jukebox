@@ -3217,7 +3217,6 @@ html[data-casca="1"] .settings-bg-embutido {
     background-image: linear-gradient(var(--acento), var(--acento));
     background-size: 100% 1px;
     background-position: 0 100%;
-    text-decoration: underline dotted;
 }
 
 .scene-adaptativa__tecla {
@@ -3261,6 +3260,7 @@ html[data-casca="1"] .settings-bg-embutido {
     padding: 0;
     color: var(--sutil);
     font-size: 12.5px;
+    white-space: nowrap;
 }
 
 .scene-modo__opcao[aria-pressed="true"] {

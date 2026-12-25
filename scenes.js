@@ -737,9 +737,10 @@ function controlesDeModo(scene) {
     const escolha = escolhaDaCena(scene);
     const situacao = document.createElement('span');
     situacao.className = 'scene-summary scene-adaptativa-situacao';
-    situacao.textContent = p.classificacao === 'completo' ? 'Composição adaptativa · pronta'
-        : p.classificacao === 'reserva' ? (escolha === 'reserva' ? 'Composição adaptativa · modo reserva' : 'Composição adaptativa · reserva para a mesa online')
-            : `Composição adaptativa · ${p.motivo ?? 'indisponível'}`;
+    situacao.textContent = p.classificacao === 'completo' ? 'Adaptativa · pronta'
+        : p.classificacao === 'reserva' ? (escolha === 'reserva' ? 'Adaptativa · modo reserva' : 'Adaptativa · reserva (mesa online)')
+            : `Adaptativa · ${p.motivo ?? 'indisponível'}`;
+    situacao.title = situacao.textContent;
     situacao.classList.toggle('has-missing', p.classificacao === 'indisponivel');
     const modos = document.createElement('div');
     modos.className = 'scene-modo';
@@ -749,7 +750,8 @@ function controlesDeModo(scene) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'scene-modo__opcao';
-        b.textContent = escolha === modo ? `${rotulo} (escolhida)` : rotulo;
+        // A marca escrita, além da cor, diz qual está escolhido.
+        b.textContent = escolha === modo ? `✓ ${rotulo}` : rotulo;
         b.setAttribute('aria-pressed', String(escolha === modo));
         b.title = modo === 'completo' ? 'Toca as camadas e permite mudar a intensidade' : 'Toca a mistura estéreo pronta, igual para todos';
         b.addEventListener('click', () => escolherModoAdaptativo(scene, modo));
