@@ -11,6 +11,7 @@ import { playSong, stopAllWithFade, getMixSources, ensureSongAudio, applySfxMicr
 import { getMasterVolume } from './mixing/audio-context.js';
 import { estadoDaFaixa } from './mixing/motor.js';
 import { atenderArquivo, criarIndice, criarOuvinte, criarPublicador, montarEfeito, montarMix } from './mix.mjs';
+import { cenaDoMix, mudancaDeOuvinte } from './adaptativa/compatibilidade.mjs';
 
 const CHAVE_CAMPANHA_ATIVA = 'mesa:campanha-ativa';
 /** Refs (`app/tipo/id`) de todas as cenas e efeitos que este Jukebox já viu. Fora daqui é novo: entra na campanha ativa. */
@@ -131,11 +132,14 @@ function agendar() {
     temporizador = setTimeout(() => { void sincronizar(); }, 400);
 }
 
-/** @param {any} dados @returns {{ ok: boolean, motivo?: string }} */
-export function pedidoDeCena(dados) {
+/**
+ * `evento.app` diz quem pediu: só quem mostra a recusa pode recebê-la de uma cena adaptativa ainda em preparo.
+ * @param {any} dados @param {{ app?: string } | undefined} [evento] @returns {{ ok: boolean, motivo?: string }}
+ */
+export function pedidoDeCena(dados, evento) {
     const ref = dados?.ref;
     if (ref?.app !== 'jukebox' || ref.tipo !== 'cena-sonora') return { ok: false, motivo: 'O Jukebox só toca cenas sonoras suas.' };
-    const resultado = activateSceneById(ref.id);
+    const resultado = activateSceneById(ref.id, { chamador: evento?.app ?? null });
     return resultado.ok ? { ok: true } : { ok: false, motivo: resultado.motivo };
 }
 
@@ -218,10 +222,43 @@ function fonteDoPlayer(/** @type {any} */ f) {
     };
 }
 
-function montarMixAtual() {
+// --- Composição adaptativa e ouvintes remotos (adaptativa/compatibilidade.mjs) ---------------------------------------------
+
+/**
+ * @typedef {{
+ *   modoAtual: () => 'completo' | 'reserva' | null,
+ *   escolha: () => 'completo' | 'reserva' | null,
+ *   aoMudarOuvinte?: (mudanca: ReturnType<typeof mudancaDeOuvinte>) => void,
+ * }} SessaoAdaptativaNaMesa
+ */
+/** @type {SessaoAdaptativaNaMesa | null} */
+let sessaoAdaptativa = null;
+
+/**
+ * A sessão adaptativa se apresenta: o mix deixa de anunciar a cena enquanto o pacote completo toca, e ela fica sabendo
+ * quando alguém começa ou para de ouvir. Devolve quem desfaz o registro.
+ * @param {SessaoAdaptativaNaMesa} sessao
+ */
+export function registrarSessaoAdaptativa(sessao) {
+    sessaoAdaptativa = sessao;
+    return () => { if (sessaoAdaptativa === sessao) sessaoAdaptativa = null; };
+}
+
+/** Alguém ouve pela mesa online agora. */
+export const remotoAtivo = () => ouvinte.ligado();
+
+function avisarOuvinte() {
+    const s = sessaoAdaptativa;
+    if (!s?.aoMudarOuvinte) return;
+    try {
+        s.aoMudarOuvinte(mudancaDeOuvinte({ remoto: ouvinte.ligado(), modoAtual: s.modoAtual(), escolha: s.escolha() }));
+    } catch (erro) { console.warn('Jukebox: a composição não recebeu o aviso do ouvinte', erro); }
+}
+
+export function montarMixAtual() {
     const cenaId = getActiveSceneId();
     return montarMix({
-        cena: cenaId ? refDaCena(cenaId) : null,
+        cena: cenaDoMix({ cena: cenaId ? refDaCena(cenaId) : null, modoAtual: sessaoAdaptativa?.modoAtual() ?? null }),
         mestre: getMasterVolume(),
         fontes: getMixSources().map(fonteDoPlayer),
         indice,
@@ -251,10 +288,12 @@ const ouvinte = criarOuvinte({
         // Rede de segurança: o que nenhum gancho avisa (ajuste de efeito, salto de loop, crossfade do loop suave) aparece na comparação.
         vigia = setInterval(() => publicador.vigiar(), INTERVALO_DO_VIGIA_MS);
         publicador.emitirAgora(undefined, true); // quem acabou de ligar recebe o que toca já (mesmo vazio, para apagar um mix velho da sala)
+        avisarOuvinte();
     },
     aoDesligar() {
         clearInterval(vigia ?? undefined); vigia = null;
         publicador.parar();
+        avisarOuvinte();
     },
 });
 const pedirMix = () => { if (ouvinte.ligado()) publicador.solicitar(); };

@@ -437,8 +437,10 @@ export function estadoDaCena(id) {
 /**
  * Ativa uma cena pelo id, a pedido de outro aplicativo da mesa (sem alternar: pedir a cena que já toca não a desliga).
  * Devolve `{ ok, motivo?, faltando }`: `ok` é falso se faltam faixas (as que existem tocam mesmo assim).
+ * @param {string} id
+ * @param {{ chamador?: string | null }} [opcoes] Quem pediu (`local` ou o app do barramento), para a cena adaptativa.
  */
-export function activateSceneById(id) {
+export function activateSceneById(id, opcoes = {}) {
     const scene = scenes.find(candidate => candidate.id === id);
     if (!scene) return { ok: false, motivo: 'Cena não encontrada neste Jukebox.', faltando: 0 };
     if (activeSceneId === scene.id) return { ok: true, faltando: 0 };
