@@ -93,5 +93,69 @@ Baseline: a troca manual do piano por outro timbre a partir do MIDI conhecido, c
 
 1. `node scripts/gerar-fixtures-instrumentos.mjs --saida <dir>`; a saída lista arquivo, canais, quadros e SHA-256. Conferir com o inventário em `tests/fixtures/instrumentos/README.md`.
 2. Medir notas com `avaliar-instrumentos.mjs notas`, ordem com `avaliar-instrumentos.mjs ordem`.
-3. As funções de sinal (`siSdr`, `erroAbsolutoMaximo`, `rms`, `normalizarRmsParaComparacao`) são exportadas; a leitura de WAV para elas fica para os harnesses de IN10 e IN18.
+3. As funções de sinal (`siSdr`, `erroAbsolutoMaximo`, `rms`, `normalizarRmsParaComparacao`) são exportadas; a leitura de WAV para o benchmark de separadores está em `scripts/avaliar-separadores.mjs` (IN04a) e a de transcrição/avaliação final fica para IN10 e IN18.
 4. Anotar em `instrumentos.md`, na **Nota:** da ficha, versões, comandos, ouvintes e desvios. Não há resultado de escuta neste documento até lá.
+
+## 8. Candidatos fixados e harness de separação (IN04a)
+
+Ferramenta: `scripts/avaliar-separadores.mjs` (Node ESM puro, sem dependências externas, sem rede). Recusa qualquer diretório de saída dentro de `Jukebox/` para impedir entrada na cópia desktop da Mesa (saída padrão: `~/.cache/jukebox/bench-separadores`). Normalização independente oculta dos stems é proibida pelo harness; ganhos de comparação são registrados apenas sobre cópias via `normalizarRmsParaComparacao`.
+
+### Candidatos fixados
+
+| ID | Papel | Versão / Modelo | Estado do repo | Hash dos pesos | Licença de código | Licença dos pesos | Redistribuição | Estado no ambiente |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `htdemucs-4stems` | Baseline 4 fontes | `4.0.1` / `htdemucs` (`facebookresearch/demucs`) | **arquivado** | `pendente-download-local` | MIT | MIT (treinado em MUSDB18-HQ + acervo proprietário não redistribuível) | Pesos não embutidos no Jukebox; instalação externa consentida sujeita a revisão de licença e manutenção | `ausente-localmente` |
+| `audio-separator-bs-roformer` | Especializado mantido | `0.30.2` / `model_bs_roformer_ep_317_sdr_129755.ckpt` (`nomadkaraoke/python-audio-separator`) | **mantido** | `pendente-download-local` | MIT (`python-audio-separator`) | MIT (checkpoint comunitário ViperX; verificar procedência dos dados de treino antes de distribuição) | Pesos externos baixados apenas sob consentimento fora da pasta do app; nunca versionados no repositório | `ausente-localmente` |
+| `controle-identidade` | Controle determinístico local | `1.0.0` / `identidade-sem-separacao` (`scripts/avaliar-separadores.mjs`) | `local-interno` | `nao-aplicavel-sem-pesos` | Proprietária do projeto Jukebox (interno) | Não aplicável (sem pesos neurais) | Código interno de benchmark; não é separador de produção | `disponivel-localmente` |
+
+### Comando reproduzível
+
+```bash
+node scripts/gerar-fixtures-instrumentos.mjs
+node scripts/avaliar-separadores.mjs --candidato controle-identidade
+```
+
+## 9. Resultados medidos e decisão por instrumento (IN04b)
+
+### Ambiente e recursos medidos (`controle-identidade`)
+
+- **Ambiente:** Linux x64, Node `v22.23.4`, 16 CPUs, **GPU: `nao-testada`** (`nvidia-smi` ausente / sem GPU NVIDIA disponível).
+- **Pesos neurais instalados:** nenhum (`htdemucs-4stems` e `audio-separator-bs-roformer` permanecem `ausente-localmente`).
+- **Escuta humana cega:** não realizada (pendente).
+- **Tempo total (16 avaliações: 4 variantes × 4 alvos, 242 s de áudio processado):** `126385.825 ms` (~`31335.329 ms/min` de áudio, dominado pelo cálculo de métricas em JS puro sobre PCM integral).
+- **Pico de RAM (`VmHWM`):** `334.36 MB`.
+- **Disco (diretório de saída `~/.cache/jukebox/bench-separadores`):** `23464 bytes` (`relatorio-controle-identidade.json`).
+
+### Medidas por variante e alvo (linha de base sem separação)
+
+No `controle-identidade`, `estimativaAlvo = mistura` e `estimativaFundo = silêncio`. O resíduo de reconstrução (`mistura - (estimativaAlvo + estimativaFundo)`) é exatamente `0.000000` em todos os casos, comprovando empiricamente que soma perfeita não comprova isolamento.
+
+| Variante | Janela | Alvo | SI-SDR alvo (dB) | SI-SDR fundo (dB) | Resíduo RMS |
+| --- | --- | --- | --- | --- | --- |
+| `seca-48000` | compassos 5-8 reservados (`384000..768000`) | `piano` | `-7.66` | `-Infinity` | `0.000000` |
+| `seca-48000` | compassos 5-8 reservados (`384000..768000`) | `baixo` | `-3.05` | `-Infinity` | `0.000000` |
+| `seca-48000` | compassos 5-8 reservados (`384000..768000`) | `bateria` | `-7.60` | `-Infinity` | `0.000000` |
+| `seca-48000` | compassos 5-8 reservados (`384000..768000`) | `sobreposicao` | `-4.81` | `-Infinity` | `0.000000` |
+| `seca-44100` | integral (`705600` quadros) | `piano` | `-7.68` | `-Infinity` | `0.000000` |
+| `seca-44100` | integral (`705600` quadros) | `baixo` | `-2.96` | `-Infinity` | `0.000000` |
+| `seca-44100` | integral (`705600` quadros) | `bateria` | `-8.08` | `-Infinity` | `0.000000` |
+| `seca-44100` | integral (`705600` quadros) | `sobreposicao` | `-4.54` | `-Infinity` | `0.000000` |
+| `silencio-48000` | integral (`792000` quadros) | `piano` | `-7.68` | `-Infinity` | `0.000000` |
+| `silencio-48000` | integral (`792000` quadros) | `baixo` | `-2.96` | `-Infinity` | `0.000000` |
+| `silencio-48000` | integral (`792000` quadros) | `bateria` | `-8.08` | `-Infinity` | `0.000000` |
+| `silencio-48000` | integral (`792000` quadros) | `sobreposicao` | `-4.54` | `-Infinity` | `0.000000` |
+| `cauda-48000` | integral (`960000` quadros, RT60 2,5 s) | `piano` | `-7.36` | `-Infinity` | `0.000000` |
+| `cauda-48000` | integral (`960000` quadros, RT60 2,5 s) | `baixo` | `-4.22` | `-Infinity` | `0.000000` |
+| `cauda-48000` | integral (`960000` quadros, RT60 2,5 s) | `bateria` | `-8.25` | `-Infinity` | `0.000000` |
+| `cauda-48000` | integral (`960000` quadros, RT60 2,5 s) | `sobreposicao` | `-3.72` | `-Infinity` | `0.000000` |
+
+### Decisão por instrumento e inventário de capacidades proposto
+
+**Decisão geral desta etapa:** **nenhum alvo aprovado para uso padrão.** Todos os alvos permanecem bloqueados (`nao-aprovado`, `usoPadraoPermitido: false`) até que haja instalação local consentida de pesos neurais homologados, medição em CPU/GPU e escuta humana cega registrada.
+
+| Alvo | Estado proposto | Uso padrão permitido | Candidato homologado | Justificativa técnica e limites |
+| --- | --- | --- | --- | --- |
+| `piano` | `nao-aprovado` | `false` | nenhum | Sem pesos instalados nem escuta humana; `htdemucs` 4 fontes não oferece stem dedicado de piano; piso sem separação em `seca-48000` reservada é `-7.66 dB`. |
+| `baixo` | `nao-aprovado` | `false` | nenhum | Sem pesos instalados nem escuta humana; piso sem separação em `seca-48000` reservada é `-3.05 dB` (`-4.22 dB` com cauda longa). |
+| `bateria` (percussão) | `nao-aprovado` | `false` | nenhum | Sem pesos instalados nem escuta humana; piso sem separação em `seca-48000` reservada é `-7.60 dB`; ataque/peças ainda exigem revisão manual. |
+| `sobreposicao` | `nao-aprovado` | `false` | nenhum | Caso de rejeição válida (duas vozes próximas/uníssono); sem modelo homologado e sem evidência de isolamento por voz (`-4.81 dB` no piso). |
