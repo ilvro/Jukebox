@@ -21,6 +21,17 @@ import {
     planejarPapelMembro,
     planejarRemocaoMembro,
 } from '../studio/instrumentos/comparacao.mjs';
+import { criarRevisaoManual, editarNotas, incorporarAnalise } from '../studio/instrumentos/revisoes.mjs';
+import {
+    AVISO_CANCELAMENTO_QUALIDADE,
+    CODIGOS_REVISAO_SEPARACAO,
+    MODOS_FUNDO,
+    diagnosticarDiferencasPorJanela,
+    estimarGanhoEAtraso,
+    montarComparacaoSeparacao,
+    planejarAvaliacaoTomada,
+    planejarReparoSeparacao,
+} from '../studio/instrumentos/revisao-separacao.mjs';
 
 const opcoes = () => ({ gerarId: criarGeradorIdSequencial('p'), agora: () => '2026-12-13T00:00:00.000Z' });
 const projetoVazio = () => criarProjeto({ id: 'prj', markers: [criarMarcador({ id: 'm1', frame: 2400 })] }, opcoes());
@@ -326,4 +337,314 @@ test('mudo privado entra só no plano da escuta e não altera o documento', () =
     const pub = compilarPlano(doc, { inicioFrame: 0, fimFrame: 1000, modo: 'publicacao', mudoPrivado: mudo });
     assert.equal(pub.omitidos.some((o) => o.trackId === mudo[0]), false);
     assert.deepEqual(doc, copia);
+});
+
+// ---------------------------------------------------------------------------
+// IN08a e IN08b — Revisão de separação, comparação sincronizada e reparos
+// ---------------------------------------------------------------------------
+
+function senoide(tamanho, freqHz, amplitude, taxa = 48000) {
+    const out = new Float32Array(tamanho);
+    for (let i = 0; i < tamanho; i++) {
+        out[i] = amplitude * Math.sin((2 * Math.PI * freqHz * i) / taxa);
+    }
+    return out;
+}
+
+test('IN08a: fixture com vazamento e fixture com perda de fundo são localizadas por janela e no resíduo', () => {
+    const n = 4096;
+    const janela = 1024;
+    const refAlvo = senoide(n, 440, 0.35);
+    const refFundo = senoide(n, 110, 0.5);
+    const original = Float32Array.from({ length: n }, (_, i) => refAlvo[i] + refFundo[i]);
+
+    // Fixture 1: vazamento de 40% do fundo no alvo apenas na janela [1024, 2048)
+    const alvoComVazamento = new Float32Array(refAlvo);
+    for (let i = 1024; i < 2048; i++) alvoComVazamento[i] += 0.4 * refFundo[i];
+    const diagVaz = diagnosticarDiferencasPorJanela({
+        referenciaAlvo: refAlvo,
+        referenciaFundo: refFundo,
+        estimativaAlvo: alvoComVazamento,
+        estimativaFundo: refFundo,
+        tamanhoJanelaQuadros: janela,
+    });
+    assert.equal(diagVaz.ok, true);
+    assert.deepEqual(diagVaz.vazamentos.map((j) => [j.startFrame, j.endFrame]), [[1024, 2048]]);
+    assert.equal(diagVaz.perdasDeFundo.length, 0);
+
+    const compVaz = montarComparacaoSeparacao({
+        original,
+        alvo: alvoComVazamento,
+        demaisCanais: [refFundo],
+        modoFundo: 'soma-canais',
+    });
+    assert.equal(compVaz.ok, true);
+    // Resíduo é zero fora da janela [1024, 2048) e não nulo dentro dela
+    let picoFora = 0;
+    let picoDentro = 0;
+    for (let i = 0; i < n; i++) {
+        const v = Math.abs(compVaz.residuo[i]);
+        if (i >= 1024 && i < 2048) picoDentro = Math.max(picoDentro, v);
+        else picoFora = Math.max(picoFora, v);
+    }
+    assert.ok(picoFora < 1e-6);
+    assert.ok(picoDentro > 0.15);
+
+    // Fixture 2: perda de fundo (queda de ~6 dB) apenas na janela [2048, 3072)
+    const fundoComPerda = new Float32Array(refFundo);
+    for (let i = 2048; i < 3072; i++) fundoComPerda[i] *= 0.5;
+    const diagPerda = diagnosticarDiferencasPorJanela({
+        referenciaAlvo: refAlvo,
+        referenciaFundo: refFundo,
+        estimativaAlvo: refAlvo,
+        estimativaFundo: fundoComPerda,
+        tamanhoJanelaQuadros: janela,
+    });
+    assert.equal(diagPerda.ok, true);
+    assert.equal(diagPerda.vazamentos.length, 0);
+    assert.deepEqual(diagPerda.perdasDeFundo.map((j) => [j.startFrame, j.endFrame]), [[2048, 3072]]);
+    assert.ok(diagPerda.perdasDeFundo[0].perdaFundoDb > 5.5);
+
+    const compPerda = montarComparacaoSeparacao({
+        original,
+        alvo: refAlvo,
+        demaisCanais: [fundoComPerda],
+        modoFundo: 'soma-canais',
+    });
+    assert.equal(compPerda.ok, true);
+    assert.ok(compPerda.metricas.rmsResiduo > 0.05);
+});
+
+test('IN08a: soma-canais vs subtracao-alinhada mede ganho/atraso, registra aviso e nunca muta buffers originais', () => {
+    assert.deepEqual(MODOS_FUNDO, ['soma-canais', 'subtracao-alinhada']);
+    const n = 2048;
+    const alvoLimpo = new Float32Array(n);
+    const fundoLimpo = new Float32Array(n);
+    // Sinais estritamente ortogonais na janela [256, 1280): fundo (4 ciclos) e alvo (16 + 37 ciclos)
+    for (let i = 0; i < n; i++) {
+        fundoLimpo[i] = 0.2 * Math.sin((2 * Math.PI * 4 * i) / 1024);
+    }
+    for (let k = 0; k < 1024; k++) {
+        alvoLimpo[256 + k] = 0.5 * Math.sin((2 * Math.PI * 16 * k) / 1024) + 0.35 * Math.sin((2 * Math.PI * 37 * k) / 1024);
+    }
+    const original = Float32Array.from({ length: n }, (_, i) => alvoLimpo[i] + fundoLimpo[i]);
+
+    // Alvo estimado com ganho 0.5 e atraso de +7 quadros em relação à mistura
+    const atrasoReal = 7;
+    const ganhoEstimado = 0.5;
+    const alvoAtrasado = new Float32Array(n);
+    for (let i = atrasoReal; i < n; i++) alvoAtrasado[i] = ganhoEstimado * alvoLimpo[i - atrasoReal];
+
+    const origBytesAntes = new Uint8Array(original.buffer.slice(0));
+    const alvoBytesAntes = new Uint8Array(alvoAtrasado.buffer.slice(0));
+    const fundoBytesAntes = new Uint8Array(fundoLimpo.buffer.slice(0));
+
+    const est = estimarGanhoEAtraso(original, alvoAtrasado, { janelaAtrasoQuadros: 32 });
+    assert.equal(est.atrasoQuadros, atrasoReal);
+    assert.ok(Math.abs(est.ganho - (1 / ganhoEstimado)) < 1e-3);
+
+    const modoSoma = montarComparacaoSeparacao({
+        original,
+        alvo: alvoLimpo,
+        demaisCanais: [fundoLimpo],
+        modoFundo: 'soma-canais',
+        alvoRmsDbfs: -18,
+    });
+    assert.equal(modoSoma.ok, true);
+    assert.equal(modoSoma.modoFundo, 'soma-canais');
+    assert.equal(modoSoma.avisoQualidade, null);
+    assert.equal(modoSoma.ganhoMedido, null);
+    // Ganhos de monitoração deixam original, alvo, fundo e soma no mesmo RMS de referência
+    const refRms = modoSoma.normalizacaoMonitoracao.alvoRmsReferencia;
+    for (const faixa of ['original', 'alvo', 'fundo', 'soma']) {
+        const info = modoSoma.normalizacaoMonitoracao[faixa];
+        assert.ok(Math.abs(info.rms * info.ganhoLinear - refRms) < 1e-6);
+    }
+
+    const modoSub = montarComparacaoSeparacao({
+        original,
+        alvo: alvoAtrasado,
+        modoFundo: 'subtracao-alinhada',
+        janelaAtrasoQuadros: 32,
+    });
+    assert.equal(modoSub.ok, true);
+    assert.equal(modoSub.modoFundo, 'subtracao-alinhada');
+    assert.equal(modoSub.atrasoQuadros, atrasoReal);
+    assert.ok(Math.abs(modoSub.ganhoMedido - (1 / ganhoEstimado)) < 1e-3);
+    assert.equal(modoSub.avisoQualidade, AVISO_CANCELAMENTO_QUALIDADE);
+    // Após subtração alinhada, o alvo foi cancelado e o fundo recuperado coincide com fundoLimpo
+    assert.ok(Math.abs(modoSub.fundo[500] - fundoLimpo[500]) < 1e-3);
+
+    // Bytes dos buffers originais permanecem intactos
+    assert.deepEqual(new Uint8Array(original.buffer), origBytesAntes);
+    assert.deepEqual(new Uint8Array(alvoAtrasado.buffer), alvoBytesAntes);
+    assert.deepEqual(new Uint8Array(fundoLimpo.buffer), fundoBytesAntes);
+    // Modo inválido é recusado
+    assert.equal(montarComparacaoSeparacao({ original, alvo: alvoLimpo, modoFundo: 'invalido' }).erro.codigo, CODIGOS_REVISAO_SEPARACAO.MODO_FUNDO_INVALIDO);
+});
+
+function projetoComTomadaENotasCorrigidas() {
+    const base = importar().documento;
+    const g = dados(base).groups[0];
+    const piano = g.members[0];
+    const fontePiano = base.sources.find((f) => f.id === piano.sourceId);
+
+    const analise = incorporarAnalise(base, {
+        take: {
+            id: 'tomada-inf-1',
+            sourceId: fontePiano.id,
+            sourceHash: fontePiano.hash,
+            startFrame: 0,
+            endFrame: 96000,
+            sampleRate: 48000,
+            protocolVersion: '1.0',
+            tool: 'separador-teste',
+            model: 'modelo-v1',
+            parameters: { alvo: 'piano' },
+            outputHashes: ['h-saida-inf'],
+            origin: 'estimada',
+        },
+        score: {
+            id: 'partitura-inf-1',
+            notes: [{ id: 'n1', startFrame: 0, durationFrames: 4800, pitch: 60, velocity: 100, channel: 0 }],
+        },
+    }, opcoes());
+    assert.equal(analise.ok, true);
+
+    const revManual = criarRevisaoManual(analise.documento, 'partitura-inf-1', { id: 'partitura-man-1' });
+    assert.equal(revManual.ok, true);
+    const editada = editarNotas(revManual.documento, 'partitura-man-1', {
+        atualizar: [{ id: 'n1', pitch: 64 }],
+        adicionar: [{ id: 'n2', startFrame: 4800, durationFrames: 4800, pitch: 67, velocity: 95, channel: 0 }],
+    });
+    assert.equal(editada.ok, true);
+    return editada.documento;
+}
+
+test('IN08b: reparos (atenuação parcial, região com fades, canal melhor) criam nova camada e tomada sem sobrescrever inferida nem notas', () => {
+    const doc = projetoComTomadaENotasCorrigidas();
+    const tomadaAntes = structuredClone(dados(doc).takes[0]);
+    const scoresAntes = structuredClone(dados(doc).scores);
+    const pistasAntes = doc.tracks.length;
+    const gerador = criarGeradorIdSequencial('rep');
+
+    // 1. Atenuação parcial + reparo por região com fades
+    const rep1 = planejarReparoSeparacao(doc, {
+        tomadaId: 'tomada-inf-1',
+        nomeCamada: 'Piano reparado (região)',
+        gerarId: gerador,
+        operacoes: [
+            { tipo: 'atenuacao-parcial', ganhoDb: -6 },
+            { tipo: 'reparo-regiao', startFrame: 2400, endFrame: 12000, ganhoAlvo: 0.5, fadeInFrames: 480, fadeOutFrames: 960 },
+        ],
+    });
+    assert.equal(rep1.ok, true, JSON.stringify(rep1.erro));
+    assert.equal(validarProjeto(rep1.documento).valido, true);
+    assert.equal(rep1.documento.tracks.length, pistasAntes + 1);
+    assert.equal(rep1.pista.name, 'Piano reparado (região)');
+    assert.equal(rep1.pista.parentGroupId, dados(doc).groups[0].studioGroupId);
+    assert.equal(rep1.clipe.startFrame, 2400);
+    assert.equal(rep1.clipe.durationFrames, 9600);
+    assert.equal(rep1.clipe.fadeIn, 480);
+    assert.equal(rep1.clipe.fadeOut, 960);
+
+    const ext1 = dados(rep1.documento);
+    assert.equal(ext1.takes.length, 2);
+    assert.deepEqual(ext1.takes[0], tomadaAntes, 'tomada inferida bruta intacta');
+    assert.deepEqual(ext1.scores, scoresAntes, 'partituras e notas corrigidas intactas');
+    assert.equal(rep1.tomadaReparo.origin, 'manual');
+    assert.equal(rep1.tomadaReparo.parameters.reparoDeTomadaId, 'tomada-inf-1');
+
+    // 2. Importar canal melhor com nova fonte
+    const rep2 = planejarReparoSeparacao(rep1.documento, {
+        tomadaId: 'tomada-inf-1',
+        nomeCamada: 'Piano canal melhor',
+        gerarId: gerador,
+        novaFonte: {
+            id: 'src-canal-melhor',
+            hash: 'h-canal-melhor',
+            name: 'piano-limpo.wav',
+            mimeType: 'audio/wav',
+            originalSampleRate: 48000,
+            channels: 2,
+            originalFrames: 96000,
+        },
+        operacoes: [{ tipo: 'importar-canal-melhor', sourceId: 'src-canal-melhor', sourceHash: 'h-canal-melhor' }],
+    });
+    assert.equal(rep2.ok, true, JSON.stringify(rep2.erro));
+    assert.equal(validarProjeto(rep2.documento).valido, true);
+    assert.equal(rep2.tomadaReparo.sourceId, 'src-canal-melhor');
+    assert.equal(rep2.tomadaReparo.sourceHash, 'h-canal-melhor');
+    assert.equal(dados(rep2.documento).takes.length, 3);
+    assert.deepEqual(dados(rep2.documento).takes[0], tomadaAntes);
+    assert.deepEqual(dados(rep2.documento).scores, scoresAntes);
+
+    // Desfazer pelo histórico restaura exatamente
+    const h = criarHistorico({ documento: doc });
+    const a1 = h.executar(doc, rep1.comando, { rotulo: 'reparo região' });
+    assert.equal(a1.ok, true);
+    assert.deepEqual(a1.documento, rep1.documento);
+    assert.deepEqual(h.desfazer(a1.documento).documento, doc);
+    assert.deepEqual(h.refazer(doc).documento, rep1.documento);
+
+    // Erros de validação
+    assert.equal(planejarReparoSeparacao(doc, { tomadaId: 'nao-existe', operacoes: [{ tipo: 'atenuacao-parcial', ganhoDb: -3 }] }).erro.codigo, CODIGOS_REVISAO_SEPARACAO.TOMADA_INEXISTENTE);
+    assert.equal(planejarReparoSeparacao(doc, { tomadaId: 'tomada-inf-1', operacoes: [{ tipo: 'atenuacao-parcial', ganhoDb: 3 }] }).erro.codigo, CODIGOS_REVISAO_SEPARACAO.OPERACAO_INVALIDA);
+    assert.equal(planejarReparoSeparacao(doc, { tomadaId: 'tomada-inf-1', operacoes: [{ tipo: 'reparo-regiao', startFrame: 0, endFrame: 100, ganhoAlvo: 1, fadeInFrames: 80, fadeOutFrames: 50 }] }).erro.codigo, CODIGOS_REVISAO_SEPARACAO.OPERACAO_INVALIDA);
+});
+
+test('IN08b: aprovar e recusar tomada são locais ao projeto, conservam grupo/fontes/notas e desfazem exatamente', () => {
+    const doc = projetoComTomadaENotasCorrigidas();
+    const gruposAntes = structuredClone(dados(doc).groups);
+    const scoresAntes = structuredClone(dados(doc).scores);
+    const fontesAntes = structuredClone(doc.sources);
+    const pistasAntes = structuredClone(doc.tracks);
+
+    // Aprovar tomada específica no projeto (sem escopo global)
+    const aprov = planejarAvaliacaoTomada(doc, {
+        tomadaId: 'tomada-inf-1',
+        avaliacao: 'aceita',
+        motivo: 'Separacao aprovada neste trecho',
+    });
+    assert.equal(aprov.ok, true, JSON.stringify(aprov.erro));
+    assert.equal(aprov.escopoGlobal, false);
+    assert.equal(aprov.alteraCapacidadesGlobais, false);
+    assert.equal(dados(aprov.documento).takes[0].evaluation, 'aceita');
+    assert.equal(dados(aprov.documento).takes[0].parameters.escopoGlobal, false);
+    assert.deepEqual(dados(aprov.documento).groups, gruposAntes);
+    assert.deepEqual(dados(aprov.documento).scores, scoresAntes);
+
+    // Recusar tomada conserva fontes, pistas, grupo e notas, sem marcar aprovação global
+    const recusa = planejarAvaliacaoTomada(aprov.documento, {
+        tomadaId: 'tomada-inf-1',
+        avaliacao: 'rejeitada',
+        motivo: 'Vazamento excessivo de baixo',
+    });
+    assert.equal(recusa.ok, true, JSON.stringify(recusa.erro));
+    assert.equal(recusa.escopoGlobal, false);
+    assert.equal(recusa.alteraCapacidadesGlobais, false);
+    assert.equal(dados(recusa.documento).takes[0].evaluation, 'rejeitada');
+    assert.deepEqual(recusa.documento.sources, fontesAntes);
+    assert.deepEqual(recusa.documento.tracks, pistasAntes);
+    assert.deepEqual(dados(recusa.documento).groups, gruposAntes);
+    assert.deepEqual(dados(recusa.documento).scores, scoresAntes);
+
+    // Histórico ST06: desfazer recusa e aprovação restaura grupo, pistas e avaliação exatamente
+    const h = criarHistorico({ documento: doc });
+    const s1 = h.executar(doc, aprov.comando, { rotulo: 'aceitar tomada' });
+    assert.equal(s1.ok, true);
+    const s2 = h.executar(s1.documento, recusa.comando, { rotulo: 'recusar tomada' });
+    assert.equal(s2.ok, true);
+
+    const volta1 = h.desfazer(s2.documento);
+    assert.deepEqual(volta1.documento, aprov.documento);
+    assert.equal(dados(volta1.documento).takes[0].evaluation, 'aceita');
+
+    const volta0 = h.desfazer(volta1.documento);
+    assert.deepEqual(volta0.documento, doc);
+    assert.equal(dados(volta0.documento).takes[0].evaluation, 'pendente');
+
+    // Avaliação inválida e tomada inexistente
+    assert.equal(planejarAvaliacaoTomada(doc, { tomadaId: 'tomada-inf-1', avaliacao: 'pendente' }).erro.codigo, CODIGOS_REVISAO_SEPARACAO.AVALIACAO_INVALIDA);
+    assert.equal(planejarAvaliacaoTomada(doc, { tomadaId: 'inexistente', avaliacao: 'aceita' }).erro.codigo, CODIGOS_REVISAO_SEPARACAO.TOMADA_INEXISTENTE);
 });
