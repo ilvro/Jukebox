@@ -13,9 +13,14 @@ import { criarEscutaPrivada } from './escuta.js';
 import {
     CLASSIFICACAO_DOCUMENTO,
     carregarDocumentoProtegido,
+    criarClipe,
+    criarFonte,
+    criarPista,
+    criarProjeto,
     exportarBytesProtegidos,
     extrairResumoInspecao,
 } from './projeto.mjs';
+import { getOrderedSongStates, getSongState } from '../song-state.mjs';
 import {
     CANAL_SINCRONIZACAO_STUDIO,
     criarRepositorioStudio,
@@ -270,10 +275,49 @@ function renderizarEstruturaBase(host, signal) {
     const bannerPacote = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'pacote' } });
     const bannerEscuta = el('div', { className: 'studio__banner-escuta', hidden: true, dataset: { studioBanner: 'escuta' } });
     const painelDocumento = el('section', { className: 'studio__documento', hidden: true, dataset: { studioPainel: 'documento' } });
+    const inputAudio = el('input', {
+        type: 'file',
+        accept: 'audio/*,.mp3,.wav,.ogg,.flac,.m4a',
+        multiple: true,
+        hidden: true,
+        dataset: { studioEntrada: 'audio-local' },
+    });
+    const botaoImportarAudio = botao('importar-audio', 'Importar áudio (MP3, WAV...)', () => {
+        inputAudio.value = '';
+        inputAudio.click();
+    }, signal, 'primario');
+    const botaoNovoVazio = botao('novo-projeto', 'Novo projeto vazio', null, signal);
+    const botaoAbrirInicio = botao('abrir-documento-inicio', 'Abrir projeto (.json)', () => {
+        inputArquivo.value = '';
+        inputArquivo.click();
+    }, signal);
+    const botaoImportarPacoteInicio = botao('importar-pacote-inicio', 'Importar pacote (.jukebox-studio)', () => {
+        inputPacote.value = '';
+        inputPacote.click();
+    }, signal);
+
+    const buscaBiblioteca = el('input', {
+        type: 'search',
+        className: 'mc-campo studio__inicio-busca',
+        attrs: { placeholder: 'Filtrar músicas da biblioteca...', 'aria-label': 'Filtrar músicas da biblioteca' },
+        dataset: { studioEntrada: 'busca-biblioteca' },
+    });
+    const listaBiblioteca = el('div', { className: 'studio__inicio-lista mc-rolagem', dataset: { studioLista: 'biblioteca' } });
+    const secaoBiblioteca = el('div', { className: 'studio__inicio-secao' },
+        el('div', { className: 'mc-rotulo studio__inicio-secao-cab' },
+            el('span', { textContent: 'Músicas da biblioteca' }),
+            buscaBiblioteca),
+        listaBiblioteca);
+
+    const statusInicio = el('p', { className: 'studio__inicio-vazio', hidden: true, dataset: { studioStatus: 'inicio' } });
+
     const estadoInicial = el('div', { className: 'studio__estado-inicial' },
-        el('h2', { textContent: 'Superfície do Studio ativa' }),
-        el('p', { textContent: 'A biblioteca, a busca, o player e a cena configurada permanecem preservados enquanto o Studio está aberto.' }),
-        el('p', { className: 'studio__dica', textContent: 'Use o botão “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.' }));
+        el('h2', { textContent: 'Começar no Studio' }),
+        el('p', { textContent: 'Escolha uma música da sua biblioteca, importe arquivos de áudio (MP3, WAV, OGG) ou abra um projeto salvo. A biblioteca e o player seguem preservados.' }),
+        el('div', { className: 'studio__inicio-acoes' }, inputAudio, botaoImportarAudio, botaoNovoVazio, botaoAbrirInicio, botaoImportarPacoteInicio),
+        statusInicio,
+        secaoBiblioteca,
+        el('p', { className: 'studio__dica', textContent: 'Use “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.' }));
     const slotTimeline = el('div', { className: 'studio__slot-timeline', hidden: true, dataset: { studioSlot: 'timeline' } });
     const corpo = el('section', { className: 'studio__corpo' }, bannerSalvamento, bannerPacote, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
 
@@ -292,6 +336,11 @@ function renderizarEstruturaBase(host, signal) {
         corpo,
         inputArquivo,
         inputPacote,
+        inputAudio,
+        botaoNovoVazio,
+        buscaBiblioteca,
+        listaBiblioteca,
+        statusInicio,
     };
 }
 
@@ -580,8 +629,19 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
             ['Grupos / Marcadores', `${resumo.totalGroups} / ${resumo.totalMarkers}`],
             ['Extensões preservadas', resumo.extensoes.length > 0 ? resumo.extensoes.join(', ') : 'Nenhuma'],
         ];
-        painel.append(el('dl', { className: 'studio__documento-meta' },
-            ...itensMeta.flatMap(([rotulo, valor]) => [el('dt', { textContent: rotulo }), el('dd', { textContent: valor })])));
+        const listaMeta = el('dl', { className: 'studio__documento-meta' },
+            ...itensMeta.flatMap(([rotulo, valor]) => [el('dt', { textContent: rotulo }), el('dd', { textContent: valor })]));
+        if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.SUPORTADA) {
+            const detalhes = el('details', { className: 'studio__documento-detalhes' },
+                el('summary', {
+                    className: 'studio__documento-detalhes-resumo',
+                    textContent: `${resumo.sampleRate ? `${(resumo.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz` : '—'} · ${resumo.totalTracks} pista(s) · Detalhes técnicos`,
+                }),
+                listaMeta);
+            painel.append(detalhes);
+        } else {
+            painel.append(listaMeta);
+        }
     }
 
     if (leitura.avisosDisponibilidade.length > 0) {
@@ -647,6 +707,10 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
         bloquearBotao(btnPublicar, 'Bloqueado em modo somente leitura ou documento inválido.');
     } else if (renderBloqueado) {
         bloquearBotao(btnPublicar, 'Renderização/publicação bloqueada: há mídia necessária ausente. Religue pelo hash primeiro.');
+    } else {
+        btnPublicar.addEventListener('click', () => {
+            montagemAtual?.dialogoRender.abrir();
+        }, { signal });
     }
 
     const barraAcoes = el('div', { className: 'studio__documento-acoes' });
@@ -705,16 +769,16 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
         }, signal));
     }
 
-    const btnExportar = botao('exportar-original', 'Exportar bytes originais', () => {
+    const btnExportar = botao('exportar-original', 'Exportar JSON', () => {
         baixarBytesOriginais(leitura, nomeArquivo);
-    }, signal, 'primario');
+    }, signal);
     btnExportar.disabled = !leitura.podeExportarOriginal;
 
     barraAcoes.append(
         btnSalvar,
         btnPublicar,
         btnExportar,
-        botao('cancelar-documento', 'Cancelar', () => { cancelarDocumentoStudio(); }, signal)
+        botao('cancelar-documento', 'Fechar projeto', () => { cancelarDocumentoStudio(); }, signal)
     );
     painel.append(barraAcoes);
 }
@@ -1074,6 +1138,11 @@ export function abrirStudio(opcoes = {}) {
         corpo,
         inputArquivo,
         inputPacote,
+        inputAudio,
+        botaoNovoVazio,
+        buscaBiblioteca,
+        listaBiblioteca,
+        statusInicio,
     } = renderizarEstruturaBase(host, signal);
 
     let canalInterno = false;
@@ -1087,7 +1156,10 @@ export function abrirStudio(opcoes = {}) {
         }
     }
 
-    const registroMidias = opcoes.registroMidias ?? criarRegistroMidias();
+    const registroMidias = opcoes.registroMidias ?? criarRegistroMidias({
+        limiteBytesLeituraHash: 32 * 1024 * 1024,
+        limiteBytesTrabalhoPcm: 512 * 1024 * 1024,
+    });
     const repositorioInterno = !opcoes.repositorio;
     const repositorio = opcoes.repositorio ?? criarRepositorioStudio({ broadcastChannel, registroMidias });
     const salvamento = criarControladorSalvamento({
@@ -1400,8 +1472,283 @@ export function abrirStudio(opcoes = {}) {
     });
 
     atualizarBotaoEntrada(true);
+
+    /** @param {string | null} texto @param {boolean} [erro=false] */
+    const definirStatusInicio = (texto, erro = false) => {
+        if (!texto) {
+            statusInicio.hidden = true;
+            statusInicio.textContent = '';
+            return;
+        }
+        statusInicio.hidden = false;
+        statusInicio.textContent = texto;
+        statusInicio.style.color = erro ? 'var(--mc-perigo, #ff7b72)' : 'var(--mc-texto-suave)';
+    };
+
+    botaoNovoVazio.addEventListener('click', () => {
+        const pista = criarPista({ name: 'Pista 1' });
+        const projeto = criarProjeto({ name: 'Novo projeto', sampleRate: 48000, tracks: [pista] });
+        carregarDocumentoNoStudio(projeto, { nomeArquivo: 'novo-projeto.json', salvoInicialmente: false });
+    }, { signal });
+
+    inputAudio.addEventListener('change', async () => {
+        const arquivos = inputAudio.files ? [...inputAudio.files] : [];
+        if (arquivos.length === 0) return;
+        definirStatusInicio(`Carregando ${arquivos.length} arquivo(s) de áudio...`);
+        try {
+            await criarProjetoDeArquivosAudio(
+                arquivos.map((arquivo) => ({
+                    nome: arquivo.name,
+                    blob: arquivo,
+                    mimeType: arquivo.type,
+                    origem: { tipo: 'arquivo-local' },
+                })),
+                { signal }
+            );
+            definirStatusInicio(null);
+        } catch (erro) {
+            const msg = erro instanceof Error ? erro.message : 'Não foi possível importar o áudio.';
+            definirStatusInicio(msg, true);
+        }
+    }, { signal });
+
+    /** Renderiza a lista de músicas da biblioteca filtrável na tela inicial do Studio. */
+    const renderizarListaBiblioteca = () => {
+        listaBiblioteca.textContent = '';
+        const termo = buscaBiblioteca.value.trim().toLowerCase();
+        const musicas = getOrderedSongStates().filter((st) => {
+            if (!st) return false;
+            const titulo = obterTituloMusicaBiblioteca(st).toLowerCase();
+            const genero = typeof st.genre === 'string' ? st.genre.toLowerCase() : '';
+            return !termo || titulo.includes(termo) || genero.includes(termo);
+        });
+        if (musicas.length === 0) {
+            listaBiblioteca.append(el('p', {
+                className: 'studio__inicio-vazio',
+                textContent: termo
+                    ? 'Nenhuma música da biblioteca corresponde ao filtro.'
+                    : 'Nenhuma música carregada na biblioteca ainda. Use “Importar áudio” acima para abrir um MP3/WAV direto do computador.',
+            }));
+            return;
+        }
+        for (const st of musicas) {
+            const songId = st.id ?? st.songId;
+            const titulo = obterTituloMusicaBiblioteca(st);
+            const metaPartes = [];
+            if (typeof st.genre === 'string' && st.genre.trim()) metaPartes.push(st.genre.trim());
+            const nomeArquivoBruto = st.audioFile?.name
+                || (typeof st.audioStaticUrl === 'string' && st.audioStaticUrl ? st.audioStaticUrl.split('/').pop() : '');
+            const nomeArquivoLimpo = nomeArquivoBruto ? decodificarNomeArquivo(nomeArquivoBruto) : '';
+            if (nomeArquivoLimpo && nomeArquivoLimpo.replace(/\.[^.]+$/, '').toLowerCase() !== titulo.toLowerCase()) {
+                metaPartes.push(nomeArquivoLimpo);
+            }
+            const btnEditar = botao('abrir-musica-biblioteca', 'Editar no Studio', async () => {
+                definirStatusInicio(`Carregando “${titulo}” no Studio...`);
+                try {
+                    await abrirMusicaNoStudio(songId);
+                    definirStatusInicio(null);
+                } catch (erro) {
+                    const msg = erro instanceof Error ? erro.message : 'Não foi possível carregar esta música no Studio.';
+                    definirStatusInicio(msg, true);
+                }
+            }, signal);
+            const infoFilhos = [el('span', { className: 'studio__inicio-item-titulo', textContent: titulo })];
+            if (metaPartes.length > 0) {
+                infoFilhos.push(el('span', { className: 'studio__inicio-item-meta', textContent: metaPartes.join(' · ') }));
+            }
+            listaBiblioteca.append(el('div', { className: 'studio__inicio-item' },
+                el('div', { className: 'studio__inicio-item-info' }, ...infoFilhos),
+                btnEditar));
+        }
+    };
+
+    buscaBiblioteca.addEventListener('input', renderizarListaBiblioteca, { signal });
+    renderizarListaBiblioteca();
+
     botaoVoltar.focus({ preventScroll: true });
     return true;
+}
+
+/**
+ * Decodifica nomes de arquivo potencialmente percent-encoded mais de uma vez (ex.: `O%2520Druida.mp3`).
+ * @param {string} texto
+ * @returns {string}
+ */
+function decodificarNomeArquivo(texto) {
+    let atual = texto;
+    for (let i = 0; i < 3; i += 1) {
+        try {
+            const prox = decodeURIComponent(atual);
+            if (prox === atual) break;
+            atual = prox;
+        } catch {
+            break;
+        }
+    }
+    return atual;
+}
+
+/**
+ * Extrai um título legível de um registro da biblioteca do Jukebox.
+ * @param {any} state
+ * @returns {string}
+ */
+function obterTituloMusicaBiblioteca(state) {
+    const inputTitulo = state?.element?.querySelector?.('input');
+    if (inputTitulo && typeof inputTitulo.value === 'string' && inputTitulo.value.trim()) {
+        return inputTitulo.value.trim();
+    }
+    if (typeof state?.title === 'string' && state.title.trim()) return state.title.trim();
+    const elTitulo = state?.element?.querySelector?.('.song-title, .song-name');
+    if (elTitulo && typeof elTitulo.textContent === 'string' && elTitulo.textContent.trim()) {
+        return elTitulo.textContent.trim();
+    }
+    if (typeof state?.audioFile?.name === 'string' && state.audioFile.name.trim()) {
+        return decodificarNomeArquivo(state.audioFile.name).replace(/\.[^.]+$/, '');
+    }
+    if (typeof state?.audioStaticUrl === 'string' && state.audioStaticUrl.trim()) {
+        const ultimo = state.audioStaticUrl.split('/').pop()?.split('?')[0] ?? '';
+        if (ultimo) return decodificarNomeArquivo(ultimo).replace(/\.[^.]+$/, '');
+    }
+    return String(state?.id ?? state?.songId ?? 'Música sem título');
+}
+
+/**
+ * Resolve o Blob/File real de uma música da biblioteca (File, FileSystemFileHandle ou URL estática/blob).
+ * @param {any} state
+ * @returns {Promise<{ blob: Blob, nome: string, mimeType: string }>}
+ */
+async function resolverBlobMusicaBiblioteca(state) {
+    const titulo = obterTituloMusicaBiblioteca(state);
+    if (state?.audioFile instanceof Blob) {
+        const nome = state.audioFile instanceof File && state.audioFile.name ? state.audioFile.name : `${titulo}.mp3`;
+        return { blob: state.audioFile, nome, mimeType: state.audioFile.type || 'audio/mpeg' };
+    }
+    if (state?.audioSource instanceof Blob) {
+        const nome = state.audioSource instanceof File && state.audioSource.name ? state.audioSource.name : `${titulo}.mp3`;
+        return { blob: state.audioSource, nome, mimeType: state.audioSource.type || 'audio/mpeg' };
+    }
+    if (state?.audioFileHandle && typeof state.audioFileHandle.getFile === 'function') {
+        const arquivo = await state.audioFileHandle.getFile();
+        return { blob: arquivo, nome: arquivo.name || `${titulo}.mp3`, mimeType: arquivo.type || 'audio/mpeg' };
+    }
+    const url = state?.audioStaticUrl || state?.audioBlobUrl || state?.element?.dataset?.audioUrl || null;
+    if (typeof url === 'string' && url) {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`Não foi possível ler o áudio da biblioteca (${resp.status}).`);
+        const blob = await resp.blob();
+        const nomeUrl = url.split('/').pop()?.split('?')[0] || `${titulo}.mp3`;
+        return { blob, nome: decodeURIComponent(nomeUrl), mimeType: blob.type || 'audio/mpeg' };
+    }
+    throw new Error(`A música “${titulo}” não possui arquivo de áudio acessível para edição.`);
+}
+
+/**
+ * Cria e abre um projeto no Studio a partir de um ou mais arquivos de áudio (MP3, WAV, OGG, etc.).
+ * @param {Array<{ nome: string, blob: Blob, mimeType?: string, origem?: Record<string, any> }>} entradas
+ * @param {{ nomeProjeto?: string, signal?: AbortSignal }} [opcoes={}]
+ */
+export async function criarProjetoDeArquivosAudio(entradas, opcoes = {}) {
+    if (!montagemAtual) throw new Error('O Studio não está aberto.');
+    if (!Array.isArray(entradas) || entradas.length === 0) throw new Error('Nenhum arquivo de áudio informado.');
+
+    const atual = montagemAtual;
+    /** @type {number | null} */
+    let sampleRateProjeto = null;
+    const sources = [];
+    const tracks = [];
+    const clips = [];
+
+    for (let i = 0; i < entradas.length; i += 1) {
+        const item = entradas[i];
+        const reg = await atual.registroMidias.registrarMidia(
+            {
+                nome: item.nome,
+                mimeType: item.mimeType || item.blob.type || 'audio/mpeg',
+                blob: item.blob,
+                tamanhoBytes: item.blob.size,
+                origem: item.origem ?? { tipo: 'arquivo-local' },
+            },
+            { signal: opcoes.signal }
+        );
+        if (!reg.entrada.hash) {
+            throw new Error(`“${item.nome}” excedeu o orçamento de leitura do Studio.`);
+        }
+        const taxaDetectada = reg.entrada.metadadosVerificados?.sampleRate
+            ?? reg.entrada.metadadosDeclarados?.sampleRate
+            ?? 44100;
+        /** @type {number} */
+        const sampleRateAlvo = sampleRateProjeto ?? taxaDetectada;
+        const decod = await atual.decodificador.prepararFonte({
+            hash: reg.entrada.hash,
+            sampleRateAlvo,
+            signal: opcoes.signal,
+        });
+        /** @type {number} */
+        const taxaFinal = sampleRateProjeto ?? (decod.variante.originalSampleRate || sampleRateAlvo);
+        sampleRateProjeto = taxaFinal;
+        const nomeLimpo = item.nome.replace(/\.[^.]+$/, '') || `Faixa ${i + 1}`;
+        const duracaoProjeto = Math.max(
+            1,
+            Math.round((decod.variante.originalFrames * taxaFinal) / decod.variante.originalSampleRate)
+        );
+        const fonte = criarFonte({
+            hash: reg.entrada.hash,
+            name: item.nome,
+            mimeType: reg.entrada.mimeType || 'audio/mpeg',
+            originalSampleRate: decod.variante.originalSampleRate,
+            channels: decod.variante.channels,
+            originalFrames: decod.variante.originalFrames,
+            projectFrames: duracaoProjeto,
+            sampleRate: taxaFinal,
+        });
+        const pista = criarPista({ name: nomeLimpo });
+        const clipe = criarClipe({
+            trackId: pista.id,
+            sourceId: fonte.id,
+            startFrame: 0,
+            durationFrames: duracaoProjeto,
+            sourceOffsetFrame: 0,
+        });
+        sources.push(fonte);
+        tracks.push(pista);
+        clips.push(clipe);
+    }
+
+    const nomeProjeto = opcoes.nomeProjeto
+        || (entradas.length === 1 ? entradas[0].nome.replace(/\.[^.]+$/, '') : `Projeto (${entradas.length} faixas)`);
+    const projeto = criarProjeto({
+        name: nomeProjeto,
+        sampleRate: sampleRateProjeto ?? 48000,
+        sources,
+        tracks,
+        clips,
+    });
+    return carregarDocumentoNoStudio(projeto, {
+        nomeArquivo: `${nomeProjeto}.json`,
+        salvoInicialmente: false,
+    });
+}
+
+/**
+ * Abre o Studio (se fechado) e carrega diretamente uma música existente da biblioteca do Jukebox.
+ * @param {string} songId
+ * @param {Parameters<typeof abrirStudio>[0]} [opcoes={}]
+ */
+export async function abrirMusicaNoStudio(songId, opcoes = {}) {
+    if (!montagemAtual) {
+        abrirStudio(opcoes);
+    }
+    const state = getSongState(songId);
+    if (!state) {
+        throw new Error('Música não encontrada na biblioteca.');
+    }
+    const titulo = obterTituloMusicaBiblioteca(state);
+    const { blob, nome, mimeType } = await resolverBlobMusicaBiblioteca(state);
+    return criarProjetoDeArquivosAudio(
+        [{ nome, blob, mimeType, origem: { tipo: 'biblioteca-jukebox', songId } }],
+        { nomeProjeto: titulo, signal: montagemAtual?.abortController.signal }
+    );
 }
 
 /**

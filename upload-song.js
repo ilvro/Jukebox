@@ -2382,6 +2382,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     addSeparator();
 
+    contextMenu.appendChild(createOption('Editar no Studio', (item) => {
+        window.dispatchEvent(new CustomEvent('jukebox:abrir-musica-studio', {
+            detail: { songId: item.dataset.songId, origem: item }
+        }));
+    }));
+
     contextMenu.appendChild(createOption('Baixar', async (item) => {
         const songId = item.dataset.songId;
         if (hasActiveLoopRegion(songId)) {

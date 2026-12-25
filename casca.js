@@ -56,6 +56,19 @@ function iniciarEntradaStudio() {
             void abrirOuAlternarStudio(botaoStudio);
         });
     }
+    window.addEventListener('jukebox:abrir-musica-studio', async (evento) => {
+        const detalhe = evento instanceof CustomEvent ? evento.detail : null;
+        const songId = detalhe?.songId;
+        if (!songId) return;
+        const mod = await carregarModuloStudio();
+        if (!mod || typeof mod.abrirMusicaNoStudio !== 'function') return;
+        try {
+            await mod.abrirMusicaNoStudio(songId, { origem: detalhe?.origem ?? null, onFechar: agendarEnvio });
+        } catch (erro) {
+            console.error('[Studio] Não foi possível abrir a música no Studio:', erro);
+        }
+        agendarEnvio();
+    });
 }
 
 function estadoAtual() {
