@@ -7,11 +7,14 @@
 import { calcularSha256Bytes } from './midias.js';
 import { BYTES_CABECALHO_WAV } from './wav.mjs';
 import { CODIGOS_ERRO_REPOSITORIO } from './repositorio.js';
+import { validarManifestoRuntime } from '../adaptativa/documento.mjs';
 
 export const DESTINOS_PUBLICACAO = Object.freeze(['faixa', 'sfx', 'cena']);
 export const ESTADOS_INTEGRACAO = Object.freeze({ PENDENTE: 'pendente', INTEGRADA: 'integrada', DESCARTADA: 'descartada' });
 export const MIME_WAV = 'audio/wav';
 const PREFIXO_INTEGRACAO = 'integracao:';
+/** Áudio de uma camada adaptativa, pelo hash: compartilhado entre versões e publicações, nunca apagado. */
+const PREFIXO_ARQUIVO_ADAPTATIVO = 'arquivo-adaptativo:';
 
 export const CODIGOS_PUBLICACAO = Object.freeze({
     ENTRADA_INVALIDA: 'ENTRADA_INVALIDA',
@@ -45,6 +48,8 @@ export const CODIGOS_PUBLICACAO = Object.freeze({
  * @property {string} hash SHA-256 hex do WAV.
  * @property {number} bytes 44 + quadros * canais * 2.
  * @property {string} criadoEm
+ * @property {import('../adaptativa/documento.mjs').ManifestoRuntime} [adaptativa] Pacote da composição; o WAV desta
+ *   versão é a reserva estéreo (`adaptativa.fallback.hash === hash`). Só com destino `cena`.
  */
 
 /**
@@ -96,6 +101,14 @@ export function validarManifesto(m) {
         return bad('bytes não bate com quadros e canais.');
     }
     if (!ehTexto(x.criadoEm)) return bad('criadoEm.');
+    if (x.adaptativa !== undefined) {
+        const a = /** @type {any} */ (x.adaptativa);
+        const problemas = validarManifestoRuntime(a);
+        if (problemas.length > 0) return bad(`pacote adaptativo (${problemas[0].caminho}: ${problemas[0].mensagem})`);
+        if (x.destino !== 'cena' || !a.fallback || a.fallback.hash !== x.hash || a.sampleRate !== x.sampleRate || x.canais !== 2 || a.fallback.frames !== x.quadros) {
+            return bad('o WAV da versão adaptativa deve ser a reserva estéreo do pacote, publicada como cena.');
+        }
+    }
     return { ok: true, manifesto: /** @type {ManifestoPublicacao} */ (x) };
 }
 
@@ -160,7 +173,7 @@ export function criarServicoPublicacoes(opcoes) {
      * @param {{
      *   bytes: Uint8Array, projectId: string, projectRevision: number, nome: string,
      *   destino: 'faixa' | 'sfx' | 'cena', picoAmostra: number, publicacaoId?: string,
-     *   hashEsperado?: string, signal?: AbortSignal,
+     *   hashEsperado?: string, signal?: AbortSignal, adaptativa?: import('../adaptativa/documento.mjs').ManifestoRuntime,
      * }} p
      * @returns {Promise<{ ok: true, manifesto: ManifestoPublicacao } | FalhaPublicacao>}
      */
@@ -180,6 +193,10 @@ export function criarServicoPublicacoes(opcoes) {
             return falha(CODIGOS_PUBLICACAO.HASH_DIVERGENTE, 'O hash informado não corresponde aos bytes do WAV.');
         }
         try {
+            // A versão adaptativa só passa a existir com todos os canais já gravados.
+            for (const c of p.adaptativa?.channels ?? []) {
+                if (!(await repo.obterPublicacao(PREFIXO_ARQUIVO_ADAPTATIVO + c.hash))) return falha(CODIGOS_PUBLICACAO.NAO_ENCONTRADA, `O áudio da camada "${c.name}" não foi gravado.`);
+            }
             for (let tentativa = 0; tentativa < 3; tentativa += 1) {
                 if (p.signal?.aborted) return cancelada();
                 const existentes = (await registrosDeVersao()).filter((r) => r.publicacaoId === publicacaoId);
@@ -189,6 +206,7 @@ export function criarServicoPublicacoes(opcoes) {
                     publicacaoId, versao, projectId: p.projectId, projectRevision: p.projectRevision, nome: p.nome,
                     destino: p.destino, formato: 'wav', mime: MIME_WAV, canais: cab.canais, sampleRate: cab.sampleRate,
                     quadros: cab.quadros, picoAmostra: p.picoAmostra, hash, bytes: p.bytes.length, criadoEm: agora(),
+                    ...(p.adaptativa ? { adaptativa: p.adaptativa } : {}),
                 };
                 const valido = validarManifesto(manifesto);
                 if (!valido.ok) return valido;
@@ -230,6 +248,87 @@ export function criarServicoPublicacoes(opcoes) {
             bytes: wav.bytes, projectId: p.projectId, projectRevision: p.projectRevision, nome: p.nome, destino: p.destino,
             picoAmostra: p.render.analise.picoAmostra, publicacaoId: p.publicacaoId, signal: p.signal,
         });
+    }
+
+    /**
+     * Guarda o WAV de uma camada adaptativa pelo hash. Repetir (ou outra publicação com o mesmo áudio) não regrava.
+     * @param {{ hash: string, bytes: Uint8Array, signal?: AbortSignal }} p
+     * @returns {Promise<{ ok: true, criado: boolean } | FalhaPublicacao>}
+     */
+    async function gravarArquivoAdaptativo(p) {
+        if (p.signal?.aborted) return cancelada();
+        const cab = lerCabecalhoWav(p.bytes);
+        if (!cab.ok) return cab;
+        try {
+            if (await calcularSha256Bytes(p.bytes, { signal: p.signal }) !== p.hash) return falha(CODIGOS_PUBLICACAO.HASH_DIVERGENTE, 'O hash informado não corresponde aos bytes do WAV.');
+            if (await repo.obterPublicacao(PREFIXO_ARQUIVO_ADAPTATIVO + p.hash)) return { ok: true, criado: false };
+            await repo.criarPublicacaoImutavel({
+                id: PREFIXO_ARQUIVO_ADAPTATIVO + p.hash, tipo: 'arquivo-adaptativo', hash: p.hash, formato: 'wav', mimeType: MIME_WAV,
+                blob: new Blob([/** @type {BlobPart} */ (p.bytes)], { type: MIME_WAV }),
+            }, { signal: p.signal });
+            return { ok: true, criado: true };
+        } catch (e) {
+            if (/** @type {any} */ (e)?.codigo === CODIGOS_ERRO_REPOSITORIO.REGISTRO_EXISTENTE) return { ok: true, criado: false };
+            return traduzirErro(e);
+        }
+    }
+
+    /**
+     * O WAV guardado de uma camada adaptativa ou da reserva (o WAV da própria versão), sem conferir: o pacote é
+     * conferido inteiro antes de tocar.
+     * @param {string} hash
+     * @returns {Promise<Blob | null>}
+     */
+    async function obterArquivoAdaptativo(hash) {
+        try {
+            const r = /** @type {any} */ (await repo.obterPublicacao(PREFIXO_ARQUIVO_ADAPTATIVO + hash));
+            if (r?.blob instanceof Blob) return r.blob;
+            const versao = (await registrosDeVersao()).find((v) => v.manifesto?.hash === hash);
+            return versao?.blob instanceof Blob ? versao.blob : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Traz uma versão publicada em outro perfil (preset) com o mesmo ID e número. A mesma versão com outro áudio é
+     * conflito, nunca substituição; os canais adaptativos precisam ter sido gravados antes.
+     * @param {{ manifesto: ManifestoPublicacao, bytes: Uint8Array, signal?: AbortSignal }} p
+     * @returns {Promise<{ ok: true, criada: boolean } | FalhaPublicacao>}
+     */
+    async function importarVersao(p) {
+        const valido = validarManifesto(p.manifesto);
+        if (!valido.ok) return valido;
+        const m = valido.manifesto;
+        const cab = lerCabecalhoWav(p.bytes);
+        if (!cab.ok) return cab;
+        try {
+            if (await calcularSha256Bytes(p.bytes, { signal: p.signal }) !== m.hash || cab.quadros !== m.quadros || cab.canais !== m.canais || cab.sampleRate !== m.sampleRate) {
+                return falha(CODIGOS_PUBLICACAO.HASH_DIVERGENTE, 'O áudio não corresponde ao manifesto da publicação.');
+            }
+            for (const c of m.adaptativa?.channels ?? []) {
+                if (!(await repo.obterPublicacao(PREFIXO_ARQUIVO_ADAPTATIVO + c.hash))) return falha(CODIGOS_PUBLICACAO.NAO_ENCONTRADA, `O áudio da camada "${c.name}" não foi gravado.`);
+            }
+            for (let tentativa = 0; tentativa < 2; tentativa += 1) {
+                const existente = /** @type {any} */ (await repo.obterPublicacao(idVersao(m.publicacaoId, m.versao)));
+                if (existente) {
+                    return existente.manifesto?.hash === m.hash ? { ok: true, criada: false } : falha(CODIGOS_PUBLICACAO.CONFLITO_VERSAO, `Este navegador já tem outra versão ${m.versao} de "${m.nome}".`);
+                }
+                try {
+                    await repo.criarPublicacaoImutavel({
+                        id: idVersao(m.publicacaoId, m.versao), projectId: m.projectId, projectRevision: m.projectRevision, hash: m.hash, formato: 'wav', mimeType: MIME_WAV,
+                        blob: new Blob([/** @type {BlobPart} */ (p.bytes)], { type: MIME_WAV }),
+                        manifesto: /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (m)), tipo: 'versao', publicacaoId: m.publicacaoId, versao: m.versao,
+                    }, { signal: p.signal });
+                    return { ok: true, criada: true };
+                } catch (e) {
+                    if (/** @type {any} */ (e)?.codigo !== CODIGOS_ERRO_REPOSITORIO.REGISTRO_EXISTENTE) throw e;
+                }
+            }
+            return falha(CODIGOS_PUBLICACAO.CONFLITO_VERSAO, 'Outra aba gravou esta versão ao mesmo tempo; tente de novo.');
+        } catch (e) {
+            return traduzirErro(e);
+        }
     }
 
     /**
@@ -389,6 +488,7 @@ export function criarServicoPublicacoes(opcoes) {
 
     return Object.freeze({
         publicar, publicarWav, listar, listarVersoes, resolver, liberar, liberarTudo,
+        gravarArquivoAdaptativo, obterArquivoAdaptativo, importarVersao,
         registrarIntegracao, marcarIntegrada, descartarIntegracao, listarIntegracoes,
     });
 }

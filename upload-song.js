@@ -963,7 +963,18 @@ async function prepararItensDeEscrita(songItems) {
         }
         itens.push(item);
     }
+    // Composição adaptativa: o item da reserva leva o pacote, e os canais entram como arquivos do preset.
+    if (itens.some(item => item.publicacao)) {
+        const { anexarPacotes } = await import('./adaptativa/preset.js');
+        await runPresetSaveStep('preset', 'ler as composições adaptativas', () => anexarPacotes(itens, item => getSongState(item.chave)?.publicacao?.pacoteDoPreset ?? null));
+    }
     return { itens, blobs, porChave };
+}
+
+/** O WAV de um canal adaptativo para gravar no preset. */
+async function blobDoCanalAdaptativo(hash) {
+    const { blobDoCanal } = await import('./adaptativa/preset.js');
+    return blobDoCanal(hash);
 }
 
 /** Depois de salvar: o cartão passa a apontar para os arquivos realmente gravados. */
@@ -1016,6 +1027,9 @@ async function savePresetBrowserFallback(songItems) {
                 gravarImagem: async item => {
                     filesToExport.push({ name: item.imagem.nome, blob: await getSongImageBlob(porChave.get(item.chave)) });
                 },
+                gravarCanal: async (_item, canal) => {
+                    filesToExport.push({ name: canal.nome, blob: await blobDoCanalAdaptativo(canal.hash) });
+                },
                 gravarManifesto: async entradas => {
                     if (bgSave.action === 'write' && bgSave.blob) {
                         if (bgSave.dirty || !loadedPresetFileNames.has(bgSave.fileName)) {
@@ -1045,6 +1059,7 @@ async function savePresetBrowserFallback(songItems) {
             registrarIdentidadeSalva(porChave.get(itemPlano.chave), itemPlano);
             loadedPresetFileNames.add(itemPlano.audio.nome);
             loadedPresetFileNames.add(itemPlano.imagem.nome);
+            itemPlano.canais.forEach(canal => loadedPresetFileNames.add(canal.nome));
         });
         loadedPresetFileNames.add('preset_metadata.json');
         if (bgSave.action === 'write' && bgSave.blob) {
@@ -1211,6 +1226,10 @@ async function savePreset() {
                         if (!item.imagem.copiarDe) throw sourceError;
                         await copyPresetFile(directoryHandle, item.imagem.copiarDe, item.imagem.nome);
                     }
+                },
+                gravarCanal: async (_item, canal) => {
+                    const canalHandle = await directoryHandle.getFileHandle(canal.nome, { create: true });
+                    await writeBlobToFile(await blobDoCanalAdaptativo(canal.hash), canalHandle);
                 },
                 gravarManifesto: async entradas => {
                     const presetMetadataHandle = await directoryHandle.getFileHandle('preset_metadata.json', { create: true });
@@ -1393,6 +1412,9 @@ async function loadPresetSongFiles(fileHandles, songMetadata) {
             fileTitle,
             // só presets com `midia` carregam o formato; nos antigos continua tudo como era (mp3)
             ...(resolucao.explicita ? { audioFormato: resolucao.formato, audioNome: resolucao.nomeAudio, imagemNome: resolucao.nomeImagem, publicacao: resolucao.publicacaoId ? { publicacaoId: resolucao.publicacaoId, versao: resolucao.publicacaoVersao, hash: resolucao.hash } : null } : {}),
+            // Composição adaptativa completa no preset: entra no banco depois da carga (ver importarComposicoesDoPreset).
+            ...(resolucao.adaptativa && resolucao.faltamCanais.length === 0 ? { adaptativa: resolucao.adaptativa } : {}),
+            ...(resolucao.faltamCanais.length ? { faltamCanais: resolucao.faltamCanais } : {}),
             genres,
             tags,
             decodedTitle
@@ -1648,6 +1670,7 @@ async function populatePresetFromFileHandles(fileHandles, presetMetadata, loadIn
     const indicator = loadIndicator || createPresetLoadIndicator(presetMetadata.length);
     const FILE_BATCH_SIZE = 24;
     let loadedCount = 0;
+    const composicoes = [];
 
     try {
         updatePresetLoadIndicator(indicator, 0, presetMetadata.length);
@@ -1668,7 +1691,12 @@ async function populatePresetFromFileHandles(fileHandles, presetMetadata, loadIn
                 if (!song) return;
 
                 const songItem = createPresetSongItem(song);
-                addSongToPlayer(songItem, song.audioFile, song.thumbnailFile);
+                // Publicação do Studio: a faixa guarda a identidade (cenas e o próximo salvamento a reconhecem).
+                addSongToPlayer(songItem, song.audioFile, song.thumbnailFile, song.publicacao ? {
+                    publicacao: { ...song.publicacao, pronta: true, efeitosImpressos: true, ...(song.adaptativa ? { pacoteDoPreset: song.adaptativa.publicacao } : {}) },
+                } : {});
+                if (song.adaptativa) composicoes.push({ titulo: song.decodedTitle, adaptativa: song.adaptativa, audio: song.audioFile, abrir: async nome => (await fileHandles.get(nome)?.getFile()) ?? null });
+                if (song.faltamCanais) console.warn(`Jukebox: "${song.decodedTitle}" toca só a reserva; faltam no preset os canais ${song.faltamCanais.join(', ')}.`);
 
                 if (song.markers?.length) {
                     setMarkers(songItem.dataset.songId, song.markers);
@@ -1686,6 +1714,18 @@ async function populatePresetFromFileHandles(fileHandles, presetMetadata, loadIn
         }
     } finally {
         indicator.remove();
+    }
+    if (composicoes.length) void importarComposicoesDoPreset(composicoes);
+}
+
+/** Grava no banco do Studio as composições adaptativas do preset aberto e refaz as cenas delas (em segundo plano). */
+async function importarComposicoesDoPreset(composicoes) {
+    try {
+        const { importarPacotesDoPreset } = await import('./adaptativa/preset.js');
+        const { falhas } = await importarPacotesDoPreset(composicoes);
+        for (const f of falhas) console.warn(`Jukebox: a composição "${f.titulo}" toca só a reserva: ${f.motivo}`);
+    } catch (erro) {
+        console.warn('Jukebox: não consegui trazer as composições adaptativas do preset', erro);
     }
 }
 

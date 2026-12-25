@@ -28,7 +28,7 @@ test('ST13a: item antigo (sem midia) resolve exatamente como o legado, sem exigi
     const item = { currentTitle: 'Sombras', genres: ['mystery'] };
     assert.deepEqual(lerMidiaDoItem(item), { ok: true, explicita: false });
     const r = resolverArquivosDoItem({ item, titulosCandidatos: ['Sombras'], temArquivo: tem(['Sombras.mp3', 'Sombras.jpg']) });
-    assert.deepEqual(r, { ok: true, explicita: false, formato: 'mp3', mime: 'audio/mpeg', fileTitle: 'Sombras', nomeAudio: 'Sombras.mp3', nomeImagem: 'Sombras.jpg', hash: null, publicacaoId: null, publicacaoVersao: null });
+    assert.deepEqual(r, { ok: true, explicita: false, formato: 'mp3', mime: 'audio/mpeg', fileTitle: 'Sombras', nomeAudio: 'Sombras.mp3', nomeImagem: 'Sombras.jpg', hash: null, publicacaoId: null, publicacaoVersao: null, adaptativa: null, faltamCanais: [] });
     // a ordem dos candidatos de título é preservada: o primeiro que tem mp3 E jpg
     const drive = resolverArquivosDoItem({ item: { currentTitle: 'A%20B' }, titulosCandidatos: ['A_20B', 'A%20B', 'A B'], temArquivo: tem(['A_20B.mp3', 'A%20B.mp3', 'A%20B.jpg']) });
     assert.ok(drive.ok && drive.fileTitle === 'A%20B');
@@ -39,7 +39,7 @@ test('ST13a: item antigo (sem midia) resolve exatamente como o legado, sem exigi
 
 test('ST13a: item novo com WAV resolve pelos nomes declarados e mantém extensão e MIME', () => {
     const r = resolverArquivosDoItem({ item: wavExplicito(), titulosCandidatos: ['Taverna'], temArquivo: tem(['Taverna.wav', 'Taverna.jpg']) });
-    assert.deepEqual(r, { ok: true, explicita: true, formato: 'wav', mime: 'audio/wav', fileTitle: 'Taverna', nomeAudio: 'Taverna.wav', nomeImagem: 'Taverna.jpg', hash, publicacaoId: 'pub-1', publicacaoVersao: 2 });
+    assert.deepEqual(r, { ok: true, explicita: true, formato: 'wav', mime: 'audio/wav', fileTitle: 'Taverna', nomeAudio: 'Taverna.wav', nomeImagem: 'Taverna.jpg', hash, publicacaoId: 'pub-1', publicacaoVersao: 2, adaptativa: null, faltamCanais: [] });
     const comImagem = resolverArquivosDoItem({
         item: { currentTitle: 'T', midia: { versao: 1, audio: { arquivo: 'faixa-7.wav', formato: 'wav' }, imagem: { arquivo: 'capa-7.jpg' } } },
         titulosCandidatos: ['T'], temArquivo: tem(['faixa-7.wav', 'capa-7.jpg']),
@@ -113,7 +113,7 @@ test('ST13a: hash declarado é conferido só quando existe', () => {
 });
 
 test('ST13a: nomes estáticos dos presets padrão', () => {
-    assert.deepEqual(nomesEstaticosDoItem({ currentTitle: 'Chuva' }), { ok: true, audio: 'Chuva.mp3', imagem: 'Chuva.jpg', formato: 'mp3', explicita: false });
-    assert.deepEqual(nomesEstaticosDoItem(wavExplicito()), { ok: true, audio: 'Taverna.wav', imagem: 'Taverna.jpg', formato: 'wav', explicita: true });
+    assert.deepEqual(nomesEstaticosDoItem({ currentTitle: 'Chuva' }), { ok: true, audio: 'Chuva.mp3', imagem: 'Chuva.jpg', formato: 'mp3', explicita: false, canais: [] });
+    assert.deepEqual(nomesEstaticosDoItem(wavExplicito()), { ok: true, audio: 'Taverna.wav', imagem: 'Taverna.jpg', formato: 'wav', explicita: true, canais: [] });
     assert.equal(nomesEstaticosDoItem(wavExplicito({ mime: 'audio/mpeg' })).ok, false);
 });

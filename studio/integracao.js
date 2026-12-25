@@ -24,6 +24,13 @@ import { montarCena } from '../scene-build.js';
 /**
  * @typedef {Object} AdaptadorCenas
  * @property {(cena: Record<string, any>) => { ok: boolean, motivo?: string }} registrar
+ * @property {(id: string) => Record<string, any> | null} [obter]
+ */
+
+/**
+ * Referência da cena ao pacote adaptativo. A faixa da cena continua sendo a reserva estéreo (quem não conhece a extensão
+ * toca só ela); `modo` é a escolha de quem opera: `completo` toca o pacote, `reserva` toca a faixa.
+ * @typedef {{ publicacaoId: string, versao: number, compositionId: string, revision: number, modo: 'completo' | 'reserva' }} ReferenciaAdaptativa
  */
 
 /** @param {string} publicacaoId */
@@ -107,6 +114,12 @@ export function criarIntegracaoBiblioteca(opcoes) {
         let cenaId;
         if (registro.destino === 'cena') {
             cenaId = idDaCenaPublicada(manifesto.publicacaoId);
+            const pacote = manifesto.adaptativa;
+            /** @type {ReferenciaAdaptativa | null} */
+            const adaptativa = pacote ? {
+                publicacaoId: manifesto.publicacaoId, versao: manifesto.versao, compositionId: pacote.compositionId, revision: pacote.revision,
+                modo: cenas.obter?.(cenaId)?.adaptativa?.modo === 'reserva' ? 'reserva' : 'completo',
+            } : null;
             const cena = montarCena({
                 id: cenaId, nome: manifesto.nome, agora: agora(),
                 faixas: [{
@@ -114,9 +127,12 @@ export function criarIntegracaoBiblioteca(opcoes) {
                         songId: colocada.faixa.songId, title: manifesto.nome, originalTitle: manifesto.nome, sourceName: '', presetTitle: '', fileTitle: '',
                         publicacaoId: manifesto.publicacaoId, publicacaoVersao: manifesto.versao,
                     },
-                    snapshot: null, volume: 1,
+                    // A reserva é o loop inteiro: repete sem parar, como a composição.
+                    snapshot: pacote ? { regions: [{ start: 0, end: manifesto.quadros / manifesto.sampleRate, active: true, effects: ['loop'], effectSettings: {} }] } : null,
+                    volume: 1,
                 }],
             });
+            if (adaptativa) /** @type {any} */ (cena).adaptativa = adaptativa;
             const gravada = cenas.registrar(cena);
             if (!gravada.ok) {
                 biblioteca.notificar();

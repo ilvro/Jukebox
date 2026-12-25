@@ -2,7 +2,7 @@
 // Adaptadores do navegador para `integracao.js`: cartões pelo player e cenas por `scenes.js`. Carregue sob demanda.
 
 import { addSongToPlayer, definirFonteDaFaixa } from '../player.js';
-import { registrarCenaIntegrada } from '../scenes.js';
+import { obterCena, registrarCenaIntegrada } from '../scenes.js';
 import { getAllSongStates } from '../song-state.mjs';
 import { dadosDePublicacao } from './resolucao-cena.mjs';
 
@@ -86,5 +86,5 @@ export function criarBibliotecaNavegador(opcoes = {}) {
 
 /** @returns {import('./integracao.js').AdaptadorCenas} */
 export function criarCenasNavegador() {
-    return { registrar: (cena) => registrarCenaIntegrada(cena) };
+    return { registrar: (cena) => registrarCenaIntegrada(cena), obter: (id) => obterCena(id) };
 }

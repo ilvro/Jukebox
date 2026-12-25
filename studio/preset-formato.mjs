@@ -3,6 +3,9 @@
 // escrita planejada. Item sem `midia` = `<título>.mp3` + `<título>.jpg`, como sempre. Item novo pode trazer
 // `midia: { versao: 1, audio: { arquivo, formato, mime, hash, publicacaoId, publicacaoVersao }, imagem: { arquivo } }`;
 // `formato`, `mime` e extensão devem concordar e o cabeçalho (RIFF/WAVE ou ID3/quadro MPEG) é conferido na leitura.
+// Composição adaptativa: o áudio do item é a reserva estéreo e `midia.adaptativa = { versao: 1, publicacao }` traz o
+// manifesto da publicação com o pacote; os canais são arquivos à parte, nomeados pelo hash (`ref`). Quem não conhece a
+// extensão toca só a reserva.
 // Puro, sem DOM nem rede; nada aqui converte, renomeia nem decodifica áudio.
 
 export const VERSAO_MIDIA_PRESET = 1;
@@ -32,6 +35,13 @@ export const CODIGOS_PRESET_FORMATO = Object.freeze({
  * @property {string | null} hash
  * @property {string | null} publicacaoId
  * @property {number | null} publicacaoVersao
+ * @property {AdaptativaDoItem | null} adaptativa
+ */
+
+/**
+ * @typedef {Object} AdaptativaDoItem
+ * @property {Record<string, any>} publicacao Manifesto da publicação (com o pacote em `adaptativa`), conferido ao importar.
+ * @property {Array<{ arquivo: string, hash: string }>} arquivos Canais, sem repetir.
  */
 
 /** @typedef {{ ok: false, codigo: string, mensagem: string, item: string }} FalhaFormato */
@@ -84,6 +94,8 @@ export function lerMidiaDoItem(item) {
     if (imagem !== undefined && !nomeSimples(imagem)) return falha(item, CODIGOS_PRESET_FORMATO.NOME_INVALIDO, 'nome do arquivo de imagem inválido.');
     const hash = typeof a.hash === 'string' && /^[0-9a-f]{64}$/i.test(a.hash) ? a.hash.toLowerCase() : null;
     if (a.hash !== undefined && a.hash !== null && hash === null) return falha(item, CODIGOS_PRESET_FORMATO.MIDIA_INVALIDA, 'hash não é um SHA-256 hexadecimal.');
+    const adaptativa = lerAdaptativa(m.adaptativa, hash, typeof a.publicacaoId === 'string' ? a.publicacaoId : null);
+    if (adaptativa === false) return falha(item, CODIGOS_PRESET_FORMATO.MIDIA_INVALIDA, '"midia.adaptativa" não descreve a composição desta reserva.');
     return {
         ok: true, explicita: true, formato, mime: def.mime,
         arquivoAudio: a.arquivo,
@@ -91,13 +103,34 @@ export function lerMidiaDoItem(item) {
         hash,
         publicacaoId: typeof a.publicacaoId === 'string' ? a.publicacaoId : null,
         publicacaoVersao: Number.isSafeInteger(a.publicacaoVersao) ? a.publicacaoVersao : null,
+        adaptativa,
     };
+}
+
+/**
+ * `null` sem extensão; `false` se ela não bate com a reserva (outro hash, outra publicação, nomes inválidos).
+ * @param {any} x @param {string | null} hash @param {string | null} publicacaoId
+ * @returns {AdaptativaDoItem | null | false}
+ */
+function lerAdaptativa(x, hash, publicacaoId) {
+    if (x === undefined || x === null) return null;
+    const pub = x?.publicacao;
+    const canais = pub?.adaptativa?.channels;
+    if (x.versao !== 1 || !pub || typeof pub !== 'object' || !Array.isArray(canais) || !hash || pub.hash !== hash || pub.publicacaoId !== publicacaoId) return false;
+    /** @type {Map<string, string>} */
+    const arquivos = new Map();
+    for (const c of canais) {
+        if (!nomeSimples(c?.ref) || typeof c.hash !== 'string' || !/^[0-9a-f]{64}$/.test(c.hash) || extensaoDoNome(c.ref) !== 'wav') return false;
+        if (arquivos.has(c.ref) && arquivos.get(c.ref) !== c.hash) return false;
+        arquivos.set(c.ref, c.hash);
+    }
+    return { publicacao: pub, arquivos: [...arquivos].map(([arquivo, h]) => ({ arquivo, hash: h })) };
 }
 
 /**
  * Arquivos do item. Legado: o primeiro título candidato com `.mp3` E `.jpg`. Explícito: os nomes declarados, que devem existir.
  * @param {{ item: any, titulosCandidatos: string[], temArquivo: (nome: string) => boolean }} p
- * @returns {{ ok: true, explicita: boolean, formato: 'wav' | 'mp3', mime: string, fileTitle: string, nomeAudio: string, nomeImagem: string, hash: string | null, publicacaoId: string | null, publicacaoVersao: number | null } | FalhaFormato}
+ * @returns {{ ok: true, explicita: boolean, formato: 'wav' | 'mp3', mime: string, fileTitle: string, nomeAudio: string, nomeImagem: string, hash: string | null, publicacaoId: string | null, publicacaoVersao: number | null, adaptativa: AdaptativaDoItem | null, faltamCanais: string[] } | FalhaFormato}
  */
 export function resolverArquivosDoItem({ item, titulosCandidatos, temArquivo }) {
     const midia = lerMidiaDoItem(item);
@@ -105,7 +138,7 @@ export function resolverArquivosDoItem({ item, titulosCandidatos, temArquivo }) 
     if (!midia.explicita) {
         const fileTitle = titulosCandidatos.find((c) => temArquivo(`${c}.mp3`) && temArquivo(`${c}.jpg`));
         if (fileTitle === undefined) return falha(item, CODIGOS_PRESET_FORMATO.ARQUIVO_AUSENTE, 'falta o áudio ou a miniatura.');
-        return { ok: true, explicita: false, formato: 'mp3', mime: FORMATOS_AUDIO_PRESET.mp3.mime, fileTitle, nomeAudio: `${fileTitle}.mp3`, nomeImagem: `${fileTitle}.jpg`, hash: null, publicacaoId: null, publicacaoVersao: null };
+        return { ok: true, explicita: false, formato: 'mp3', mime: FORMATOS_AUDIO_PRESET.mp3.mime, fileTitle, nomeAudio: `${fileTitle}.mp3`, nomeImagem: `${fileTitle}.jpg`, hash: null, publicacaoId: null, publicacaoVersao: null, adaptativa: null, faltamCanais: [] };
     }
     if (!temArquivo(midia.arquivoAudio)) return falha(item, CODIGOS_PRESET_FORMATO.ARQUIVO_AUSENTE, `falta o áudio "${midia.arquivoAudio}".`);
     if (!temArquivo(midia.arquivoImagem)) return falha(item, CODIGOS_PRESET_FORMATO.ARQUIVO_AUSENTE, `falta a miniatura "${midia.arquivoImagem}".`);
@@ -113,6 +146,8 @@ export function resolverArquivosDoItem({ item, titulosCandidatos, temArquivo }) 
         ok: true, explicita: true, formato: midia.formato, mime: midia.mime, fileTitle: semExtensao(midia.arquivoAudio),
         nomeAudio: midia.arquivoAudio, nomeImagem: midia.arquivoImagem, hash: midia.hash,
         publicacaoId: midia.publicacaoId, publicacaoVersao: midia.publicacaoVersao,
+        // Sem um canal o pacote não entra, mas a reserva (o próprio item) continua tocando.
+        adaptativa: midia.adaptativa, faltamCanais: (midia.adaptativa?.arquivos ?? []).filter((a) => !temArquivo(a.arquivo)).map((a) => a.arquivo),
     };
 }
 
@@ -157,14 +192,14 @@ export function conferirHashDoItem({ item, nomeArquivo, hashDeclarado, hashCalcu
 /**
  * Nomes de arquivo do item para URL estática (presets em `sample/`).
  * @param {any} item
- * @returns {{ ok: true, audio: string, imagem: string, formato: 'wav' | 'mp3', explicita: boolean } | FalhaFormato}
+ * @returns {{ ok: true, audio: string, imagem: string, formato: 'wav' | 'mp3', explicita: boolean, canais: string[] } | FalhaFormato}
  */
 export function nomesEstaticosDoItem(item) {
     const midia = lerMidiaDoItem(item);
     if (!midia.ok) return midia;
     const titulo = String(item?.currentTitle ?? '');
-    if (!midia.explicita) return { ok: true, audio: `${titulo}.mp3`, imagem: `${titulo}.jpg`, formato: 'mp3', explicita: false };
-    return { ok: true, audio: midia.arquivoAudio, imagem: midia.arquivoImagem, formato: midia.formato, explicita: true };
+    if (!midia.explicita) return { ok: true, audio: `${titulo}.mp3`, imagem: `${titulo}.jpg`, formato: 'mp3', explicita: false, canais: [] };
+    return { ok: true, audio: midia.arquivoAudio, imagem: midia.arquivoImagem, formato: midia.formato, explicita: true, canais: (midia.adaptativa?.arquivos ?? []).map((a) => a.arquivo) };
 }
 
 // --- Escrita ---
@@ -189,15 +224,15 @@ export async function detectarFormatoDoBlob(blob) {
 
 /**
  * Objeto `midia` a gravar, ou `undefined` para MP3 legado.
- * @param {{ formato: 'wav' | 'mp3', nomeAudio: string, nomeImagem: string, explicitoPersistido?: boolean, publicacao?: { publicacaoId: string, versao?: number | null, hash?: string | null } | null }} p
+ * @param {{ formato: 'wav' | 'mp3', nomeAudio: string, nomeImagem: string, explicitoPersistido?: boolean, publicacao?: { publicacaoId: string, versao?: number | null, hash?: string | null } | null, adaptativa?: AdaptativaDoItem | null }} p
  */
-export function midiaParaGravar({ formato, nomeAudio, nomeImagem, explicitoPersistido = false, publicacao = null }) {
+export function midiaParaGravar({ formato, nomeAudio, nomeImagem, explicitoPersistido = false, publicacao = null, adaptativa = null }) {
     if (formato === 'mp3' && !publicacao && !explicitoPersistido) return undefined;
     const audio = /** @type {Record<string, unknown>} */ ({ arquivo: nomeAudio, formato, mime: FORMATOS_AUDIO_PRESET[formato].mime });
     if (publicacao?.hash) audio.hash = publicacao.hash;
     if (publicacao?.publicacaoId) audio.publicacaoId = publicacao.publicacaoId;
     if (publicacao && Number.isSafeInteger(publicacao.versao)) audio.publicacaoVersao = publicacao.versao;
-    return { versao: VERSAO_MIDIA_PRESET, audio, imagem: { arquivo: nomeImagem } };
+    return { versao: VERSAO_MIDIA_PRESET, audio, imagem: { arquivo: nomeImagem }, ...(adaptativa ? { adaptativa: { versao: 1, publicacao: adaptativa.publicacao } } : {}) };
 }
 
 /**
@@ -211,6 +246,7 @@ export function midiaParaGravar({ formato, nomeAudio, nomeImagem, explicitoPersi
  * @property {boolean} audioEditado
  * @property {'wav' | 'mp3' | null} [formatoNovo] Formato dos bytes a gravar.
  * @property {{ publicacaoId: string, versao?: number | null, hash?: string | null } | null} [publicacao]
+ * @property {AdaptativaDoItem | null} [adaptativa] Pacote da composição cuja reserva é este item.
  * @property {Record<string, unknown>} campos Demais campos do manifesto.
  */
 
@@ -230,6 +266,7 @@ export function nomesParaVerificar(itens) {
         if (imagemP) nomes.add(imagemP);
         nomes.add(`${i.tituloAtual}.${extensaoDoFormato(formato)}`);
         nomes.add(`${i.tituloAtual}.jpg`);
+        if (!i.audioEditado) for (const a of i.adaptativa?.arquivos ?? []) nomes.add(a.arquivo);
     }
     return [...nomes];
 }
@@ -243,7 +280,7 @@ export function removerReferenciados(removerDepois, entradasManifesto) {
     const usados = new Set();
     for (const e of entradasManifesto) {
         const n = nomesEstaticosDoItem(e);
-        if (n.ok) { usados.add(n.audio); usados.add(n.imagem); }
+        if (n.ok) { usados.add(n.audio); usados.add(n.imagem); for (const a of n.canais) usados.add(a); }
     }
     return removerDepois.filter((n) => !usados.has(n));
 }
@@ -272,16 +309,19 @@ function decidirArquivo({ modo, existe, alvo, persistido, explicito, forcar }) {
  *     chave: string, tituloAtual: string, fileTitleFinal: string,
  *     audio: { nome: string, formato: 'wav' | 'mp3', mime: string, gravar: boolean, copiarDe: string | null },
  *     imagem: { nome: string, gravar: boolean, copiarDe: string | null },
+ *     canais: Array<{ nome: string, hash: string, gravar: boolean }>,
  *     entrada: Record<string, unknown>,
- *   }>, gravar: Array<{ chave: string, tipo: 'audio' | 'imagem', nome: string }>, removerDepois: string[], referenciados: string[] } | FalhaFormato}
+ *   }>, gravar: Array<{ chave: string, tipo: 'audio' | 'imagem' | 'canal', nome: string }>, removerDepois: string[], referenciados: string[] } | FalhaFormato}
  */
 export function planejarEscritaPreset({ modo, itens, existe, apagados = [], externos = [] }) {
     const alvos = new Map();
     /** @type {any[]} */
     const planos = [];
-    /** @type {Array<{ chave: string, tipo: 'audio' | 'imagem', nome: string }>} */
+    /** @type {Array<{ chave: string, tipo: 'audio' | 'imagem' | 'canal', nome: string }>} */
     const gravar = [];
     const antigos = new Set();
+    /** Canal (nome pelo hash) -> hash: o mesmo arquivo serve a vários itens e é gravado uma vez só. @type {Map<string, string>} */
+    const canaisPlanejados = new Map();
     for (const i of itens) {
         const fp = i.fileTitlePersistido ?? i.tituloPersistido;
         const novo = !i.tituloPersistido;
@@ -309,18 +349,34 @@ export function planejarEscritaPreset({ modo, itens, existe, apagados = [], exte
         if (audioP && audioP !== audioNome) antigos.add(audioP);
         if (imagemP && imagemP !== imagemNome) antigos.add(imagemP);
         const publicacao = i.audioEditado ? null : (i.publicacao ?? null);
-        const midia = midiaParaGravar({ formato, nomeAudio: audioNome, nomeImagem: imagemNome, explicitoPersistido: explicito && !i.audioEditado, publicacao });
+        const adaptativa = publicacao && i.adaptativa ? i.adaptativa : null;
+        /** @type {Array<{ nome: string, hash: string, gravar: boolean }>} */
+        const canais = [];
+        for (const a of adaptativa?.arquivos ?? []) {
+            const dono = alvos.get(a.arquivo);
+            if ((dono !== undefined && !canaisPlanejados.has(a.arquivo)) || (canaisPlanejados.has(a.arquivo) && canaisPlanejados.get(a.arquivo) !== a.hash)) {
+                return falha({ currentTitle: i.tituloAtual }, CODIGOS_PRESET_FORMATO.NOME_INVALIDO, `dois itens apontariam para o arquivo "${a.arquivo}".`);
+            }
+            const primeiro = !canaisPlanejados.has(a.arquivo);
+            canaisPlanejados.set(a.arquivo, a.hash);
+            alvos.set(a.arquivo, i.chave);
+            const grava = primeiro && !existe(a.arquivo);
+            if (grava) gravar.push({ chave: i.chave, tipo: 'canal', nome: a.arquivo });
+            canais.push({ nome: a.arquivo, hash: a.hash, gravar: grava });
+        }
+        const midia = midiaParaGravar({ formato, nomeAudio: audioNome, nomeImagem: imagemNome, explicitoPersistido: explicito && !i.audioEditado, publicacao, adaptativa });
         planos.push({
             chave: i.chave, tituloAtual: i.tituloAtual, fileTitleFinal: semExtensao(audioNome),
             audio: { nome: audioNome, formato, mime: FORMATOS_AUDIO_PRESET[formato].mime, gravar: gravaAudio, copiarDe: copiarAudio },
             imagem: { nome: imagemNome, gravar: gravaImagem, copiarDe: copiarImagem },
+            canais,
             entrada: { currentTitle: i.tituloAtual, ...i.campos, ...(midia ? { midia } : {}) },
         });
     }
     const referenciados = new Set(alvos.keys());
     for (const e of externos) {
         const n = nomesEstaticosDoItem(e);
-        if (n.ok) { referenciados.add(n.audio); referenciados.add(n.imagem); }
+        if (n.ok) { referenciados.add(n.audio); referenciados.add(n.imagem); for (const c of n.canais) referenciados.add(c); }
     }
     for (const a of apagados) {
         antigos.add(a.audio ?? `${a.fileTitle}.mp3`);
@@ -336,6 +392,7 @@ export function planejarEscritaPreset({ modo, itens, existe, apagados = [], exte
  *   entradasManifesto?: Record<string, unknown>[],
  *   io: {
  *     gravarAudio: (item: any) => Promise<void>, gravarImagem: (item: any) => Promise<void>,
+ *     gravarCanal?: (item: any, canal: { nome: string, hash: string }) => Promise<void>,
  *     gravarManifesto: (entradas: Record<string, unknown>[], arquivosGravados: string[]) => Promise<void>,
  *     remover?: (nome: string) => Promise<void>,
  *   },
@@ -353,6 +410,16 @@ export async function executarPlanoDePreset({ plano, entradasManifesto, io }) {
                 gravados.push(parte.nome);
             } catch (erro) {
                 return { ok: false, etapa: 'arquivo', item: item.tituloAtual, gravados, mensagem: `Não foi possível salvar o arquivo de ${tipo} de "${item.tituloAtual}": ${/** @type {any} */ (erro)?.message ?? erro}` };
+            }
+        }
+        for (const canal of item.canais ?? []) {
+            if (!canal.gravar) continue;
+            try {
+                if (!io.gravarCanal) throw new Error('o preset não sabe gravar canais adaptativos aqui.');
+                await io.gravarCanal(item, canal);
+                gravados.push(canal.nome);
+            } catch (erro) {
+                return { ok: false, etapa: 'arquivo', item: item.tituloAtual, gravados, mensagem: `Não foi possível salvar o canal "${canal.nome}" da composição "${item.tituloAtual}": ${/** @type {any} */ (erro)?.message ?? erro}` };
             }
         }
     }
