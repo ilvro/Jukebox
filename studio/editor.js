@@ -206,18 +206,26 @@ function el(tag, props = {}, ...filhos) {
     return no;
 }
 
+/** Classes da plataforma por peso da ação: só `primario` (a única principal da tela) é cheio. */
+const CLASSES_BOTAO = Object.freeze({
+    leve: 'mc-botao-leve',
+    destaque: 'mc-botao',
+    primario: 'mc-botao mc-botao--cheio',
+    perigo: 'mc-botao-leve mc-botao-leve--perigo',
+});
+
 /**
  * Botão de ação do Studio, com o clique preso ao `signal` da montagem.
  * @param {string} acao
  * @param {string} texto
  * @param {(() => void | Promise<void>) | null} aoClicar
  * @param {AbortSignal} signal
- * @param {'primario' | 'perigo'} [variante]
+ * @param {keyof typeof CLASSES_BOTAO} [variante]
  */
-function botao(acao, texto, aoClicar, signal, variante) {
+function botao(acao, texto, aoClicar, signal, variante = 'leve') {
     const b = el('button', {
         type: 'button',
-        className: variante ? `studio__btn-escuta studio__btn-escuta--${variante}` : 'studio__btn-escuta',
+        className: CLASSES_BOTAO[variante],
         textContent: texto,
         dataset: { studioAcao: acao },
     });
@@ -231,6 +239,9 @@ const textoBanner = (texto) => el('p', { className: 'studio__banner-texto', text
 /** @param {...HTMLElement} botoes */
 const acoesBanner = (...botoes) => el('div', { className: 'studio__banner-acoes' }, ...botoes);
 
+/** O papel do banner é um nó próprio: o contêiner é esvaziado a cada estado e levaria junto a camada desenhada. @param {...HTMLElement} filhos */
+const papelBanner = (...filhos) => el('div', { className: 'mc-papel mc-papel--leve studio__banner-papel' }, ...filhos);
+
 /**
  * Monta o conteúdo base da superfície do Studio.
  * @param {HTMLElement} host
@@ -241,7 +252,7 @@ function renderizarEstruturaBase(host, signal) {
 
     const botaoVoltar = el('button', {
         type: 'button',
-        className: 'studio__voltar',
+        className: 'mc-botao-leve studio__voltar',
         textContent: '← Biblioteca',
         dataset: { studioAcao: 'voltar' },
         attrs: { 'aria-label': 'Voltar para a biblioteca' },
@@ -269,7 +280,7 @@ function renderizarEstruturaBase(host, signal) {
             el('div', { className: 'studio__identidade' },
                 el('h1', { className: 'studio__titulo', id: 'studio-titulo', textContent: 'Studio' }),
                 el('p', { className: 'studio__subtitulo', textContent: 'Edição e preparação de áudio — a sessão da biblioteca segue preservada.' }))),
-        el('div', { className: 'studio__acoes' }, slotSalvamento, inputArquivo, botaoAbrir, inputPacote, botaoImportarPacote, slotEscuta));
+        el('div', { className: 'studio__acoes mc-barra' }, slotSalvamento, inputArquivo, botaoAbrir, inputPacote, botaoImportarPacote, slotEscuta));
 
     const bannerSalvamento = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'salvamento' } });
     const bannerPacote = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'pacote' } });
@@ -304,8 +315,8 @@ function renderizarEstruturaBase(host, signal) {
     });
     const listaBiblioteca = el('div', { className: 'studio__inicio-lista mc-rolagem', dataset: { studioLista: 'biblioteca' } });
     const secaoBiblioteca = el('div', { className: 'studio__inicio-secao' },
-        el('div', { className: 'mc-rotulo studio__inicio-secao-cab' },
-            el('span', { textContent: 'Músicas da biblioteca' }),
+        el('div', { className: 'studio__inicio-secao-cab' },
+            el('h3', { className: 'mc-rot', textContent: 'Músicas da biblioteca' }),
             buscaBiblioteca),
         listaBiblioteca);
 
@@ -685,7 +696,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     }
 
     const snapSalvamento = salvamento.obterEstado();
-    const btnSalvar = botao('salvar-documento', snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar', null, signal, 'primario');
+    const btnSalvar = botao('salvar-documento', snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar', null, signal, 'destaque');
     btnSalvar.disabled = !(leitura.podeSalvar && snapSalvamento.podeSalvar);
     if (!leitura.podeSalvar) {
         bloquearBotao(btnSalvar, 'Bloqueado em modo somente leitura ou documento inválido.');
@@ -701,7 +712,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
         diag?.prontidaoRender.bloqueado ||
         (leitura.documento && verificarProntidaoRender(leitura.documento).bloqueado)
     );
-    const btnPublicar = botao('publicar-documento', 'Publicar', null, signal);
+    const btnPublicar = botao('publicar-documento', 'Publicar', null, signal, 'primario');
     btnPublicar.disabled = !leitura.podePublicar || renderBloqueado;
     if (!leitura.podePublicar) {
         bloquearBotao(btnPublicar, 'Bloqueado em modo somente leitura ou documento inválido.');
@@ -713,7 +724,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
         }, { signal });
     }
 
-    const barraAcoes = el('div', { className: 'studio__documento-acoes' });
+    const barraAcoes = el('div', { className: 'studio__documento-acoes mc-barra' });
 
     if (montagemAtual && leitura.documento && !leitura.somenteLeitura && montagemAtual.revisoesAnteriores.length > 0) {
         const revAnterior = montagemAtual.revisoesAnteriores[montagemAtual.revisoesAnteriores.length - 1];
@@ -804,7 +815,7 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
     const mostrarBanner = (/** @type {HTMLElement[]} */ ...filhos) => {
         bannerEscuta.hidden = filhos.length === 0;
         bannerEscuta.textContent = '';
-        bannerEscuta.append(...filhos);
+        if (filhos.length > 0) bannerEscuta.append(papelBanner(...filhos));
     };
 
     /** @param {import('./escuta.js').SnapshotEscuta} snap */
@@ -842,7 +853,7 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
                         // Com um pedido de prévia pendente, confirma e toca; senão só inicia a escuta.
                         if (montagemAtual?.reproducao.temPendente()) void montagemAtual.reproducao.confirmarSimultaneo();
                         else void escuta.iniciar({ permitirSimultaneo: true });
-                    }, signal, 'primario')
+                    }, signal, 'destaque')
                 )
             );
             bannerEscuta.setAttribute('role', 'alertdialog');
@@ -878,7 +889,7 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
         bannerSalvamento.hidden = false;
         bannerSalvamento.setAttribute('role', role);
         if (rotulo) bannerSalvamento.setAttribute('aria-label', rotulo);
-        bannerSalvamento.append(...filhos);
+        bannerSalvamento.append(papelBanner(...filhos));
     };
 
     /** @param {import('./salvamento.js').SnapshotSalvamento} snap */
@@ -917,7 +928,7 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
             const btnSalvarSair = botao('saida-salvar', 'Salvar e sair', async () => {
                 const res = await salvamento.decidirSaida(ACAO_SAIDA.SALVAR_E_SAIR);
                 if (res.sair) fecharStudio({ forcar: true });
-            }, signal, 'primario');
+            }, signal, 'destaque');
             btnSalvarSair.disabled = Boolean(snap.conflito || snap.somenteLeitura);
             mostrarBanner([
                 textoBanner('Há alterações não salvas neste projeto. Escolha salvar antes de sair, permanecer no Studio ou descartar apenas as alterações não salvas.'),
@@ -938,7 +949,7 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
                 textoBanner(`Conflito de revisão (local: rev. ${snap.conflito.revisaoLocal}, atual no repositório: rev. ${snap.conflito.revisaoAtual}). Suas alterações não foram sobrescritas.`),
                 acoesBanner(
                     botao('recarregar-conflito', 'Recarregar revisão mais recente', () => { void salvamento.recarregarDoRepositorio(); }, signal),
-                    botao('salvar-copia', 'Salvar como nova cópia', () => { void salvamento.salvarComoCopia(); }, signal, 'primario')
+                    botao('salvar-copia', 'Salvar como nova cópia', () => { void salvamento.salvarComoCopia(); }, signal, 'destaque')
                 ),
             ], { role: 'alertdialog', rotulo: 'Conflito de revisão do projeto' });
             return;
@@ -954,7 +965,7 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
                     botao('exportar-emergencia', 'Exportar cópia de emergência', () => {
                         const pacote = salvamento.gerarExportacaoEmergencia();
                         if (pacote) baixarArquivoBinario(pacote.bytes, pacote.nomeArquivo, 'application/json');
-                    }, signal, 'primario')
+                    }, signal, 'destaque')
                 ),
             ], { role: 'alert' });
             return;
@@ -1256,7 +1267,7 @@ export function abrirStudio(opcoes = {}) {
         bannerPacote.hidden = false;
         if (opcoesBanner.role) bannerPacote.setAttribute('role', opcoesBanner.role);
         if (opcoesBanner.rotulo) bannerPacote.setAttribute('aria-label', opcoesBanner.rotulo);
-        bannerPacote.append(...filhos);
+        bannerPacote.append(papelBanner(...filhos));
     };
 
     /**
@@ -1482,7 +1493,7 @@ export function abrirStudio(opcoes = {}) {
         }
         statusInicio.hidden = false;
         statusInicio.textContent = texto;
-        statusInicio.style.color = erro ? 'var(--mc-perigo, #ff7b72)' : 'var(--mc-texto-suave)';
+        statusInicio.dataset.erro = erro ? '1' : '0';
     };
 
     botaoNovoVazio.addEventListener('click', () => {

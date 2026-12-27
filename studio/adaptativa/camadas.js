@@ -63,7 +63,7 @@ export function criarSecaoCamadas(ctx) {
 
     /** @param {HTMLElement} pai @param {string} rotulo @param {string} acao @param {() => void} fn @param {boolean} [desabilitado] */
     function botao(pai, rotulo, acao, fn, desabilitado = false) {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__ad-botao', rotulo));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__ad-botao', rotulo));
         b.type = 'button';
         b.dataset.studioAdaptativa = acao;
         b.disabled = desabilitado;
@@ -131,7 +131,7 @@ export function criarSecaoCamadas(ctx) {
         const ro = ctx.somenteLeitura();
         const secao = el('section', 'studio__ad-corpo');
         secao.setAttribute('aria-label', 'Camadas');
-        secao.appendChild(el('h3', 'studio__ad-subtitulo', 'Camadas'));
+        secao.appendChild(el('h3', 'studio__ad-subtitulo mc-rot', 'Camadas'));
         host.appendChild(secao);
         if (!projeto.sources.some((/** @type {any} */ f) => f.id === fonteNova)) fonteNova = projeto.sources[0]?.id ?? '';
 

@@ -160,7 +160,7 @@ export function montarPianoRoll(opcoes) {
     sonda.setAttribute('aria-hidden', 'true');
     const painel = el('details', 'studio__pr-painel');
     const resumo = el('summary', 'studio__pr-resumo');
-    const resumoTitulo = el('span', 'studio__pr-resumo-titulo', 'Piano roll');
+    const resumoTitulo = el('span', 'studio__pr-resumo-titulo mc-rot', 'Piano roll');
     const resumoInfo = el('span', 'studio__pr-resumo-info');
     resumo.append(resumoTitulo, resumoInfo);
     const corpo = el('div', 'studio__pr-corpo');
@@ -287,7 +287,7 @@ export function montarPianoRoll(opcoes) {
     inCanal.inputMode = 'numeric';
     const confianca = el('output', 'studio__pr-confianca');
     confianca.dataset.studioPr = 'confianca';
-    const btnAplicar = el('button', 'studio__pr-btn studio__pr-btn--primario', 'Aplicar');
+    const btnAplicar = el('button', 'mc-botao-leve studio__pr-btn studio__pr-btn--primario', 'Aplicar');
     btnAplicar.type = 'submit';
     btnAplicar.dataset.studioPr = 'aplicar';
     const erroForm = el('p', 'studio__pr-form-erro');

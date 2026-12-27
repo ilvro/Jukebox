@@ -158,7 +158,7 @@ function marcar(no, atributos, chave) {
  * @returns {HTMLButtonElement}
  */
 function botao(texto, rotuloAria, acao) {
-    const b = marcar(el('button', 'studio__tl-btn', texto), { 'aria-label': rotuloAria }, acao);
+    const b = marcar(el('button', 'mc-botao-leve studio__tl-btn', texto), { 'aria-label': rotuloAria }, acao);
     b.type = 'button';
     b.title = rotuloAria;
     return b;
@@ -203,7 +203,7 @@ function rotuloCampo(texto, controle) {
 
 /** @param {string} rotuloAria @param {HTMLElement[]} filhos @param {string} [classeExtra] */
 function barraFerramentas(rotuloAria, filhos, classeExtra = '') {
-    const b = marcar(el('div', `studio__tl-barra ${classeExtra}`.trim()), { role: 'toolbar', 'aria-label': rotuloAria });
+    const b = marcar(el('div', `studio__tl-barra mc-barra ${classeExtra}`.trim()), { role: 'toolbar', 'aria-label': rotuloAria });
     b.append(...filhos);
     return b;
 }
@@ -284,9 +284,9 @@ export function montarTimeline(opcoes) {
     const raiz = marcar(el('section', 'studio__timeline'), { 'aria-label': 'Timeline do projeto' }, 'raiz');
 
     // Biblioteca de fontes (à esquerda).
-    const biblioteca = marcar(el('aside', 'studio__tl-biblioteca'), { 'aria-label': 'Fontes do projeto' });
-    const listaFontes = el('ul', 'studio__tl-fontes');
-    biblioteca.append(el('h3', 'studio__tl-titulo', 'Fontes'), listaFontes);
+    const biblioteca = marcar(el('aside', 'studio__tl-biblioteca mc-papel mc-papel--leve'), { 'aria-label': 'Fontes do projeto' });
+    const listaFontes = el('ul', 'studio__tl-fontes mc-rolagem');
+    biblioteca.append(el('h3', 'studio__tl-titulo mc-rot', 'Fontes'), listaFontes);
 
     // Centro: barras, régua e pistas.
     const btnMenos = botao('−', 'Afastar (mais tempo visível)', 'zoom-menos');
@@ -335,6 +335,7 @@ export function montarTimeline(opcoes) {
     const btnDividir = botao('Dividir', 'Dividir a seleção no playhead (S)', 'dividir');
     const btnDuplicar = botao('Duplicar', 'Duplicar a seleção (Ctrl+D)', 'duplicar');
     const btnExcluir = botao('Excluir', 'Excluir a seleção (Delete)', 'excluir');
+    btnExcluir.classList.add('mc-botao-leve--perigo');
     const selCurva = marcar(el('select', 'studio__tl-input'), { 'aria-label': 'Curva do crossfade' }, 'curva-crossfade');
     for (const [valor, texto] of [['linear', 'Linear'], ['potencia-constante', 'Potência constante']]) {
         const o = el('option', '', texto);
@@ -375,6 +376,7 @@ export function montarTimeline(opcoes) {
     barraAutomacao.hidden = true;
 
     const btnTocar = botao('Tocar', 'Tocar a seleção da régua, ou do playhead ao fim (Espaço)', 'tocar');
+    btnTocar.className = 'mc-botao studio__tl-btn';
     const btnParar = botao('Parar', 'Parar a prévia e voltar ao início da seleção', 'parar');
     const { rotulo: rotuloRepetir, chk: chkRepetir } = caixaMarcacao('repetir', 'Repetir seleção');
     const inputSelIni = entradaTexto('selecao-inicio', 'Início da seleção em quadros', 'numeric');
@@ -390,29 +392,35 @@ export function montarTimeline(opcoes) {
 
     const slotPianoRoll = el('div', 'studio__tl-slot-piano-roll');
     slotPianoRoll.hidden = !opcoes.painelPianoRoll;
-    const centro = el('div', 'studio__tl-centro');
+    const centro = el('div', 'studio__tl-centro mc-papel');
     centro.append(barra, barraTransporte, barraEdicao, barraAutomacao, quadro, slotPianoRoll);
 
     // Lateral: propriedades e mixer recolhíveis.
     const corpoProps = el('div', 'studio__tl-painel-corpo');
     const detProps = marcar(el('details', 'studio__tl-painel'), {}, 'propriedades');
-    detProps.append(el('summary', 'studio__tl-resumo', 'Propriedades'), corpoProps);
+    detProps.append(el('summary', 'studio__tl-resumo mc-rot', 'Propriedades'), corpoProps);
     const slotMixer = el('div', 'studio__tl-slot-mixer');
     const slotGrupos = el('div', 'studio__tl-slot-grupos');
     const corpoMixer = el('div', 'studio__tl-painel-corpo');
     corpoMixer.append(slotMixer, slotGrupos);
     const detMixer = marcar(el('details', 'studio__tl-painel'), {}, 'mixer');
-    detMixer.append(el('summary', 'studio__tl-resumo', 'Mixer'), corpoMixer);
+    detMixer.append(el('summary', 'studio__tl-resumo mc-rot', 'Mixer'), corpoMixer);
     const slotStems = el('div', 'studio__tl-slot-stems');
     const detStems = marcar(el('details', 'studio__tl-painel'), {}, 'stems');
-    detStems.append(el('summary', 'studio__tl-resumo', 'Stems sincronizados'), slotStems);
+    detStems.append(el('summary', 'studio__tl-resumo mc-rot', 'Stems sincronizados'), slotStems);
     detStems.hidden = !opcoes.painelStems;
     const slotAdaptativa = el('div', 'studio__tl-slot-adaptativa');
     const detAdaptativa = marcar(el('details', 'studio__tl-painel'), {}, 'adaptativa');
-    detAdaptativa.append(el('summary', 'studio__tl-resumo', 'Música adaptativa'), slotAdaptativa);
+    detAdaptativa.append(el('summary', 'studio__tl-resumo mc-rot', 'Música adaptativa'), slotAdaptativa);
     detAdaptativa.hidden = !opcoes.painelAdaptativa;
-    const lateral = el('aside', 'studio__tl-lateral');
-    lateral.append(detProps, detMixer, detStems, detAdaptativa);
+    const lateral = el('aside', 'studio__tl-lateral mc-rolagem');
+    for (const det of [detProps, detMixer, detStems, detAdaptativa]) {
+        // O papel fica por fora do <details>: dentro dele, a camada desenhada sumiria com a seção fechada.
+        const secao = el('div', 'studio__tl-secao mc-papel mc-papel--leve');
+        secao.hidden = det.hidden;
+        secao.append(det);
+        lateral.append(secao);
+    }
 
     raiz.append(biblioteca, centro, lateral);
     host.appendChild(raiz);
@@ -583,7 +591,7 @@ export function montarTimeline(opcoes) {
         const quadroNaColuna0 = vista.inicioFrame + (ret.x + 5) * vista.quadrosPorPixel;
         const resumo = resumirColunas(est.piramide, c.sourceOffsetFrame + (quadroNaColuna0 - c.startFrame), vista.quadrosPorPixel, colunas);
         const meio = altura / 2;
-        ctx.fillStyle = 'rgba(190, 225, 255, 0.9)';
+        ctx.fillStyle = getComputedStyle(raiz).color;
         for (let i = 0; i < colunas; i += 1) {
             const mx = resumo.max[i];
             const mn = resumo.min[i];

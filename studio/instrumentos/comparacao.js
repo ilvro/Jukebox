@@ -99,7 +99,7 @@ export function montarPainelStems(opcoes) {
      * @param {{ desabilitado?: boolean, motivo?: string }} [extra]
      */
     function botao(pai, rotulo, acao, fn, extra = {}) {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__stems-botao', rotulo));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__stems-botao', rotulo));
         b.type = 'button';
         b.dataset.studioStems = acao;
         b.disabled = Boolean(extra.desabilitado);
@@ -174,7 +174,7 @@ export function montarPainelStems(opcoes) {
 
     function renderizarImportacao() {
         const bloco = el('div', 'studio__stems-importar');
-        bloco.appendChild(el('h3', 'studio__stems-titulo', 'Importar stems'));
+        bloco.appendChild(el('h3', 'studio__stems-titulo mc-rot', 'Importar stems'));
         const entrada = /** @type {HTMLInputElement} */ (el('input'));
         entrada.type = 'file';
         entrada.multiple = true;
@@ -281,7 +281,7 @@ export function montarPainelStems(opcoes) {
     function renderizarGrupo(grupo) {
         const bloco = el('div', 'studio__stems-grupo');
         bloco.dataset.studioStemsGrupo = grupo.id;
-        bloco.appendChild(el('h3', 'studio__stems-titulo', `${grupo.name ?? 'Grupo'} · ${grupo.lengthFrames} quadros`));
+        bloco.appendChild(el('h3', 'studio__stems-titulo mc-rot', `${grupo.name ?? 'Grupo'} · ${grupo.lengthFrames} quadros`));
         const med = medicoes.get(grupo.id) ?? {};
         const lista = el('ul', 'studio__stems-lista');
         lista.setAttribute('aria-label', `Membros de ${grupo.name ?? 'grupo'}`);
@@ -368,7 +368,7 @@ export function montarPainelStems(opcoes) {
     function renderizar() {
         if (destruido) return;
         raiz.textContent = '';
-        raiz.appendChild(el('h2', 'studio__stems-cabecalho', 'Stems sincronizados'));
+        raiz.appendChild(el('h2', 'studio__stems-cabecalho mc-rot', 'Stems sincronizados'));
         if (somenteLeitura()) raiz.appendChild(el('p', 'studio__stems-dica', 'Somente leitura: é possível ouvir (solo e mudo), mas não importar nem alterar.'));
         const leitura = lerExtensaoInstrumentos(projeto);
         if (leitura.estado === 'futura' || leitura.estado === 'invalida') {

@@ -125,7 +125,7 @@ export function criarSecaoTransicoes(ctx) {
         const taxa = projeto.sampleRate;
         const secao = el('section', 'studio__ad-corpo');
         secao.setAttribute('aria-label', 'Transições');
-        secao.appendChild(el('h3', 'studio__ad-subtitulo', 'Transições'));
+        secao.appendChild(el('h3', 'studio__ad-subtitulo mc-rot', 'Transições'));
         host.appendChild(secao);
         const nomeEstado = (/** @type {string | null} */ id) => (id === null ? 'qualquer estado' : dados.states.find((/** @type {any} */ s) => s.id === id)?.name ?? id);
 

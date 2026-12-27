@@ -177,26 +177,26 @@ export function montarMixer(opcoes) {
                 }
 
                 const acoes = el('div', 'studio__mx-efeito-acoes');
-                const btnSubir = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', '↑'));
+                const btnSubir = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn', '↑'));
                 btnSubir.type = 'button';
                 btnSubir.setAttribute('aria-label', `Mover ${nome} para cima`);
                 btnSubir.disabled = travado || idx === 0;
                 btnSubir.addEventListener('click', () => executarEfeito(planejarMoverEfeito(projeto, pista.id, ef.id, -1)), { signal });
 
-                const btnDescer = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', '↓'));
+                const btnDescer = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn', '↓'));
                 btnDescer.type = 'button';
                 btnDescer.setAttribute('aria-label', `Mover ${nome} para baixo`);
                 btnDescer.disabled = travado || idx === pista.effects.length - 1;
                 btnDescer.addEventListener('click', () => executarEfeito(planejarMoverEfeito(projeto, pista.id, ef.id, 1)), { signal });
 
-                const btnBypass = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn studio__mx-alternador', ef.bypass ? 'Bypass' : 'Ativo'));
+                const btnBypass = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn studio__mx-alternador', ef.bypass ? 'Bypass' : 'Ativo'));
                 btnBypass.type = 'button';
                 btnBypass.setAttribute('aria-pressed', ef.bypass ? 'true' : 'false');
                 btnBypass.setAttribute('aria-label', ef.bypass ? `Ativar ${nome}` : `Colocar ${nome} em bypass`);
                 btnBypass.disabled = travado;
                 btnBypass.addEventListener('click', () => executarEfeito(planejarBypassEfeito(projeto, pista.id, ef.id, !ef.bypass)), { signal });
 
-                const btnRemover = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', 'Remover'));
+                const btnRemover = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn', 'Remover'));
                 btnRemover.type = 'button';
                 btnRemover.setAttribute('aria-label', `Remover ${nome}`);
                 btnRemover.disabled = travado;
@@ -267,7 +267,7 @@ export function montarMixer(opcoes) {
             sel.append(new Option(rotulo, entrada.tipo));
         }
         sel.disabled = travado;
-        const btnAdd = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', 'Adicionar'));
+        const btnAdd = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn', 'Adicionar'));
         btnAdd.type = 'button';
         btnAdd.disabled = travado;
         btnAdd.addEventListener('click', () => executarEfeito(planejarAdicionarEfeito(projeto, pista.id, sel.value)), { signal });
@@ -319,7 +319,7 @@ export function montarMixer(opcoes) {
      * @param {boolean} [desabilitar]
      */
     function alternador(linha, rotulo, ativo, aoAlternar, desabilitar = false) {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn studio__mx-alternador', rotulo));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn studio__mx-alternador', rotulo));
         b.type = 'button';
         b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
         b.disabled = desabilitar;
@@ -378,7 +378,7 @@ export function montarMixer(opcoes) {
 
         const mestre = el('div', 'studio__mx-linha studio__mx-mestre');
         mestre.append(el('span', 'studio__mx-nome', 'Mestre'), medidor('#mestre', 'mestre'));
-        const reset = /** @type {HTMLButtonElement} */ (el('button', 'studio__tl-btn', 'Zerar picos'));
+        const reset = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn', 'Zerar picos'));
         reset.type = 'button';
         reset.setAttribute('aria-label', 'Zerar os picos máximos de todos os medidores');
         reset.addEventListener('click', () => {

@@ -83,9 +83,9 @@ function el(tag, classe, texto) {
 export function montarDialogoRender(opcoes) {
     const { host, signal, registroMidias } = opcoes;
     const baixar = opcoes.baixar ?? baixarWav;
-    const dialogo = /** @type {HTMLDialogElement} */ (el('dialog', 'studio__render'));
+    const dialogo = /** @type {HTMLDialogElement} */ (el('dialog', 'studio__render mc-dialogo'));
     dialogo.setAttribute('aria-labelledby', 'studio-render-titulo');
-    const titulo = el('h2', 'studio__render-titulo', 'Renderizar WAV');
+    const titulo = el('h2', 'studio__render-titulo mc-dialogo__titulo', 'Renderizar WAV');
     titulo.id = 'studio-render-titulo';
 
     const selTipo = /** @type {HTMLSelectElement} */ (el('select'));
@@ -114,7 +114,7 @@ export function montarDialogoRender(opcoes) {
     progresso.setAttribute('aria-live', 'polite');
     const aviso = el('p', 'studio__render-aviso');
     aviso.setAttribute('role', 'alert');
-    const btnSugestao = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Usar a seleção sugerida'));
+    const btnSugestao = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Usar a seleção sugerida'));
     btnSugestao.type = 'button';
     btnSugestao.hidden = true;
 
@@ -123,8 +123,8 @@ export function montarDialogoRender(opcoes) {
     blocoIncompativel.hidden = true;
     blocoIncompativel.setAttribute('role', 'alert');
     const listaIncompativel = el('ul');
-    const btnDesativarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Desativar esses efeitos'));
-    const btnCancelarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Cancelar o render'));
+    const btnDesativarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Desativar esses efeitos'));
+    const btnCancelarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Cancelar o render'));
     btnDesativarIncompativeis.type = 'button';
     btnCancelarIncompativeis.type = 'button';
     blocoIncompativel.append(el('p', undefined, 'O render não pode incluir estes efeitos:'), listaIncompativel, btnDesativarIncompativeis, btnCancelarIncompativeis);
@@ -133,22 +133,22 @@ export function montarDialogoRender(opcoes) {
     blocoClipping.hidden = true;
     const textoClipping = el('p');
     textoClipping.setAttribute('role', 'alert');
-    const btnGerarClipping = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Gerar WAV com clipping'));
-    const btnPularClipping = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Não gerar'));
+    const btnGerarClipping = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Gerar WAV com clipping'));
+    const btnPularClipping = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Não gerar'));
     btnGerarClipping.type = 'button';
     btnPularClipping.type = 'button';
     blocoClipping.append(textoClipping, btnGerarClipping, btnPularClipping);
 
     const resultados = el('div', 'studio__render-resultados');
-    const btnRenderizar = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Renderizar'));
-    const btnCancelar = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Cancelar render'));
-    const btnPublicar = /** @type {HTMLButtonElement} */ (el('button', undefined, TEXTO_PUBLICAR_INDISPONIVEL));
-    const btnFechar = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Fechar'));
+    const btnRenderizar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao mc-botao--cheio', 'Renderizar'));
+    const btnCancelar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Cancelar render'));
+    const btnPublicar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao', TEXTO_PUBLICAR_INDISPONIVEL));
+    const btnFechar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Fechar'));
     for (const b of [btnRenderizar, btnCancelar, btnPublicar, btnFechar]) b.type = 'button';
     btnPublicar.disabled = true;
     btnPublicar.title = 'Disponível depois de renderizar a mix completa.';
     btnCancelar.hidden = true;
-    const acoes = el('div', 'studio__render-acoes');
+    const acoes = el('div', 'studio__render-acoes mc-dialogo__acoes');
     acoes.append(btnRenderizar, btnCancelar, btnPublicar, btnFechar);
 
     // Publicação (ST12b): confirmação inline com nome, destino e versão; resultado só com `integrada: true`.
@@ -162,10 +162,10 @@ export function montarDialogoRender(opcoes) {
     for (const d of DESTINOS_PUBLICACAO_UI) selDestino.append(new Option(d.rotulo, d.valor));
     const selVersao = /** @type {HTMLSelectElement} */ (el('select'));
     const dlPublicar = el('dl');
-    const btnConfirmarPub = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Confirmar publicação'));
-    const btnCancelarPub = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Cancelar publicação'));
-    const btnRepetirPub = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Tentar integrar de novo'));
-    const btnNovaVersao = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Usar nova versão'));
+    const btnConfirmarPub = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao', 'Confirmar publicação'));
+    const btnCancelarPub = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Cancelar publicação'));
+    const btnRepetirPub = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Tentar integrar de novo'));
+    const btnNovaVersao = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Usar nova versão'));
     for (const b of [btnConfirmarPub, btnCancelarPub, btnRepetirPub, btnNovaVersao]) b.type = 'button';
     btnRepetirPub.hidden = true;
     btnNovaVersao.hidden = true;
@@ -178,7 +178,12 @@ export function montarDialogoRender(opcoes) {
     const blocoPendencias = el('section', 'studio__render-pendencias');
     blocoPendencias.hidden = true;
     blocoPendencias.setAttribute('aria-label', 'Publicações pendentes');
-    dialogo.append(titulo, formulario, estimativa, btnSugestao, blocoIncompativel, progresso, aviso, blocoClipping, resultados, notaStems, blocoPublicar, blocoPendencias, acoes);
+    // O papel é o próprio diálogo, então quem rola é o corpo.
+    const cabecalho = el('div', 'mc-dialogo__cab');
+    cabecalho.append(titulo);
+    const corpo = el('div', 'studio__render-corpo mc-dialogo__corpo mc-rolagem');
+    corpo.append(formulario, estimativa, btnSugestao, blocoIncompativel, progresso, aviso, blocoClipping, resultados, notaStems, blocoPublicar, blocoPendencias);
+    dialogo.append(cabecalho, corpo, acoes);
     host.append(dialogo);
 
     /** @type {ReturnType<typeof iniciarRender> | null} */
@@ -293,7 +298,7 @@ export function montarDialogoRender(opcoes) {
         const caixa = el('section', 'studio__render-resultado');
         const dl = el('dl');
         for (const r of e.resumo) dl.append(el('dt', undefined, r.rotulo), el('dd', undefined, r.valor));
-        const b = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Baixar WAV'));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Baixar WAV'));
         b.type = 'button';
         b.setAttribute('aria-label', `Baixar ${e.nome}`);
         b.addEventListener('click', () => baixar(e.bytes, e.nome));
@@ -506,8 +511,8 @@ export function montarDialogoRender(opcoes) {
             const ul = el('ul');
             for (const i of pend) {
                 const li = el('li', undefined, `${descreverPendencia(i, versoes)} `);
-                const rep = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Repetir'));
-                const desc = /** @type {HTMLButtonElement} */ (el('button', undefined, 'Descartar'));
+                const rep = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Repetir'));
+                const desc = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Descartar'));
                 rep.type = 'button';
                 desc.type = 'button';
                 rep.addEventListener('click', () => { void integracao.integrar(i.integracaoId).then(atualizarPendencias); }, { signal });

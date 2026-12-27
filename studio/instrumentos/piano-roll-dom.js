@@ -20,7 +20,7 @@ export function el(tag, classe, texto) {
 
 /** @param {string} texto @param {string} acao @param {string} [titulo] */
 export function botao(texto, acao, titulo) {
-    const b = el('button', 'studio__pr-btn', texto);
+    const b = el('button', 'mc-botao-leve studio__pr-btn', texto);
     b.type = 'button';
     b.dataset.studioPr = acao;
     if (titulo) b.title = titulo;

@@ -17,7 +17,7 @@ export function el(tag, classe, texto) {
  */
 export function criarBotao(signal) {
     return (pai, rotulo, acao, fn, desabilitado = false, aria) => {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__ad-botao', rotulo));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__ad-botao', rotulo));
         b.type = 'button';
         b.dataset.studioAdaptativa = acao;
         b.disabled = desabilitado;

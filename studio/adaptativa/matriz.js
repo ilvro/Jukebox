@@ -49,7 +49,7 @@ export function criarSecaoMatriz(ctx) {
 
     /** @param {HTMLElement} pai @param {string} rotulo @param {string} acao @param {() => void} fn @param {boolean} [desabilitado] @param {string} [aria] */
     function botao(pai, rotulo, acao, fn, desabilitado = false, aria) {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__ad-botao', rotulo));
+        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__ad-botao', rotulo));
         b.type = 'button';
         b.dataset.studioAdaptativa = acao;
         b.disabled = desabilitado;
@@ -188,7 +188,7 @@ export function criarSecaoMatriz(ctx) {
         const ro = ctx.somenteLeitura();
         const secao = el('section', 'studio__ad-corpo');
         secao.setAttribute('aria-label', 'Estados');
-        secao.appendChild(el('h3', 'studio__ad-subtitulo', 'Estados'));
+        secao.appendChild(el('h3', 'studio__ad-subtitulo mc-rot', 'Estados'));
         host.appendChild(secao);
         if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__ad-dica', 'Adicione camadas para montar a matriz de ganhos.'));
 

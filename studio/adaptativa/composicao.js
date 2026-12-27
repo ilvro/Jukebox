@@ -51,7 +51,7 @@ export function criarSecaoComposicao(ctx) {
         const taxa = projeto.sampleRate;
         const secao = el('section', 'studio__ad-corpo');
         secao.setAttribute('aria-label', 'Tempo e loop');
-        secao.appendChild(el('h3', 'studio__ad-subtitulo', 'Tempo e loop'));
+        secao.appendChild(el('h3', 'studio__ad-subtitulo mc-rot', 'Tempo e loop'));
         host.appendChild(secao);
 
         // --- Loop ---

@@ -135,7 +135,7 @@ export function montarPainelAdaptativa(opcoes) {
             raiz.appendChild(ul);
         } else if (leitura.estado === 'ausente') {
             raiz.appendChild(el('p', 'studio__ad-dica', 'Este projeto ainda não tem composição adaptativa.'));
-            const b = /** @type {HTMLButtonElement} */ (el('button', 'studio__ad-botao', 'Criar composição'));
+            const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__ad-botao', 'Criar composição'));
             b.type = 'button';
             b.dataset.studioAdaptativa = 'criar-composicao';
             b.disabled = somenteLeitura();

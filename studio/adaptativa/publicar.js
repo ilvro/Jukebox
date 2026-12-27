@@ -94,7 +94,7 @@ export function criarSecaoPublicar(opcoes) {
         const secao = el('section', 'studio__ad-corpo');
         secao.dataset.studioAdaptativa = 'publicar';
         secao.setAttribute('aria-label', 'Publicar para as cenas');
-        secao.appendChild(el('h3', 'studio__ad-subtitulo', 'Publicar para as cenas'));
+        secao.appendChild(el('h3', 'studio__ad-subtitulo mc-rot', 'Publicar para as cenas'));
         const projeto = opcoes.obterProjeto();
         if (!nome) nome = projeto?.name ?? '';
         if (!dados.states.some((/** @type {any} */ s) => s.id === reservaId)) reservaId = dados.initialStateId ?? dados.states[0]?.id ?? '';

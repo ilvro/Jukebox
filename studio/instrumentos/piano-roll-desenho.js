@@ -67,6 +67,9 @@ export const ALTURA_REGUA = 34;
 
 /** @param {string} texto @returns {Rgba | null} */
 function lerCor(texto) {
+    // `color-mix` (os tokens derivados do tema) chega calculado como `color(srgb r g b / a)`, com canais de 0 a 1.
+    const s = /color\(srgb\s+([\d.e+-]+)\s+([\d.e+-]+)\s+([\d.e+-]+)(?:\s*\/\s*([\d.]+))?\s*\)/.exec(texto);
+    if (s) return [Number(s[1]) * 255, Number(s[2]) * 255, Number(s[3]) * 255, s[4] === undefined ? 1 : Number(s[4])];
     const m = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(texto);
     if (!m) return null;
     const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
@@ -82,7 +85,7 @@ const luminancia = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
 const compor = (c, fundo) => misturar(fundo, [c[0], c[1], c[2], 1], c[3]);
 
 /**
- * Paleta a partir das variáveis `--pr-*` (que derivam das `--mc-*` do Studio), lidas por um elemento sonda
+ * Paleta a partir das variáveis `--pr-*` (que derivam dos tokens do tema), lidas por um elemento sonda
  * dentro do painel. Linhas, grade e teclas saem de misturas conforme o fundo seja claro ou escuro.
  * @param {HTMLElement} sonda @returns {PaletaPianoRoll}
  */
