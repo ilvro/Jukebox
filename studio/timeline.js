@@ -1594,7 +1594,9 @@ export function montarTimeline(opcoes) {
         }
     }, { signal, passive: false });
 
-    /** @type {{ x: number, inicio: number, id: number } | null} */
+    // O ponteiro só é capturado quando o arrasto começa: capturar no `pointerdown` faria o `click` e o `dblclick`
+    // chegarem em `pistas`, e não no clipe ou na faixa sob o cursor.
+    /** @type {{ x: number, inicio: number, id: number, iniciado: boolean } | null} */
     let arrasto = null;
     pistas.addEventListener('pointerdown', (e) => {
         const noPonto = e.target instanceof Element ? e.target.closest('[data-ponto-frame]') : null;
@@ -1615,7 +1617,6 @@ export function montarTimeline(opcoes) {
                     pistaId: ponto.pistaId, parametro: ponto.parametro, frames: [...(selPontos?.frames ?? [ponto.frame])],
                     x0: e.clientX, y0: e.clientY, pointerId: e.pointerId, iniciado: false, dx: 0, dy: 0,
                 };
-                capturarPonteiro(pistas, e.pointerId);
             }
             return;
         }
@@ -1638,17 +1639,16 @@ export function montarTimeline(opcoes) {
                 iniciado: false,
                 previa: null,
             };
-            capturarPonteiro(pistas, e.pointerId);
             return;
         }
         if (e.button !== 0 || noClipe) return;
-        arrasto = { x: e.clientX, inicio: vista.inicioFrame, id: e.pointerId };
-        capturarPonteiro(pistas, e.pointerId);
+        arrasto = { x: e.clientX, inicio: vista.inicioFrame, id: e.pointerId, iniciado: false };
     }, { signal });
     pistas.addEventListener('pointermove', (e) => {
         if (gestoPonto && gestoPonto.pointerId === e.pointerId) {
             const g = gestoPonto;
             if (!g.iniciado && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 4) return;
+            if (!g.iniciado) capturarPonteiro(pistas, e.pointerId);
             g.iniciado = true;
             g.dx = e.clientX - g.x0;
             g.dy = e.clientY - g.y0;
@@ -1657,6 +1657,7 @@ export function montarTimeline(opcoes) {
         }
         if (gestoAtivo && gestoAtivo.pointerId === e.pointerId) {
             if (!gestoAtivo.iniciado && Math.abs(e.clientX - gestoAtivo.x0) < 4) return;
+            if (!gestoAtivo.iniciado) capturarPonteiro(pistas, e.pointerId);
             gestoAtivo.iniciado = true;
             const plano = gestoAtivo.gesto.atualizar(e.clientX);
             if (plano && plano.ok) {
@@ -1670,11 +1671,22 @@ export function montarTimeline(opcoes) {
             return;
         }
         if (!arrasto || arrasto.id !== e.pointerId) return;
+        if (!arrasto.iniciado) {
+            if (Math.abs(e.clientX - arrasto.x) < 4) return;
+            capturarPonteiro(pistas, e.pointerId);
+            arrasto.iniciado = true;
+        }
         const base = { inicioFrame: arrasto.inicio, quadrosPorPixel: vista.quadrosPorPixel };
         vista = deslocarVista(base, arrasto.x - e.clientX, larguraPx);
         mudouVista();
     }, { signal });
     const fimArrasto = () => { arrasto = null; };
+    // Sem captura ainda (menos de 4 px), soltar fora das pistas não chega aqui: o gesto parado termina na saída.
+    pistas.addEventListener('pointerleave', () => {
+        if (gestoAtivo && !gestoAtivo.iniciado) gestoAtivo = null;
+        if (gestoPonto && !gestoPonto.iniciado) gestoPonto = null;
+        if (arrasto && !arrasto.iniciado) fimArrasto();
+    }, { signal });
     pistas.addEventListener('pointerup', (e) => {
         if (gestoPonto && gestoPonto.pointerId === e.pointerId) {
             const g = gestoPonto;
