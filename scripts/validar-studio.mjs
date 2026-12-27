@@ -1650,6 +1650,100 @@ async function executarSuiteChromium(pw, baseUrl) {
             });
         }
 
+        // =========================================================================
+        // CASO 12: Modo simples/avançado (ST16a)
+        // =========================================================================
+        {
+            const t0 = performance.now();
+            const CHAVE_MODO = 'jukebox-studio-modo-v1';
+            await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+            const projetoModo = await page.evaluate(async () => {
+                const { criarProjeto, criarFonte, criarPista, criarClipe } = await import('/studio/projeto.mjs');
+                const fonte = criarFonte({ id: 'src_modo', hash: 'a'.repeat(64), name: 'm.wav', mimeType: 'audio/wav', originalSampleRate: 48000, channels: 1, originalFrames: 480000 });
+                const pista = criarPista({ id: 'trk_modo', name: 'Pista' });
+                const clipe = criarClipe({ id: 'clp_modo', trackId: pista.id, sourceId: fonte.id, startFrame: 0, durationFrames: 240000 });
+                return JSON.stringify({ ...criarProjeto({ id: 'prj_modo', sampleRate: 48000 }), sources: [fonte], tracks: [pista], clips: [clipe] });
+            });
+            const arquivoProjeto = { name: 'modo.json', mimeType: 'application/json', buffer: Buffer.from(projetoModo) };
+            const abrirComProjeto = async () => {
+                await page.evaluate(() => document.getElementById('open-studio-button')?.click());
+                await page.waitForSelector('#studio-host [data-studio-entrada="projeto-json"]', { state: 'attached', timeout: 10000 });
+                await page.setInputFiles('#studio-host [data-studio-entrada="projeto-json"]', arquivoProjeto);
+                await page.waitForSelector('#studio-host [data-clipe-id="clp_modo"]', { timeout: 10000 });
+            };
+            const lerEstado = () => page.evaluate(() => {
+                const host = document.getElementById('studio-host');
+                const chave = host?.querySelector('[data-studio-acao="alternar-modo"]');
+                return {
+                    interface: host?.dataset.studioInterface ?? null,
+                    pressionado: chave?.getAttribute('aria-pressed') ?? null,
+                    selecionado: host?.querySelector('.studio__tl-clipe--selecionado')?.getAttribute('data-clipe-id') ?? null,
+                    zoom: /** @type {HTMLInputElement | null} */ (host?.querySelector('[data-studio-tl="zoom"]'))?.value ?? null,
+                    mesmoNo: /** @type {any} */ (host?.querySelector('[data-studio-tl="raiz"]'))?.__marca === 'ST16a',
+                    salvo: localStorage.getItem('jukebox-studio-modo-v1'),
+                };
+            });
+            const visivelNoStudio = (seletor) => page.locator(`#studio-host ${seletor}`).first().isVisible();
+
+            await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+            await page.evaluate((c) => localStorage.removeItem(c), CHAVE_MODO);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForSelector('#open-studio-button', { state: 'attached' });
+            await abrirComProjeto();
+
+            const simples = await lerEstado();
+            const simplesVisivel = {
+                tocar: await visivelNoStudio('[data-studio-tl="tocar"]'),
+                zoomMais: await visivelNoStudio('[data-studio-tl="zoom-mais"]'),
+                automacao: await visivelNoStudio('[data-studio-tl="automacao-parametro"]'),
+                automacaoCss: await page.evaluate(() => getComputedStyle(/** @type {Element} */ (document.querySelector('#studio-host [data-studio-controle="automacao-seletor"]'))).display),
+                crossfade: await visivelNoStudio('[data-studio-tl="crossfade"]'),
+                gerarAudio: await visivelNoStudio('[data-studio-tl="renderizar"]'),
+                chave: await visivelNoStudio('[data-studio-acao="alternar-modo"]'),
+            };
+            assert(simples.interface === 'simples' && simples.pressionado === 'false', `Sem preferência salva, o Studio deve abrir no simples: ${JSON.stringify(simples)}`);
+            assert(simplesVisivel.tocar && simplesVisivel.zoomMais && simplesVisivel.chave, `Tocar, zoom e a chave devem aparecer no simples: ${JSON.stringify(simplesVisivel)}`);
+            assert(!simplesVisivel.automacao && simplesVisivel.automacaoCss === 'none' && !simplesVisivel.crossfade && !simplesVisivel.gerarAudio, `Controles avançados devem sumir no simples: ${JSON.stringify(simplesVisivel)}`);
+
+            // Seleciona o clipe e muda o zoom; marca o nó para provar que a timeline não foi remontada.
+            await page.evaluate(() => { /** @type {any} */ (document.querySelector('#studio-host [data-studio-tl="raiz"]')).__marca = 'ST16a'; });
+            await page.click('#studio-host [data-clipe-id="clp_modo"]');
+            await page.waitForSelector('#studio-host .studio__tl-clipe--selecionado[data-clipe-id="clp_modo"]', { timeout: 5000 });
+            await page.click('#studio-host [data-studio-tl="zoom-mais"]');
+            await page.waitForFunction((z) => /** @type {HTMLInputElement} */ (document.querySelector('#studio-host [data-studio-tl="zoom"]')).value !== z, simples.zoom, { timeout: 5000 });
+            const antes = await lerEstado();
+            assert(antes.selecionado === 'clp_modo' && antes.zoom !== simples.zoom, `O clipe deve ficar selecionado e o zoom mudar: ${JSON.stringify({ simples, antes })}`);
+
+            await page.click('#studio-host [data-studio-acao="alternar-modo"]');
+            const avancado = await lerEstado();
+            const avancadoVisivel = {
+                automacao: await visivelNoStudio('[data-studio-tl="automacao-parametro"]'),
+                crossfade: await visivelNoStudio('[data-studio-tl="crossfade"]'),
+                gerarAudio: await visivelNoStudio('[data-studio-tl="renderizar"]'),
+            };
+            assert(avancado.interface === 'avancado' && avancado.pressionado === 'true' && avancado.salvo === 'avancado', `A chave deve ligar o avançado e gravá-lo: ${JSON.stringify(avancado)}`);
+            assert(avancadoVisivel.automacao && avancadoVisivel.crossfade && avancadoVisivel.gerarAudio, `Controles avançados devem aparecer no avançado: ${JSON.stringify(avancadoVisivel)}`);
+            assert(avancado.selecionado === 'clp_modo' && avancado.zoom === antes.zoom && avancado.mesmoNo, `Alternar não pode perder seleção, zoom nem remontar a timeline: ${JSON.stringify({ antes, avancado })}`);
+
+            await page.click('#studio-host [data-studio-acao="alternar-modo"]');
+            const voltou = await lerEstado();
+            assert(voltou.interface === 'simples' && voltou.pressionado === 'false' && voltou.salvo === 'simples', `Voltar deve restaurar o simples: ${JSON.stringify(voltou)}`);
+            assert(voltou.selecionado === 'clp_modo' && voltou.zoom === antes.zoom && voltou.mesmoNo, `Voltar ao simples não pode perder seleção nem zoom: ${JSON.stringify({ antes, voltou })}`);
+
+            // O modo avançado sobrevive a recarregar a página.
+            await page.click('#studio-host [data-studio-acao="alternar-modo"]');
+            await page.evaluate(async () => { const { fecharStudio } = await import('/studio/editor.js'); fecharStudio({ forcar: true }); });
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForSelector('#open-studio-button', { state: 'attached' });
+            await abrirComProjeto();
+            const recarregado = await lerEstado();
+            const crossfadeRecarregado = await visivelNoStudio('[data-studio-tl="crossfade"]');
+            assert(recarregado.interface === 'avancado' && recarregado.pressionado === 'true' && crossfadeRecarregado, `O modo avançado deve sobreviver ao recarregamento: ${JSON.stringify(recarregado)}`);
+
+            await page.evaluate(async (c) => { const { fecharStudio } = await import('/studio/editor.js'); fecharStudio({ forcar: true }); localStorage.removeItem(c); }, CHAVE_MODO);
+            registrar('ST16a', 'Modo simples por padrão, chave Avançado sem remontar a timeline e preferência após recarregar', true, performance.now() - t0, { simples, simplesVisivel, antes, avancado, voltou, recarregado });
+        }
+
         await context.close();
         return { chromiumVersion, resultados, errosPagina };
     } finally {

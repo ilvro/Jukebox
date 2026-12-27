@@ -22,6 +22,7 @@ import {
     planejarParametroEfeito,
     planejarRemoverEfeito,
 } from './efeitos-gestos.mjs';
+import { marcarControle } from './modo.mjs';
 
 /**
  * @typedef {Object} OpcoesMixer
@@ -142,6 +143,7 @@ export function montarMixer(opcoes) {
     function painelEfeitos(pista) {
         const det = /** @type {HTMLDetailsElement} */ (el('details', 'studio__mx-efeitos'));
         det.dataset.studioEfeitosPista = pista.id;
+        marcarControle(det, 'mixer-efeitos');
         det.open = cadeiasAbertas.has(pista.id);
         det.addEventListener('toggle', () => {
             if (det.open) cadeiasAbertas.add(pista.id);
@@ -281,9 +283,10 @@ export function montarMixer(opcoes) {
      * @param {string} rotulo
      * @param {string} valor
      * @param {(texto: string) => { ok: boolean, mensagem?: string, aplicar?: () => boolean }} interpretar
+     * @param {string} controle Id do controle no catálogo de `modo.mjs`.
      */
-    function campo(linha, rotulo, valor, interpretar) {
-        const l = el('label', 'studio__mx-campo', `${rotulo} `);
+    function campo(linha, rotulo, valor, interpretar, controle) {
+        const l = marcarControle(el('label', 'studio__mx-campo', `${rotulo} `), controle);
         const i = /** @type {HTMLInputElement} */ (el('input', 'studio__tl-input studio__mx-input'));
         i.type = 'text';
         i.value = valor;
@@ -316,10 +319,11 @@ export function montarMixer(opcoes) {
      * @param {string} rotulo
      * @param {boolean} ativo
      * @param {(novo: boolean) => void} aoAlternar
-     * @param {boolean} [desabilitar]
+     * @param {boolean} desabilitar
+     * @param {string} controle Id do controle no catálogo de `modo.mjs`.
      */
-    function alternador(linha, rotulo, ativo, aoAlternar, desabilitar = false) {
-        const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn studio__mx-alternador', rotulo));
+    function alternador(linha, rotulo, ativo, aoAlternar, desabilitar, controle) {
+        const b = /** @type {HTMLButtonElement} */ (marcarControle(el('button', 'mc-botao-leve studio__tl-btn studio__mx-alternador', rotulo), controle));
         b.type = 'button';
         b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
         b.disabled = desabilitar;
@@ -336,18 +340,18 @@ export function montarMixer(opcoes) {
         campo(linha, 'Ganho (dB)', formatarDb(item.gain).replace(' dB', ''), (t) => {
             const r = lerDbDigitado(t);
             return r.ok ? { ok: true, aplicar: () => ajustar({ alvo, id: item.id, campo: 'gain', valor: r.linear }) } : r;
-        });
+        }, 'mixer-ganho');
     }
 
     /** @param {string} id @param {string} rotulo @returns {HTMLElement} */
     function medidor(id, rotulo) {
         const caixa = el('div', 'studio__mx-medidor');
-        const barra = el('div', 'studio__mx-barra');
+        const barra = marcarControle(el('div', 'studio__mx-barra'), 'mixer-medidor');
         barra.setAttribute('role', 'img');
         barra.setAttribute('aria-label', `Medidor de pico de amostra: ${rotulo}`);
         const preenchimento = el('div', 'studio__mx-preenchimento');
         barra.appendChild(preenchimento);
-        const leitura = el('span', 'studio__mx-leitura');
+        const leitura = marcarControle(el('span', 'studio__mx-leitura'), 'mixer-pico-leitura');
         caixa.append(barra, leitura);
         refs.set(id, { preenchimento, leitura });
         pintar(id);
@@ -378,7 +382,7 @@ export function montarMixer(opcoes) {
 
         const mestre = el('div', 'studio__mx-linha studio__mx-mestre');
         mestre.append(el('span', 'studio__mx-nome', 'Mestre'), medidor('#mestre', 'mestre'));
-        const reset = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__tl-btn', 'Zerar picos'));
+        const reset = /** @type {HTMLButtonElement} */ (marcarControle(el('button', 'mc-botao-leve studio__tl-btn', 'Zerar picos'), 'mixer-zerar-picos'));
         reset.type = 'button';
         reset.setAttribute('aria-label', 'Zerar os picos máximos de todos os medidores');
         reset.addEventListener('click', () => {
@@ -394,7 +398,7 @@ export function montarMixer(opcoes) {
             const linha = el('div', 'studio__mx-linha');
             linha.dataset.studioGrupo = g.id;
             linha.appendChild(el('span', 'studio__mx-nome', `Grupo ${g.name}`));
-            alternador(linha, 'Mudo', g.muted, (novo) => ajustar({ alvo: 'grupo', id: g.id, campo: 'muted', valor: novo }), somenteLeitura());
+            alternador(linha, 'Mudo', g.muted, (novo) => ajustar({ alvo: 'grupo', id: g.id, campo: 'muted', valor: novo }), somenteLeitura(), 'mixer-mudo');
             campoGanho(linha, 'grupo', g);
             corpo.appendChild(linha);
         }
@@ -403,18 +407,18 @@ export function montarMixer(opcoes) {
             const linha = el('div', 'studio__mx-linha');
             linha.dataset.studioPista = p.id;
             linha.appendChild(el('span', 'studio__mx-nome', p.name));
-            alternador(linha, 'Mudo', p.muted, (novo) => ajustar({ alvo: 'pista', id: p.id, campo: 'muted', valor: novo }), somenteLeitura());
+            alternador(linha, 'Mudo', p.muted, (novo) => ajustar({ alvo: 'pista', id: p.id, campo: 'muted', valor: novo }), somenteLeitura(), 'mixer-mudo');
             alternador(linha, 'Solo', opcoes.solo.ids.has(p.id), (novo) => {
                 if (novo) opcoes.solo.ids.add(p.id);
                 else opcoes.solo.ids.delete(p.id);
                 opcoes.solo.aoMudar();
                 renderizar();
-            });
+            }, false, 'mixer-solo');
             campoGanho(linha, 'pista', p);
             campo(linha, 'Pan', formatarPan(p.pan), (t) => {
                 const r = lerPanDigitado(t);
                 return r.ok ? { ok: true, aplicar: () => ajustar({ alvo: 'pista', id: p.id, campo: 'pan', valor: r.pan }) } : r;
-            });
+            }, 'mixer-pan');
             linha.appendChild(medidor(p.id, p.name));
             linha.appendChild(painelEfeitos(p));
             corpo.appendChild(linha);

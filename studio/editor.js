@@ -10,6 +10,7 @@ import {
     voltarParaBiblioteca,
 } from '../superficie.mjs';
 import { criarEscutaPrivada } from './escuta.js';
+import { MODOS, gravarModo, lerModo, marcarControle } from './modo.mjs';
 import {
     CLASSIFICACAO_DOCUMENTO,
     carregarDocumentoProtegido,
@@ -233,6 +234,15 @@ function botao(acao, texto, aoClicar, signal, variante = 'leve') {
     return b;
 }
 
+/** @returns {import('./modo.mjs').ArmazenamentoModo | null} */
+function armazenamentoLocal() {
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch {
+        return null;
+    }
+}
+
 /** @param {string} texto */
 const textoBanner = (texto) => el('p', { className: 'studio__banner-texto', textContent: texto });
 
@@ -263,26 +273,39 @@ function renderizarEstruturaBase(host, signal) {
 
     const slotSalvamento = el('span', { className: 'studio__status-salvamento', hidden: true, dataset: { studioStatus: 'salvamento' } });
     const inputArquivo = el('input', { type: 'file', accept: '.json,application/json', hidden: true, dataset: { studioEntrada: 'projeto-json' } });
-    const botaoAbrir = botao('abrir-documento', 'Abrir projeto', () => {
+    const botaoAbrir = marcarControle(botao('abrir-documento', 'Abrir projeto', () => {
         inputArquivo.value = '';
         inputArquivo.click();
-    }, signal);
+    }, signal), 'abrir-projeto');
     const inputPacote = el('input', { type: 'file', accept: '.jukebox-studio,.zip,application/zip', hidden: true, dataset: { studioEntrada: 'pacote-studio' } });
-    const botaoImportarPacote = botao('importar-pacote', 'Importar pacote', () => {
+    const botaoImportarPacote = marcarControle(botao('importar-pacote', 'Importar pacote', () => {
         inputPacote.value = '';
         inputPacote.click();
-    }, signal);
+    }, signal), 'importar-pacote');
     const slotEscuta = el('div', { className: 'studio__slot-escuta', dataset: { studioSlot: 'escuta' } });
+
+    // Chave Simples/Avançado: só troca o atributo do host, o aria-pressed e a gravação (nada é remontado).
+    const armazenamentoModo = armazenamentoLocal();
+    const modoInicial = lerModo(armazenamentoModo);
+    host.dataset.studioInterface = modoInicial;
+    const botaoModo = marcarControle(botao('alternar-modo', 'Avançado', null, signal), 'alternar-modo');
+    botaoModo.setAttribute('aria-pressed', modoInicial === MODOS.AVANCADO ? 'true' : 'false');
+    botaoModo.addEventListener('click', () => {
+        const novo = host.dataset.studioInterface === MODOS.AVANCADO ? MODOS.SIMPLES : MODOS.AVANCADO;
+        host.dataset.studioInterface = novo;
+        botaoModo.setAttribute('aria-pressed', novo === MODOS.AVANCADO ? 'true' : 'false');
+        gravarModo(armazenamentoModo, novo);
+    }, { signal });
 
     const cabecalho = el('header', { className: 'studio__cabecalho' },
         el('div', { className: 'studio__esquerda' },
             botaoVoltar,
             el('h1', { className: 'studio__titulo', id: 'studio-titulo', textContent: 'Studio' })),
-        el('div', { className: 'studio__acoes mc-barra' }, slotSalvamento, inputArquivo, botaoAbrir, inputPacote, botaoImportarPacote, slotEscuta));
+        el('div', { className: 'studio__acoes mc-barra' }, slotSalvamento, inputArquivo, botaoAbrir, inputPacote, botaoImportarPacote, slotEscuta, botaoModo));
 
-    const bannerSalvamento = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'salvamento' } });
-    const bannerPacote = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'pacote' } });
-    const bannerEscuta = el('div', { className: 'studio__banner-escuta', hidden: true, dataset: { studioBanner: 'escuta' } });
+    const bannerSalvamento = marcarControle(el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'salvamento' } }), 'banner-salvamento');
+    const bannerPacote = marcarControle(el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'pacote' } }), 'banner-pacote');
+    const bannerEscuta = marcarControle(el('div', { className: 'studio__banner-escuta', hidden: true, dataset: { studioBanner: 'escuta' } }), 'banner-escuta');
     const painelDocumento = el('section', { className: 'studio__documento', hidden: true, dataset: { studioPainel: 'documento' } });
     const inputAudio = el('input', {
         type: 'file',
@@ -296,14 +319,14 @@ function renderizarEstruturaBase(host, signal) {
         inputAudio.click();
     }, signal, 'primario');
     const botaoNovoVazio = botao('novo-projeto', 'Projeto vazio', null, signal);
-    const botaoAbrirInicio = botao('abrir-documento-inicio', 'Abrir projeto', () => {
+    const botaoAbrirInicio = marcarControle(botao('abrir-documento-inicio', 'Abrir projeto', () => {
         inputArquivo.value = '';
         inputArquivo.click();
-    }, signal);
-    const botaoImportarPacoteInicio = botao('importar-pacote-inicio', 'Importar pacote', () => {
+    }, signal), 'abrir-projeto');
+    const botaoImportarPacoteInicio = marcarControle(botao('importar-pacote-inicio', 'Importar pacote', () => {
         inputPacote.value = '';
         inputPacote.click();
-    }, signal);
+    }, signal), 'importar-pacote');
 
     const buscaBiblioteca = el('input', {
         type: 'search',
@@ -640,12 +663,12 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
         const listaMeta = el('dl', { className: 'studio__documento-meta' },
             ...itensMeta.flatMap(([rotulo, valor]) => [el('dt', { textContent: rotulo }), el('dd', { textContent: valor })]));
         if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.SUPORTADA) {
-            const detalhes = el('details', { className: 'studio__documento-detalhes' },
+            const detalhes = marcarControle(el('details', { className: 'studio__documento-detalhes' },
                 el('summary', {
                     className: 'studio__documento-detalhes-resumo',
                     textContent: `${resumo.sampleRate ? `${(resumo.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz` : '—'} · ${resumo.totalTracks} ${resumo.totalTracks === 1 ? 'pista' : 'pistas'}`,
                 }),
-                listaMeta);
+                listaMeta), 'documento-detalhes');
             painel.append(detalhes);
         } else {
             painel.append(listaMeta);
@@ -693,7 +716,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     }
 
     const snapSalvamento = salvamento.obterEstado();
-    const btnSalvar = botao('salvar-documento', snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar', null, signal, 'destaque');
+    const btnSalvar = marcarControle(botao('salvar-documento', snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar', null, signal, 'destaque'), 'salvar');
     btnSalvar.disabled = !(leitura.podeSalvar && snapSalvamento.podeSalvar);
     if (!leitura.podeSalvar) {
         bloquearBotao(btnSalvar, 'Este projeto não pode ser alterado.');
@@ -709,7 +732,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
         diag?.prontidaoRender.bloqueado ||
         (leitura.documento && verificarProntidaoRender(leitura.documento).bloqueado)
     );
-    const btnPublicar = botao('publicar-documento', 'Publicar', null, signal, 'primario');
+    const btnPublicar = marcarControle(botao('publicar-documento', 'Publicar', null, signal, 'primario'), 'publicar');
     btnPublicar.disabled = !leitura.podePublicar || renderBloqueado;
     if (!leitura.podePublicar) {
         bloquearBotao(btnPublicar, 'Este projeto não pode ser alterado.');
@@ -725,17 +748,17 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
 
     if (montagemAtual && leitura.documento && !leitura.somenteLeitura && montagemAtual.revisoesAnteriores.length > 0) {
         const revAnterior = montagemAtual.revisoesAnteriores[montagemAtual.revisoesAnteriores.length - 1];
-        barraAcoes.append(botao('restaurar-revisao-anterior', 'Voltar à versão anterior', async () => {
+        barraAcoes.append(marcarControle(botao('restaurar-revisao-anterior', 'Voltar à versão anterior', async () => {
             if (!montagemAtual || !leitura.documento) return;
             await montagemAtual.repositorio.recuperarRevisaoAnterior(leitura.documento.id, revAnterior);
             if (!montagemAtual || signal.aborted) return;
             await abrirProjetoDoRepositorioNoStudio(leitura.documento.id);
-        }, signal));
+        }, signal), 'restaurar-versao'));
     }
 
     if (montagemAtual && leitura.documento) {
         const docBackup = leitura.documento;
-        barraAcoes.append(botao('exportar-pacote', 'Exportar pacote', async () => {
+        barraAcoes.append(marcarControle(botao('exportar-pacote', 'Exportar pacote', async () => {
             if (!montagemAtual) return;
             try {
                 // Carga sob demanda: nunca importado no boot.
@@ -764,8 +787,8 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
                     acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => montagemAtual?.mostrarBannerPacote(), signal)),
                 ], { erro: true, role: 'alert' });
             }
-        }, signal));
-        barraAcoes.append(botao('exportar-backup', 'Backup', async () => {
+        }, signal), 'exportar-pacote'));
+        barraAcoes.append(marcarControle(botao('exportar-backup', 'Backup', async () => {
             if (!montagemAtual) return;
             const backup = await gerarBackupProjeto({
                 projeto: docBackup,
@@ -774,19 +797,19 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
             });
             baixarArquivoBinario(backup.manifestoBytes, backup.nomeArquivoManifesto, 'application/json');
             for (const arq of backup.arquivos) baixarBlobDireto(arq.blob, arq.nomeArquivo);
-        }, signal));
+        }, signal), 'backup'));
     }
 
-    const btnExportar = botao('exportar-original', 'Exportar JSON', () => {
+    const btnExportar = marcarControle(botao('exportar-original', 'Exportar JSON', () => {
         baixarBytesOriginais(leitura, nomeArquivo);
-    }, signal);
+    }, signal), 'exportar-json');
     btnExportar.disabled = !leitura.podeExportarOriginal;
 
     barraAcoes.append(
         btnSalvar,
         btnPublicar,
         btnExportar,
-        botao('cancelar-documento', 'Fechar projeto', () => { cancelarDocumentoStudio(); }, signal)
+        marcarControle(botao('cancelar-documento', 'Fechar projeto', () => { cancelarDocumentoStudio(); }, signal), 'fechar-projeto')
     );
     painel.append(barraAcoes);
 }
@@ -801,10 +824,10 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
  */
 function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
     const statusEl = el('span', { className: 'studio__status-escuta', dataset: { studioStatus: 'escuta' } });
-    const botaoOuvir = botao('ouvir', '', () => {
+    const botaoOuvir = marcarControle(botao('ouvir', '', () => {
         if (escuta.obterEstado().estado === 'pronta') void escuta.parar();
         else void escuta.iniciar();
-    }, signal);
+    }, signal), 'ouvir');
     slotEscuta.textContent = '';
     slotEscuta.append(statusEl, botaoOuvir);
 
@@ -1792,6 +1815,7 @@ export function fecharStudio(opcoes = {}) {
     atual.host.classList.remove('studio');
     atual.host.removeAttribute('role');
     atual.host.removeAttribute('aria-labelledby');
+    delete atual.host.dataset.studioInterface;
     atual.host.removeAttribute('tabindex');
 
     restaurarBiblioteca(atual.fundoSalvo);
