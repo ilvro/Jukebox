@@ -233,6 +233,7 @@ function toggleHotkeyPanel() {
     }
 }
 window.toggleHotkeyPanel = toggleHotkeyPanel;
+showHotkeysBtn?.addEventListener('click', toggleHotkeyPanel);
 
 document.addEventListener('jukeboxPanelOpened', event => {
     if (event.detail === 'hotkeys' || !hotkeyPanel?.classList.contains('active')) return;

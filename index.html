@@ -4,92 +4,10 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <title>Jukebox</title>
-        <script>
-            // Aparência (Ajustes): "classico" é o visual de antes da identidade de recorte; o padrão é "novo". Decidida aqui para não piscar.
-            (function () {
-                var raiz = document.documentElement, aparencia = 'novo';
-                try { if (localStorage.getItem('jukebox:aparencia') === 'classico') aparencia = 'classico'; } catch (e) { /* sem armazenamento: novo */ }
-                if (new URLSearchParams(location.search).get('casca') === '1') raiz.dataset.casca = '1';
-                raiz.dataset.aparencia = aparencia;
-                (aparencia === 'classico' ? ['./estilo-base-classico.css', 'style-classico.css'] : ['./vendor/mesa-core/estilo-base.css', 'style.css'])
-                    .forEach(function (href) { document.write('<link rel="stylesheet" href="' + href + '">'); });
-            })();
-        </script>
+        <script src="aparencia-inicial.js"></script>
         <script type="module" src="identidade.js"></script>
-        <script>if (new URLSearchParams(location.search).get('casca') === '1') document.documentElement.dataset.casca = '1';</script>
         <link rel="icon" type="image/x-icon" href="images/page_icon.jpg">
-        <script>
-            // Protect active session and in-flight operations against unsolicited Live Server / dev-server reloads
-            (function protectAgainstUnwantedReloads() {
-                if (typeof window === 'undefined') return;
-                const OriginalWebSocket = window.WebSocket;
-                if (!OriginalWebSocket) return;
-
-                function isAppBusy() {
-                    return Boolean(
-                        window.__isDownloading ||
-                        window.__isLoadingPreset ||
-                        window.__isSavingPreset ||
-                        document.getElementById('loading-indicator') ||
-                        document.querySelector('.preset-load-indicator') ||
-                        document.querySelector('.song-item') ||
-                        document.querySelector('.player-item') ||
-                        document.querySelector('.track-container') ||
-                        (document.getElementById('track-list')?.children?.length > 0) ||
-                        (document.getElementById('song-grid')?.children?.length > 0)
-                    );
-                }
-
-                window.WebSocket = function (url, protocols) {
-                    const ws = protocols !== undefined
-                        ? new OriginalWebSocket(url, protocols)
-                        : new OriginalWebSocket(url);
-
-                    const urlStr = String(url || '');
-                    if (urlStr.includes('/ws')) {
-                        let activeHandler = null;
-                        Object.defineProperty(ws, 'onmessage', {
-                            get() {
-                                return activeHandler;
-                            },
-                            set(fn) {
-                                activeHandler = function (event) {
-                                    if (event && event.data === 'reload') {
-                                        if (isAppBusy()) {
-                                            console.warn('[Jukebox] Unsolicited Live Server auto-reload blocked to protect active session / media in progress.');
-                                            return;
-                                        }
-                                    }
-                                    if (typeof fn === 'function') {
-                                        return fn.apply(this, arguments);
-                                    }
-                                };
-                            },
-                            configurable: true
-                        });
-
-                        const originalAddEventListener = ws.addEventListener.bind(ws);
-                        ws.addEventListener = function (type, listener, options) {
-                            if (type === 'message' && typeof listener === 'function') {
-                                const wrappedListener = function (event) {
-                                    if (event && event.data === 'reload') {
-                                        if (isAppBusy()) {
-                                            console.warn('[Jukebox] Unsolicited auto-reload blocked to protect active session / media in progress.');
-                                            return;
-                                        }
-                                    }
-                                    return listener.apply(this, arguments);
-                                };
-                                return originalAddEventListener(type, wrappedListener, options);
-                            }
-                            return originalAddEventListener(type, listener, options);
-                        };
-                    }
-                    return ws;
-                };
-                window.WebSocket.prototype = OriginalWebSocket.prototype;
-            })();
-        </script>
+        <script src="protecao-recarga.js"></script>
     </head>
 
     <body>
@@ -125,9 +43,9 @@
                     </div>
                 </div>
                 <span class="header-sep" aria-hidden="true"></span>
-                <button class="show-player-button mc-botao-leve" id="show-player-button" aria-controls="player-container" aria-expanded="false" onclick="showPlayer()">Mostrar player</button>
+                <button class="show-player-button mc-botao-leve" id="show-player-button" aria-controls="player-container" aria-expanded="false">Mostrar player</button>
                 <span class="header-sep" aria-hidden="true"></span>
-                <button class="show-player-button mc-botao-leve" id="show-hotkeys-button" onclick="toggleHotkeyPanel()">Atalhos</button>
+                <button class="show-player-button mc-botao-leve" id="show-hotkeys-button">Atalhos</button>
                 <span class="header-sep" aria-hidden="true"></span>
                 <button class="show-player-button mc-botao-leve" id="show-scenes-button" aria-controls="scene-panel" aria-expanded="false">Cenas</button>
                 <span class="header-sep" aria-hidden="true"></span>
@@ -152,7 +70,7 @@
                             <div class="player-header mc-painel__cab">
                                 <div class="player-header__topo">
                                     <h1 class="mc-painel__titulo">Tocando agora</h1>
-                                    <button type="button" id="close-player-button" class="player-panel-close mc-dialogo__fechar" aria-label="Ocultar Tocando agora" onclick="showPlayer()">×</button>
+                                    <button type="button" id="close-player-button" class="player-panel-close mc-dialogo__fechar" aria-label="Ocultar Tocando agora">×</button>
                                 </div>
                                 <div class="som-console" aria-label="Controles gerais de som">
                                     <div class="master-volume-control">
@@ -431,7 +349,7 @@
 
         <div id="studio-host" class="studio-host" hidden></div>
 
-        <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+        <script src="vendor/lamejs/lame.min.js"></script>
         <script type="module" src="filters.js"></script>
         <script type="module" src="player.js"></script>
         <script type="module" src="upload-song.js"></script>

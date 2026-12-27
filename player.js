@@ -565,6 +565,8 @@ function showPlayer() {
     }
 }
 window.showPlayer = showPlayer;
+showPlayerBtn?.addEventListener('click', showPlayer);
+document.getElementById('close-player-button')?.addEventListener('click', showPlayer);
 
 
 playerContainer.addEventListener('contextmenu', (event) => {
