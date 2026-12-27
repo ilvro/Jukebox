@@ -9,7 +9,7 @@ export const DB_MINIMO = -60;
 export const DB_MAXIMO = 12;
 
 export const MENSAGEM_SOMA_SATURADA =
-    'Soma saturada: o pico de amostra passou de 0 dBFS (1,0). Nada foi normalizado nem limitado; reduza o ganho de pistas ou do grupo.';
+    'O som está estourando. Abaixe o volume de alguma pista.';
 
 /**
  * @param {number} db

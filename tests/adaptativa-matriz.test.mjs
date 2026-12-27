@@ -170,7 +170,7 @@ test('estados: ordenar, ícone, duplicar copia ganhos, remover com dependências
         clicar(achar(m.host, 'confirmar-remocao-estado')[0]);
         assert.equal(dados(m.estado.doc).states.length, 4);
         assert.equal(dados(m.estado.doc).initialStateId, null);
-        assert.ok(achar(m.host, 'problema-estado').some((p) => /ESTADO_INICIAL_AUSENTE/.test(p.textContent)));
+        assert.ok(achar(m.host, 'problema-estado').some((p) => p.dataset.codigo === 'ESTADO_INICIAL_AUSENTE'));
         m.sessao.desfazer(); m.painel.atualizarProjeto(m.estado.doc);
         assert.equal(dados(m.estado.doc).initialStateId, inicial);
     } finally { m.ac.abort(); m.dom.restaurar(); }

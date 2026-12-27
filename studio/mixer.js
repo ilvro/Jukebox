@@ -96,7 +96,7 @@ export function montarMixer(opcoes) {
      */
     function ajustar(ajuste) {
         if (!opcoes.sessao || somenteLeitura()) {
-            opcoes.mensagem('Projeto somente leitura: o mixer não pode ser alterado.', true);
+            opcoes.mensagem('Este projeto não pode ser alterado.', true);
             return false;
         }
         const plano = planejarAjusteMixer(projeto, ajuste);
@@ -119,7 +119,7 @@ export function montarMixer(opcoes) {
      */
     function executarEfeito(plano) {
         if (!opcoes.sessao || somenteLeitura()) {
-            opcoes.mensagem('Projeto somente leitura: os efeitos não podem ser alterados.', true);
+            opcoes.mensagem('Este projeto não pode ser alterado.', true);
             return false;
         }
         if (!plano.ok) {
@@ -362,7 +362,7 @@ export function montarMixer(opcoes) {
         const escala = Math.min(1.25, h.atual) / 1.25;
         r.preenchimento.style.width = `${(escala * 100).toFixed(1)}%`;
         r.preenchimento.dataset.saturado = h.atual > 1 ? '1' : '0';
-        r.leitura.textContent = `pico de amostra ${formatarPico(h.atual)} · máx ${formatarPico(h.maximo)}`;
+        r.leitura.textContent = `Pico ${formatarPico(h.atual)} · máx. ${formatarPico(h.maximo)}`;
         r.leitura.dataset.saturou = h.saturou ? '1' : '0';
     }
 

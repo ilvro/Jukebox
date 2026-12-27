@@ -274,10 +274,10 @@ export function criarPintorPianoRoll() {
         ctx.textBaseline = 'top';
         for (const m of marcas) {
             ctx.fillStyle = css(P.texto, 0.92);
-            ctx.font = '600 11px system-ui, sans-serif';
+            ctx.font = '600 11px Barlow, system-ui, sans-serif';
             ctx.fillText(m.rotulo, m.x + 4, 4);
             ctx.fillStyle = css(P.texto, 0.55);
-            ctx.font = '10px system-ui, sans-serif';
+            ctx.font = '10px Barlow, system-ui, sans-serif';
             ctx.fillText(`q ${m.frame.toLocaleString('pt-BR')}`, m.x + 4, 18);
         }
         desenharPlayheads(ctx, cena, ALTURA_REGUA, true);
@@ -299,7 +299,7 @@ export function criarPintorPianoRoll() {
         ctx.fillRect(0, 0, w, h);
         const largPreta = Math.round(w * 0.6);
         const fonte = Math.min(11, Math.max(8, va.linhaPx - 3));
-        ctx.font = `${fonte}px system-ui, sans-serif`;
+        ctx.font = `${fonte}px Barlow, system-ui, sans-serif`;
         ctx.textBaseline = 'middle';
         for (let p = min; p <= max; p += 1) {
             const y = yDaAltura(p, va);
@@ -320,10 +320,10 @@ export function criarPintorPianoRoll() {
             const mostrarNome = cls === 0 || (va.linhaPx >= 13 && !preta) || destaque.has(p) || p === sobre;
             if (mostrarNome && va.linhaPx >= 8) {
                 ctx.fillStyle = preta ? 'rgba(255, 255, 255, 0.9)' : cls === 0 ? 'rgba(20, 22, 28, 0.92)' : 'rgba(20, 22, 28, 0.55)';
-                if (cls === 0) ctx.font = `600 ${fonte}px system-ui, sans-serif`;
+                if (cls === 0) ctx.font = `600 ${fonte}px Barlow, system-ui, sans-serif`;
                 ctx.textAlign = preta ? 'left' : 'right';
                 ctx.fillText(nomeDaAltura(p, { ascii: true }), preta ? 4 : w - 6, y + va.linhaPx / 2 + 0.5);
-                ctx.font = `${fonte}px system-ui, sans-serif`;
+                ctx.font = `${fonte}px Barlow, system-ui, sans-serif`;
             }
         }
         ctx.textAlign = 'left';
@@ -388,7 +388,7 @@ export function criarPintorPianoRoll() {
         const caminho = (x, y, wR, hR, r) => { ctx.beginPath(); ctx.roundRect(x, y, wR, hR, r); };
         if (previa) {
             // Acordes: caixa âmbar cobrindo do grave ao agudo, numerada.
-            ctx.font = '600 10px system-ui, sans-serif';
+            ctx.font = '600 10px Barlow, system-ui, sans-serif';
             ctx.textBaseline = 'bottom';
             previa.acordes.forEach((a, i) => {
                 const x0 = quadroParaPixel(a.startFrame, vista);
@@ -481,7 +481,7 @@ export function criarPintorPianoRoll() {
             // Rótulo: nome e confiança (texto, além da cor).
             if (hN >= 9 && wN >= 22) {
                 const rotulo = rotuloCurtoNota(n);
-                ctx.font = `600 ${tamFonte}px system-ui, sans-serif`;
+                ctx.font = `600 ${tamFonte}px Barlow, system-ui, sans-serif`;
                 ctx.save();
                 ctx.beginPath();
                 ctx.rect(x + 3, y, wN - 6, hN);
@@ -522,7 +522,7 @@ export function criarPintorPianoRoll() {
             ctx.fillRect(0, yF, w, alturaFaixa);
             ctx.fillStyle = css(P.borda);
             ctx.fillRect(0, yF, w, 1);
-            ctx.font = '600 9px system-ui, sans-serif';
+            ctx.font = '600 9px Barlow, system-ui, sans-serif';
             ctx.textBaseline = 'middle';
             for (const iv of cena.pedal) {
                 const x0 = Math.max(0, quadroParaPixel(iv.down, vista));
@@ -554,7 +554,7 @@ export function criarPintorPianoRoll() {
         desenharPlayheads(ctx, cena, h, false);
         if (cena.mensagemVazia) {
             ctx.fillStyle = css(P.texto, 0.7);
-            ctx.font = '13px system-ui, sans-serif';
+            ctx.font = '13px Barlow, system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText(cena.mensagemVazia, w / 2, h / 2);
             ctx.textAlign = 'left';

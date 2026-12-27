@@ -163,7 +163,7 @@ test('desligar a grade mostra as regras impublicáveis sem apagar nada; sem grad
         assert.equal(dados(m.estado.doc).transitions.length, 2, 'nada apagado');
         const lista = achar(m.host, 'regras-sem-grade')[0];
         assert.match(lista.textContent, /Regra padrao .* exige grade/);
-        assert.match(m.host.textContent, /GRADE_AUSENTE/);
+        assert.match(m.host.textContent, /exige grade/);
 
         clicar(achar(m.host, 'nova-excecao')[0]);
         const opcoes = achar(m.host, 'regra-fronteira')[0].options;

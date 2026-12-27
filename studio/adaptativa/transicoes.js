@@ -134,7 +134,7 @@ export function criarSecaoTransicoes(ctx) {
             const li = el('li', 'studio__ad-item');
             li.dataset.studioAdaptativa = `regra:${t.id}`;
             li.appendChild(el('span', undefined, `${nomeEstado(t.from)} → ${nomeEstado(t.to)}: ${descreverRegra(t, taxa, dados)}`));
-            for (const p of problemas.filter((x) => x.caminho.startsWith(`extensions.adaptativa.data.transitions[${indice}]`))) li.appendChild(el('p', 'studio__ad-aviso', `${p.codigo}: ${p.mensagem}`));
+            for (const p of problemas.filter((x) => x.caminho.startsWith(`extensions.adaptativa.data.transitions[${indice}]`))) li.appendChild(el('p', 'studio__ad-aviso', p.mensagem));
             botao(li, 'Editar', 'editar-regra', () => abrir(t.id, transicaoParaFormulario(t, taxa)), ro, `Editar a regra ${nomeEstado(t.from)} para ${nomeEstado(t.to)}`);
             botao(li, 'Remover', 'remover-regra', () => { if (!ctx.executar(removerTransicao(ctx.obterProjeto(), t.id), 'remover regra')) ctx.nova(); }, ro, `Remover a regra ${nomeEstado(t.from)} para ${nomeEstado(t.to)}`);
             return li;
@@ -180,7 +180,7 @@ export function criarSecaoTransicoes(ctx) {
             etiqueta.dataset.studioAdaptativa = 'etiqueta-par';
             tr.appendChild(etiqueta);
             const texto = par.transicao ? descreverRegra(par.transicao, taxa, dados) : '';
-            tr.appendChild(el('td', undefined, par.problema ? `${par.problema.codigo === 'SEM_REGRA' ? 'PAR_SEM_REGRA' : par.problema.codigo}: ${par.problema.mensagem}` : texto));
+            tr.appendChild(el('td', undefined, par.problema ? par.problema.mensagem : texto));
             const pico = par.transicao ? descreverPico(dados, par.transicao.curve, par.from, par.to) : { texto: '', alto: false };
             const tdPico = el('td', pico.alto ? 'studio__ad-aviso' : 'studio__ad-dica', pico.texto);
             tdPico.dataset.studioAdaptativa = 'pico-par';

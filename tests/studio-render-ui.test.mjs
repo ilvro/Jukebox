@@ -72,7 +72,7 @@ test('textos: tamanho, etapas sem percentual, estimativa e recusa com sugestão'
     assert.equal(textoEtapa({ estado: 'cancelado', etapaIndice: 0, totalEtapas: 6 }), 'Cancelado');
     const ok = textoEstimativa({ ok: true, estimativa: { bytesTotal: 2048, limite: 4096, bytesWav: 1024, frames: TAXA } }, TAXA);
     assert.equal(ok.ok, true);
-    assert.match(ok.texto, /2,0 KiB de 4,0 KiB/);
+    assert.match(ok.texto, /^Arquivo WAV de /);
     const rec = textoEstimativa({ ok: false, codigo: 'ORCAMENTO_EXCEDIDO', mensagem: 'Memória insuficiente.', sugestao: { inicioFrame: 0, fimFrame: 48000, frames: 48000 } }, TAXA);
     assert.equal(rec.ok, false);
     assert.match(rec.texto, /Sugestão/);
@@ -203,7 +203,7 @@ test('publicação: só a mix completa publica; stems e pista só baixam', () =>
     assert.equal(avaliarPublicacao({ alvo: { tipo: 'mix' } }, false).ok, true);
     const st = avaliarPublicacao({ alvo: { tipo: 'pista', id: 'p1' } }, true);
     assert.equal(st.ok, false);
-    assert.match(st.motivo, /Stems/);
+    assert.match(st.motivo, /só podem ser baixadas/);
     assert.equal(avaliarPublicacao({ alvo: { tipo: 'pista', id: 'p1' } }, false).ok, false);
 });
 

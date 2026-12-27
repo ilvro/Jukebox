@@ -78,7 +78,7 @@ export function montarPainelAdaptativa(opcoes) {
     /** @param {{ ok: boolean, comando?: any, erro?: { mensagem: string } }} plano @param {string} rotulo */
     function executar(plano, rotulo) {
         if (somenteLeitura()) {
-            opcoes.mensagem('Projeto somente leitura: a composição não pode ser alterada.', true);
+            opcoes.mensagem('Este projeto não pode ser alterado.', true);
             return false;
         }
         if (!plano.ok) {
@@ -134,7 +134,7 @@ export function montarPainelAdaptativa(opcoes) {
             for (const p of leitura.problemas) ul.appendChild(el('li', undefined, `${p.codigo} (${p.caminho}): ${p.mensagem}`));
             raiz.appendChild(ul);
         } else if (leitura.estado === 'ausente') {
-            raiz.appendChild(el('p', 'studio__ad-dica', 'Este projeto ainda não tem composição adaptativa.'));
+            raiz.appendChild(el('p', 'studio__ad-dica', 'Faça a música mudar de intensidade durante a sessão.'));
             const b = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve studio__ad-botao', 'Criar composição'));
             b.type = 'button';
             b.dataset.studioAdaptativa = 'criar-composicao';

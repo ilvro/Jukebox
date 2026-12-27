@@ -66,7 +66,7 @@ export function montarPainelStems(opcoes) {
 
     const raiz = el('section', 'studio__stems');
     raiz.dataset.studioStems = 'raiz';
-    raiz.setAttribute('aria-label', 'Stems sincronizados');
+    raiz.setAttribute('aria-label', 'Grupo sincronizado');
     host.appendChild(raiz);
 
     /**
@@ -184,7 +184,7 @@ export function montarPainelStems(opcoes) {
         entrada.addEventListener('change', () => { void aoEscolherArquivos(entrada.files); entrada.value = ''; }, { signal });
         bloco.appendChild(entrada);
         botao(bloco, 'Adicionar arquivos…', 'adicionar', () => entrada.click(), { desabilitado: somenteLeitura() || ocupado });
-        if (ocupado) bloco.appendChild(el('p', 'studio__stems-dica', 'Preparando arquivos (decodificação sob o orçamento de memória)…'));
+        if (ocupado) bloco.appendChild(el('p', 'studio__stems-dica', 'Preparando os arquivos…'));
 
         if (preparados.length > 0) {
             const lista = el('ul', 'studio__stems-lista');
@@ -224,7 +224,7 @@ export function montarPainelStems(opcoes) {
             botao(bloco, 'Importar como grupo sincronizado', 'importar', () => {
                 const plano = planejarImportacaoStems(projeto, {
                     referencia,
-                    nome: 'Stems sincronizados',
+                    nome: 'Grupo sincronizado',
                     stems: preparados.map((p) => ({ ...p, deslocamento: p.marcadorId ? { marcadorId: p.marcadorId } : { frames: Number.isFinite(p.frames) ? Math.trunc(p.frames) : 0 } })),
                 });
                 if (executar(plano, 'Importar stems')) {
@@ -368,7 +368,7 @@ export function montarPainelStems(opcoes) {
     function renderizar() {
         if (destruido) return;
         raiz.textContent = '';
-        raiz.appendChild(el('h2', 'studio__stems-cabecalho mc-rot', 'Stems sincronizados'));
+        raiz.appendChild(el('h2', 'studio__stems-cabecalho mc-rot', 'Grupo sincronizado'));
         if (somenteLeitura()) raiz.appendChild(el('p', 'studio__stems-dica', 'Somente leitura: é possível ouvir (solo e mudo), mas não importar nem alterar.'));
         const leitura = lerExtensaoInstrumentos(projeto);
         if (leitura.estado === 'futura' || leitura.estado === 'invalida') {

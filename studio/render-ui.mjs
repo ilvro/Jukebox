@@ -9,12 +9,12 @@ import { formatarPico } from './mixer.mjs';
 
 export const FORMATO_WAV_TEXTO = 'WAV PCM 16-bit, estéreo';
 export const TEXTO_PUBLICAR = 'Publicar…';
-export const TEXTO_STEMS_SEM_PUBLICACAO = 'Stems só podem ser baixados na V1; a publicação na biblioteca vale para a mix completa.';
-export const TEXTO_PUBLICAR_INDISPONIVEL = 'Publicar… (disponível em breve)';
+export const TEXTO_STEMS_SEM_PUBLICACAO = 'Pistas separadas só podem ser baixadas. Para publicar, gere o projeto inteiro.';
+export const TEXTO_PUBLICAR_INDISPONIVEL = 'Publicar…';
 
 export const ROTULOS_POLITICA_CAUDA = Object.freeze({
-    [POLITICAS_CAUDA.CORTE_EXATO]: 'Cortar no fim da seleção (loop exato)',
-    [POLITICAS_CAUDA.PRESERVAR_CAUDA]: 'Preservar a cauda dos efeitos',
+    [POLITICAS_CAUDA.CORTE_EXATO]: 'Cortar seco, bom para loop',
+    [POLITICAS_CAUDA.PRESERVAR_CAUDA]: 'Deixar o eco terminar',
 });
 
 export const TIPOS_ALVO_UI = Object.freeze({
@@ -170,7 +170,7 @@ export function textoEstimativa(estimativa, sampleRate) {
         const e = estimativa.estimativa;
         return {
             ok: true,
-            texto: `Memória estimada: ${formatarTamanho(e.bytesTotal)} de ${formatarTamanho(e.limite)}. WAV final: ${formatarTamanho(e.bytesWav)}, ${formatarQuadroComoTempo(e.frames, sampleRate)}${textoCauda(e, sampleRate)}.`,
+            texto: `Arquivo WAV de ${formatarTamanho(e.bytesWav)}, ${formatarQuadroComoTempo(e.frames, sampleRate)}${textoCauda(e, sampleRate)}.`,
             sugestao: null,
         };
     }

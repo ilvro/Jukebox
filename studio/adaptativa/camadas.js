@@ -135,7 +135,7 @@ export function criarSecaoCamadas(ctx) {
         host.appendChild(secao);
         if (!projeto.sources.some((/** @type {any} */ f) => f.id === fonteNova)) fonteNova = projeto.sources[0]?.id ?? '';
 
-        if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__ad-dica', 'Nenhuma camada. Adicione uma a partir de uma fonte do projeto.'));
+        if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__ad-dica', 'Nenhuma camada ainda.'));
         const lista = el('ul', 'studio__ad-lista');
         lista.setAttribute('aria-label', 'Camadas da composição');
         for (const c of dados.layers) {
@@ -183,7 +183,8 @@ export function criarSecaoCamadas(ctx) {
             p.setAttribute('role', 'status');
             li.appendChild(p);
             for (const pr of problemas.filter((x) => x.caminho.startsWith(`extensions.adaptativa.data.layers[${dados.layers.indexOf(c)}]`))) {
-                const a = el('p', 'studio__ad-aviso', `${pr.codigo}: ${pr.mensagem}`);
+                const a = el('p', 'studio__ad-aviso', pr.mensagem);
+                a.dataset.codigo = pr.codigo;
                 a.dataset.studioAdaptativa = 'problema';
                 li.appendChild(a);
             }

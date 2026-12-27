@@ -63,7 +63,7 @@ export function criarSecaoComposicao(ctx) {
         for (const i of [inicio, fim]) { i.disabled = ro; /** @type {any} */ (i).step = '0.001'; }
         campo(bl, 'Início (s)', inicio, 'loop-inicio', erros.loop.inicio);
         campo(bl, 'Fim (s)', fim, 'loop-fim', erros.loop.fim);
-        bl.appendChild(el('p', 'studio__ad-dica', dados.loop ? `Loop atual: quadros ${dados.loop.startFrame} a ${dados.loop.endFrame} (exclusivo), ${quadrosParaSegundos(dados.loop.endFrame - dados.loop.startFrame, taxa).toFixed(3)} s.` : 'Sem loop definido: a publicação e o ensaio exigem um.'));
+        bl.appendChild(el('p', 'studio__ad-dica', dados.loop ? `Loop atual: quadros ${dados.loop.startFrame} a ${dados.loop.endFrame} (exclusivo), ${quadrosParaSegundos(dados.loop.endFrame - dados.loop.startFrame, taxa).toFixed(3)} s.` : 'Marque um loop para ensaiar e publicar.'));
         botao(bl, 'Aplicar loop', 'aplicar-loop', () => {
             rascunho.loop = { inicio: inicio.value, fim: fim.value };
             const r = formularioParaLoop(rascunho.loop, taxa);

@@ -85,16 +85,16 @@ export function montarDialogoRender(opcoes) {
     const baixar = opcoes.baixar ?? baixarWav;
     const dialogo = /** @type {HTMLDialogElement} */ (el('dialog', 'studio__render mc-dialogo'));
     dialogo.setAttribute('aria-labelledby', 'studio-render-titulo');
-    const titulo = el('h2', 'studio__render-titulo mc-dialogo__titulo', 'Renderizar WAV');
+    const titulo = el('h2', 'studio__render-titulo mc-dialogo__titulo', 'Gerar áudio');
     titulo.id = 'studio-render-titulo';
 
     const selTipo = /** @type {HTMLSelectElement} */ (el('select'));
-    for (const [v, r] of [[TIPOS_ALVO_UI.MIX, 'Mix completa'], [TIPOS_ALVO_UI.PISTA, 'Uma pista'], [TIPOS_ALVO_UI.GRUPO, 'Um grupo'], [TIPOS_ALVO_UI.STEMS, 'Stems por pista']]) {
+    for (const [v, r] of [[TIPOS_ALVO_UI.MIX, 'Projeto inteiro'], [TIPOS_ALVO_UI.PISTA, 'Uma pista'], [TIPOS_ALVO_UI.GRUPO, 'Um grupo'], [TIPOS_ALVO_UI.STEMS, 'Cada pista em um arquivo']]) {
         selTipo.append(new Option(r, v));
     }
     const selAlvo = /** @type {HTMLSelectElement} */ (el('select'));
     const selIntervalo = /** @type {HTMLSelectElement} */ (el('select'));
-    selIntervalo.append(new Option('Projeto inteiro', 'projeto'), new Option('Seleção da régua', 'regua'));
+    selIntervalo.append(new Option('Do início ao fim', 'projeto'), new Option('Só a seleção', 'regua'));
     const selCauda = /** @type {HTMLSelectElement} */ (el('select'));
     for (const [v, r] of Object.entries(ROTULOS_POLITICA_CAUDA)) selCauda.append(new Option(r, v));
     /** @param {string} rotulo @param {HTMLElement} controle */
@@ -105,7 +105,7 @@ export function montarDialogoRender(opcoes) {
     };
     const campoAlvo = campo('Pista ou grupo', selAlvo);
     const formulario = el('div', 'studio__render-form');
-    formulario.append(campo('Alvo', selTipo), campoAlvo, campo('Intervalo', selIntervalo), campo('Cauda', selCauda));
+    formulario.append(campo('O que gerar', selTipo), campoAlvo, campo('Trecho', selIntervalo), campo('Final', selCauda));
 
     const estimativa = el('p', 'studio__render-estimativa');
     estimativa.setAttribute('role', 'status');
@@ -124,29 +124,29 @@ export function montarDialogoRender(opcoes) {
     blocoIncompativel.setAttribute('role', 'alert');
     const listaIncompativel = el('ul');
     const btnDesativarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Desativar esses efeitos'));
-    const btnCancelarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Cancelar o render'));
+    const btnCancelarIncompativeis = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Cancelar'));
     btnDesativarIncompativeis.type = 'button';
     btnCancelarIncompativeis.type = 'button';
-    blocoIncompativel.append(el('p', undefined, 'O render não pode incluir estes efeitos:'), listaIncompativel, btnDesativarIncompativeis, btnCancelarIncompativeis);
+    blocoIncompativel.append(el('p', undefined, 'Estes efeitos não podem entrar no áudio final:'), listaIncompativel, btnDesativarIncompativeis, btnCancelarIncompativeis);
 
     const blocoClipping = el('div', 'studio__render-clipping');
     blocoClipping.hidden = true;
     const textoClipping = el('p');
     textoClipping.setAttribute('role', 'alert');
-    const btnGerarClipping = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Gerar WAV com clipping'));
+    const btnGerarClipping = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Gerar mesmo assim'));
     const btnPularClipping = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Não gerar'));
     btnGerarClipping.type = 'button';
     btnPularClipping.type = 'button';
     blocoClipping.append(textoClipping, btnGerarClipping, btnPularClipping);
 
     const resultados = el('div', 'studio__render-resultados');
-    const btnRenderizar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao mc-botao--cheio', 'Renderizar'));
-    const btnCancelar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Cancelar render'));
+    const btnRenderizar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao mc-botao--cheio', 'Gerar'));
+    const btnCancelar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Parar'));
     const btnPublicar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao', TEXTO_PUBLICAR_INDISPONIVEL));
     const btnFechar = /** @type {HTMLButtonElement} */ (el('button', 'mc-botao-leve', 'Fechar'));
     for (const b of [btnRenderizar, btnCancelar, btnPublicar, btnFechar]) b.type = 'button';
     btnPublicar.disabled = true;
-    btnPublicar.title = 'Disponível depois de renderizar a mix completa.';
+    btnPublicar.title = 'Gere o áudio do projeto inteiro antes de publicar.';
     btnCancelar.hidden = true;
     const acoes = el('div', 'studio__render-acoes mc-dialogo__acoes');
     acoes.append(btnRenderizar, btnCancelar, btnPublicar, btnFechar);
@@ -328,7 +328,7 @@ export function montarDialogoRender(opcoes) {
             return;
         }
         // O renderizador só lê PCM já decodificado: decodifica antes só as fontes do intervalo.
-        progresso.textContent = 'Preparando as fontes (decodificação)…';
+        progresso.textContent = 'Preparando o áudio…';
         try {
             for (const f of fontesNecessarias(projeto, p.inicioFrame, p.fimFrame)) {
                 if (meu !== token) return;
@@ -338,7 +338,7 @@ export function montarDialogoRender(opcoes) {
             }
         } catch (e) {
             if (meu === token) {
-                aviso.textContent = `Não foi possível decodificar as fontes: ${e instanceof Error ? e.message : String(e)}`;
+                aviso.textContent = `Não foi possível ler o áudio: ${e instanceof Error ? e.message : String(e)}`;
                 progresso.textContent = '';
                 definirOcupado(false);
             }
@@ -354,7 +354,7 @@ export function montarDialogoRender(opcoes) {
                 if (meu === token) progresso.textContent = textoEtapa(snap, p.stems ? stem : null);
             },
             decidirClipping: ({ alvo, analise }) => new Promise((resolver) => {
-                textoClipping.textContent = `${descreverAlvo(alvo, projeto)}: ${analise.amostrasClipping} amostra(s) passam de 0 dBFS e seriam cortadas no WAV de 16 bits. Gerar mesmo assim?`;
+                textoClipping.textContent = `${descreverAlvo(alvo, projeto)}: ${analise.amostrasClipping} pontos estouram e vão sair com chiado. Gerar mesmo assim?`;
                 blocoClipping.hidden = false;
                 decidirPendente = (d) => {
                     decidirPendente = null;

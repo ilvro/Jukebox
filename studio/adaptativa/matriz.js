@@ -99,7 +99,7 @@ export function criarSecaoMatriz(ctx) {
         const { execucao, mensagem } = ensaio.estado();
         const dados = ctx.obterProjeto().extensions?.adaptativa?.data;
         const nome = (/** @type {string | null} */ id) => dados?.states.find((/** @type {any} */ s) => s.id === id)?.name ?? 'mistura';
-        let texto = mensagem ?? 'Toque "Ouvir" num estado para ensaiar. Com a música tocando, "Ouvir" pede a transição.';
+        let texto = mensagem ?? 'Toque em Ouvir num estado para ensaiar a passagem.';
         if (execucao) {
             const { fase, estavel, transicao, pendente } = execucao;
             texto = transicao ? `${nome(transicao.de)} → ${nome(transicao.para)}` : `Ouvindo ${nome(estavel)}`;
@@ -190,7 +190,7 @@ export function criarSecaoMatriz(ctx) {
         secao.setAttribute('aria-label', 'Estados');
         secao.appendChild(el('h3', 'studio__ad-subtitulo mc-rot', 'Estados'));
         host.appendChild(secao);
-        if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__ad-dica', 'Adicione camadas para montar a matriz de ganhos.'));
+        if (dados.layers.length === 0) secao.appendChild(el('p', 'studio__ad-dica', 'Adicione uma camada primeiro.'));
 
         const tabela = el('table', 'studio__ad-matriz');
         tabela.setAttribute('aria-label', 'Matriz de estados por camada (ganho em dB)');
@@ -266,13 +266,15 @@ export function criarSecaoMatriz(ctx) {
         // Problemas de publicação ligados aos estados.
         dados.states.forEach((/** @type {any} */ e, /** @type {number} */ i) => {
             for (const p of problemas.filter((x) => x.caminho.startsWith(`extensions.adaptativa.data.states[${i}]`))) {
-                const a = el('p', 'studio__ad-aviso', `${e.name}: ${p.codigo}: ${p.mensagem}`);
+                const a = el('p', 'studio__ad-aviso', `${e.name}: ${p.mensagem}`);
+                a.dataset.codigo = p.codigo;
                 a.dataset.studioAdaptativa = 'problema-estado';
                 secao.appendChild(a);
             }
         });
         for (const p of problemas.filter((x) => x.codigo === 'ESTADO_INICIAL_AUSENTE')) {
-            const a = el('p', 'studio__ad-aviso', `${p.codigo}: ${p.mensagem}`);
+            const a = el('p', 'studio__ad-aviso', p.mensagem);
+            a.dataset.codigo = p.codigo;
             a.dataset.studioAdaptativa = 'problema-estado';
             secao.appendChild(a);
         }

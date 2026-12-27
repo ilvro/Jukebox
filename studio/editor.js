@@ -263,12 +263,12 @@ function renderizarEstruturaBase(host, signal) {
 
     const slotSalvamento = el('span', { className: 'studio__status-salvamento', hidden: true, dataset: { studioStatus: 'salvamento' } });
     const inputArquivo = el('input', { type: 'file', accept: '.json,application/json', hidden: true, dataset: { studioEntrada: 'projeto-json' } });
-    const botaoAbrir = botao('abrir-documento', 'Abrir projeto (.json)', () => {
+    const botaoAbrir = botao('abrir-documento', 'Abrir projeto', () => {
         inputArquivo.value = '';
         inputArquivo.click();
     }, signal);
     const inputPacote = el('input', { type: 'file', accept: '.jukebox-studio,.zip,application/zip', hidden: true, dataset: { studioEntrada: 'pacote-studio' } });
-    const botaoImportarPacote = botao('importar-pacote', 'Importar pacote (.jukebox-studio)', () => {
+    const botaoImportarPacote = botao('importar-pacote', 'Importar pacote', () => {
         inputPacote.value = '';
         inputPacote.click();
     }, signal);
@@ -277,9 +277,7 @@ function renderizarEstruturaBase(host, signal) {
     const cabecalho = el('header', { className: 'studio__cabecalho' },
         el('div', { className: 'studio__esquerda' },
             botaoVoltar,
-            el('div', { className: 'studio__identidade' },
-                el('h1', { className: 'studio__titulo', id: 'studio-titulo', textContent: 'Studio' }),
-                el('p', { className: 'studio__subtitulo', textContent: 'Edição e preparação de áudio — a sessão da biblioteca segue preservada.' }))),
+            el('h1', { className: 'studio__titulo', id: 'studio-titulo', textContent: 'Studio' })),
         el('div', { className: 'studio__acoes mc-barra' }, slotSalvamento, inputArquivo, botaoAbrir, inputPacote, botaoImportarPacote, slotEscuta));
 
     const bannerSalvamento = el('div', { className: 'studio__banner-salvamento', hidden: true, dataset: { studioBanner: 'salvamento' } });
@@ -293,16 +291,16 @@ function renderizarEstruturaBase(host, signal) {
         hidden: true,
         dataset: { studioEntrada: 'audio-local' },
     });
-    const botaoImportarAudio = botao('importar-audio', 'Importar áudio (MP3, WAV...)', () => {
+    const botaoImportarAudio = botao('importar-audio', 'Importar áudio', () => {
         inputAudio.value = '';
         inputAudio.click();
     }, signal, 'primario');
-    const botaoNovoVazio = botao('novo-projeto', 'Novo projeto vazio', null, signal);
-    const botaoAbrirInicio = botao('abrir-documento-inicio', 'Abrir projeto (.json)', () => {
+    const botaoNovoVazio = botao('novo-projeto', 'Projeto vazio', null, signal);
+    const botaoAbrirInicio = botao('abrir-documento-inicio', 'Abrir projeto', () => {
         inputArquivo.value = '';
         inputArquivo.click();
     }, signal);
-    const botaoImportarPacoteInicio = botao('importar-pacote-inicio', 'Importar pacote (.jukebox-studio)', () => {
+    const botaoImportarPacoteInicio = botao('importar-pacote-inicio', 'Importar pacote', () => {
         inputPacote.value = '';
         inputPacote.click();
     }, signal);
@@ -310,25 +308,24 @@ function renderizarEstruturaBase(host, signal) {
     const buscaBiblioteca = el('input', {
         type: 'search',
         className: 'mc-campo studio__inicio-busca',
-        attrs: { placeholder: 'Filtrar músicas da biblioteca...', 'aria-label': 'Filtrar músicas da biblioteca' },
+        attrs: { placeholder: 'Buscar música', 'aria-label': 'Filtrar músicas da biblioteca' },
         dataset: { studioEntrada: 'busca-biblioteca' },
     });
     const listaBiblioteca = el('div', { className: 'studio__inicio-lista mc-rolagem', dataset: { studioLista: 'biblioteca' } });
     const secaoBiblioteca = el('div', { className: 'studio__inicio-secao' },
         el('div', { className: 'studio__inicio-secao-cab' },
-            el('h3', { className: 'mc-rot', textContent: 'Músicas da biblioteca' }),
+            el('h3', { className: 'mc-rot', textContent: 'Da biblioteca' }),
             buscaBiblioteca),
         listaBiblioteca);
 
     const statusInicio = el('p', { className: 'studio__inicio-vazio', hidden: true, dataset: { studioStatus: 'inicio' } });
 
     const estadoInicial = el('div', { className: 'studio__estado-inicial' },
-        el('h2', { textContent: 'Começar no Studio' }),
-        el('p', { textContent: 'Escolha uma música da sua biblioteca, importe arquivos de áudio (MP3, WAV, OGG) ou abra um projeto salvo. A biblioteca e o player seguem preservados.' }),
+        el('h2', { textContent: 'O que você quer editar?' }),
+        el('p', { textContent: 'Escolha uma música da biblioteca ou traga um arquivo do computador.' }),
         el('div', { className: 'studio__inicio-acoes' }, inputAudio, botaoImportarAudio, botaoNovoVazio, botaoAbrirInicio, botaoImportarPacoteInicio),
         statusInicio,
-        secaoBiblioteca,
-        el('p', { className: 'studio__dica', textContent: 'Use “← Biblioteca” ou pressione Esc (fora de campos editáveis) para voltar.' }));
+        secaoBiblioteca);
     const slotTimeline = el('div', { className: 'studio__slot-timeline', hidden: true, dataset: { studioSlot: 'timeline' } });
     const corpo = el('section', { className: 'studio__corpo' }, bannerSalvamento, bannerPacote, bannerEscuta, painelDocumento, slotTimeline, estadoInicial);
 
@@ -493,7 +490,7 @@ function baixarBytesOriginais(leitura, nomeArquivo) {
 function rotuloEstadoSalvamento(snap) {
     switch (snap.estado) {
         case ESTADO_SALVAMENTO.SALVO:
-            return snap.revisaoConfirmada > 0 ? `Salvo (rev. ${snap.revisaoConfirmada})` : 'Salvo';
+            return 'Salvo';
         case ESTADO_SALVAMENTO.ALTERADO:
             return 'Alterações não salvas';
         case ESTADO_SALVAMENTO.SALVANDO:
@@ -529,7 +526,7 @@ function blocoLista(classe, titulo, itens, props = {}) {
  */
 function itemFonteAusente(fonteAusente, signal) {
     const inputReligar = el('input', { type: 'file', accept: 'audio/*', hidden: true });
-    const btnReligar = botao('religar-fonte', 'Religar arquivo (por hash)', () => {
+    const btnReligar = botao('religar-fonte', 'Localizar arquivo', () => {
         inputReligar.value = '';
         inputReligar.click();
     }, signal);
@@ -555,7 +552,7 @@ function itemFonteAusente(fonteAusente, signal) {
             montagemAtual.atualizarPainelDocumento();
             return;
         }
-        montagemAtual.mensagemReligacao = `Fonte "${fonteAusente.name}" religada com sucesso pelo hash.`;
+        montagemAtual.mensagemReligacao = `"${fonteAusente.name}" encontrado.`;
         montagemAtual.salvamento.registrarAlteracao(res.projeto, { autosave: false });
         const diagNovo = await abrirProjetoComDiagnostico(
             montagemAtual.repositorio,
@@ -568,7 +565,7 @@ function itemFonteAusente(fonteAusente, signal) {
     }, { signal });
 
     return el('li', {},
-        el('span', { textContent: `${fonteAusente.name} (hash ${fonteAusente.hash.slice(0, 12)}…) ` }),
+        el('span', { textContent: `${fonteAusente.name} ` }),
         inputReligar,
         btnReligar);
 }
@@ -612,19 +609,19 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     const resumo = leitura.resumoInspecao;
     let textoSelo;
     if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.FUTURA) {
-        textoSelo = `Somente leitura · Versão futura (v${leitura.versaoOriginal})`;
+        textoSelo = 'Feito numa versão mais nova do Studio. Dá para ver, mas não editar.';
     } else if (leitura.classificacao === CLASSIFICACAO_DOCUMENTO.INVALIDA) {
-        textoSelo = 'Documento inválido';
+        textoSelo = 'Arquivo com erros';
     } else {
-        textoSelo = `Projeto v${leitura.versaoOriginal} · Revisão ${resumo?.revision ?? 0}`;
+        textoSelo = '';
     }
     painel.append(el('div', { className: 'studio__documento-cabecalho' },
         el('h2', { className: 'studio__documento-titulo', textContent: resumo?.name || nomeArquivo || 'Documento do Studio' }),
-        el('span', {
+        ...(textoSelo ? [el('span', {
             className: `studio__selo studio__selo--${leitura.classificacao}`,
             textContent: textoSelo,
             dataset: { studioSelo: leitura.classificacao },
-        })));
+        })] : [])));
 
     if (leitura.aviso) {
         painel.append(el('p', { className: 'studio__documento-aviso', textContent: leitura.aviso, attrs: { role: 'status' } }));
@@ -646,7 +643,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
             const detalhes = el('details', { className: 'studio__documento-detalhes' },
                 el('summary', {
                     className: 'studio__documento-detalhes-resumo',
-                    textContent: `${resumo.sampleRate ? `${(resumo.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz` : '—'} · ${resumo.totalTracks} pista(s) · Detalhes técnicos`,
+                    textContent: `${resumo.sampleRate ? `${(resumo.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz` : '—'} · ${resumo.totalTracks} ${resumo.totalTracks === 1 ? 'pista' : 'pistas'}`,
                 }),
                 listaMeta);
             painel.append(detalhes);
@@ -658,7 +655,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     if (leitura.avisosDisponibilidade.length > 0) {
         painel.append(blocoLista(
             'studio__documento-disponibilidade',
-            `Avisos de disponibilidade (${leitura.avisosDisponibilidade.length})`,
+            'Áudio que falta',
             leitura.avisosDisponibilidade.map((item) => el('li', { textContent: `${item.caminho} [${item.codigo}]: ${item.mensagem}` }))
         ));
     }
@@ -666,7 +663,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     if (leitura.problemas.length > 0) {
         painel.append(blocoLista(
             'studio__documento-erros',
-            `Erros encontrados (${leitura.problemas.length})`,
+            'O que está errado no arquivo',
             leitura.problemas.map((erro) => el('li', {},
                 el('code', { textContent: erro.caminho }),
                 ' ',
@@ -680,12 +677,12 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     if (montagemAtual && diag?.aberturaParcial) {
         const blocoRec = blocoLista(
             'studio__documento-disponibilidade',
-            `Abertura parcial — ${diag.fontesAusentes.length} fonte(s) ausente(s), ${diag.clipesIndisponiveis.length} clipe(s) indisponível(is)`,
+            diag.fontesAusentes.length === 1 ? 'Falta um arquivo de áudio' : `Faltam ${diag.fontesAusentes.length} arquivos de áudio`,
             diag.fontesAusentes.map((fonte) => itemFonteAusente(fonte, signal)),
             { dataset: { studioBloco: 'abertura-parcial' } }
         );
         blocoRec.children[0].after(textoBanner(
-            diag.prontidaoRender.motivo || 'Renderização bloqueada até religar as mídias ausentes pelo hash. Edição e religação seguem disponíveis.'
+            diag.prontidaoRender.motivo || 'Localize os arquivos para poder publicar.'
         ));
         if (montagemAtual.mensagemReligacao) {
             const msgEl = textoBanner(montagemAtual.mensagemReligacao);
@@ -699,9 +696,9 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     const btnSalvar = botao('salvar-documento', snapSalvamento.escrevendo ? 'Salvando…' : 'Salvar', null, signal, 'destaque');
     btnSalvar.disabled = !(leitura.podeSalvar && snapSalvamento.podeSalvar);
     if (!leitura.podeSalvar) {
-        bloquearBotao(btnSalvar, 'Bloqueado em modo somente leitura ou documento inválido.');
+        bloquearBotao(btnSalvar, 'Este projeto não pode ser alterado.');
     } else if (snapSalvamento.conflito) {
-        bloquearBotao(btnSalvar, 'Resolva o conflito de revisão (recarregar ou salvar como cópia) antes de salvar.');
+        bloquearBotao(btnSalvar, 'Escolha antes qual versão manter.');
     } else {
         btnSalvar.addEventListener('click', () => {
             void salvamento.salvarAgora();
@@ -715,9 +712,9 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
     const btnPublicar = botao('publicar-documento', 'Publicar', null, signal, 'primario');
     btnPublicar.disabled = !leitura.podePublicar || renderBloqueado;
     if (!leitura.podePublicar) {
-        bloquearBotao(btnPublicar, 'Bloqueado em modo somente leitura ou documento inválido.');
+        bloquearBotao(btnPublicar, 'Este projeto não pode ser alterado.');
     } else if (renderBloqueado) {
-        bloquearBotao(btnPublicar, 'Renderização/publicação bloqueada: há mídia necessária ausente. Religue pelo hash primeiro.');
+        bloquearBotao(btnPublicar, 'Falta um arquivo de áudio. Localize-o para publicar.');
     } else {
         btnPublicar.addEventListener('click', () => {
             montagemAtual?.dialogoRender.abrir();
@@ -728,7 +725,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
 
     if (montagemAtual && leitura.documento && !leitura.somenteLeitura && montagemAtual.revisoesAnteriores.length > 0) {
         const revAnterior = montagemAtual.revisoesAnteriores[montagemAtual.revisoesAnteriores.length - 1];
-        barraAcoes.append(botao('restaurar-revisao-anterior', `Restaurar revisão ${revAnterior}`, async () => {
+        barraAcoes.append(botao('restaurar-revisao-anterior', 'Voltar à versão anterior', async () => {
             if (!montagemAtual || !leitura.documento) return;
             await montagemAtual.repositorio.recuperarRevisaoAnterior(leitura.documento.id, revAnterior);
             if (!montagemAtual || signal.aborted) return;
@@ -738,7 +735,7 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
 
     if (montagemAtual && leitura.documento) {
         const docBackup = leitura.documento;
-        barraAcoes.append(botao('exportar-pacote', 'Exportar pacote (.jukebox-studio)', async () => {
+        barraAcoes.append(botao('exportar-pacote', 'Exportar pacote', async () => {
             if (!montagemAtual) return;
             try {
                 // Carga sob demanda: nunca importado no boot.
@@ -763,12 +760,12 @@ function renderizarPainelDocumento(painel, estadoInicial, leitura, nomeArquivo, 
             } catch (erro) {
                 if (signal.aborted) return;
                 montagemAtual?.mostrarBannerPacote([
-                    textoBanner(`Falha ao exportar pacote: ${erro instanceof Error ? erro.message : String(erro)}`),
+                    textoBanner(`Não foi possível exportar. ${erro instanceof Error ? erro.message : String(erro)}`),
                     acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => montagemAtual?.mostrarBannerPacote(), signal)),
                 ], { erro: true, role: 'alert' });
             }
         }, signal));
-        barraAcoes.append(botao('exportar-backup', 'Exportar backup', async () => {
+        barraAcoes.append(botao('exportar-backup', 'Backup', async () => {
             if (!montagemAtual) return;
             const backup = await gerarBackupProjeto({
                 projeto: docBackup,
@@ -821,18 +818,18 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
     /** @param {import('./escuta.js').SnapshotEscuta} snap */
     function renderizarEstado(snap) {
         if (!snap.suportado) {
-            statusEl.textContent = 'Prévia indisponível';
+            statusEl.textContent = 'Sem áudio neste navegador';
             botaoOuvir.textContent = 'Ouvir';
             botaoOuvir.disabled = true;
-            mostrarBanner(textoBanner(snap.mensagem || 'Web Audio não suportado neste navegador.'));
+            mostrarBanner(textoBanner(snap.mensagem || 'Este navegador não consegue tocar áudio aqui.'));
             return;
         }
 
         botaoOuvir.disabled = snap.estado === 'preparando' || snap.fechada;
 
         if (snap.estado === 'pronta') {
-            statusEl.textContent = snap.sessaoAtiva ? 'Prévia privada (simultânea)' : 'Prévia privada pronta';
-            botaoOuvir.textContent = 'Parar prévia';
+            statusEl.textContent = '';
+            botaoOuvir.textContent = 'Parar';
             mostrarBanner();
             return;
         }
@@ -840,16 +837,16 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
         botaoOuvir.textContent = 'Ouvir';
 
         if (snap.estado === 'aguardando-confirmacao') {
-            statusEl.textContent = 'Sessão ativa';
+            statusEl.textContent = '';
             const qtd = snap.faixasSessao;
             mostrarBanner(
-                textoBanner(`A biblioteca está tocando ${qtd} ${qtd === 1 ? 'faixa' : 'faixas'} neste dispositivo. A prévia do Studio usa saída privada e não para nem reduz a sessão automaticamente.`),
+                textoBanner(`${qtd === 1 ? 'Uma faixa da sessão está tocando' : `${qtd} faixas da sessão estão tocando`}. Ouvir o Studio por cima?`),
                 acoesBanner(
                     botao('cancelar-simultaneo', 'Cancelar', () => {
                         montagemAtual?.reproducao.cancelarPendente();
                         escuta.cancelarConfirmacao();
                     }, signal),
-                    botao('confirmar-simultaneo', 'Ouvir simultaneamente', () => {
+                    botao('confirmar-simultaneo', 'Ouvir mesmo assim', () => {
                         // Com um pedido de prévia pendente, confirma e toca; senão só inicia a escuta.
                         if (montagemAtual?.reproducao.temPendente()) void montagemAtual.reproducao.confirmarSimultaneo();
                         else void escuta.iniciar({ permitirSimultaneo: true });
@@ -861,7 +858,7 @@ function ligarControlesEscuta(escuta, slotEscuta, bannerEscuta, signal) {
             return;
         }
 
-        statusEl.textContent = snap.estado === 'preparando' ? 'Preparando prévia…' : 'Silencioso';
+        statusEl.textContent = snap.estado === 'preparando' ? 'Preparando…' : '';
         bannerEscuta.removeAttribute('role');
         mostrarBanner(...(snap.mensagem ? [textoBanner(snap.mensagem)] : []));
     }
@@ -931,10 +928,10 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
             }, signal, 'destaque');
             btnSalvarSair.disabled = Boolean(snap.conflito || snap.somenteLeitura);
             mostrarBanner([
-                textoBanner('Há alterações não salvas neste projeto. Escolha salvar antes de sair, permanecer no Studio ou descartar apenas as alterações não salvas.'),
+                textoBanner('O projeto tem alterações que ainda não foram salvas.'),
                 acoesBanner(
                     botao('saida-ficar', 'Ficar', () => { void salvamento.decidirSaida(ACAO_SAIDA.FICAR); }, signal),
-                    botao('saida-descartar', 'Descartar alterações não salvas', async () => {
+                    botao('saida-descartar', 'Sair sem salvar', async () => {
                         const res = await salvamento.decidirSaida(ACAO_SAIDA.DESCARTAR_E_SAIR);
                         if (res.sair) fecharStudio({ forcar: true });
                     }, signal, 'perigo'),
@@ -946,10 +943,10 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
 
         if (snap.conflito) {
             mostrarBanner([
-                textoBanner(`Conflito de revisão (local: rev. ${snap.conflito.revisaoLocal}, atual no repositório: rev. ${snap.conflito.revisaoAtual}). Suas alterações não foram sobrescritas.`),
+                textoBanner('Este projeto foi salvo em outra janela depois que você abriu. Qual versão fica?'),
                 acoesBanner(
-                    botao('recarregar-conflito', 'Recarregar revisão mais recente', () => { void salvamento.recarregarDoRepositorio(); }, signal),
-                    botao('salvar-copia', 'Salvar como nova cópia', () => { void salvamento.salvarComoCopia(); }, signal, 'destaque')
+                    botao('recarregar-conflito', 'A da outra janela', () => { void salvamento.recarregarDoRepositorio(); }, signal),
+                    botao('salvar-copia', 'Salvar a minha como cópia', () => { void salvamento.salvarComoCopia(); }, signal, 'destaque')
                 ),
             ], { role: 'alertdialog', rotulo: 'Conflito de revisão do projeto' });
             return;
@@ -959,10 +956,10 @@ function ligarControlesSalvamento(salvamento, slotSalvamento, bannerSalvamento, 
             bannerSalvamento.classList.add('studio__banner-salvamento--erro');
             mostrarBanner([
                 textoBanner(snap.erro.quotaEsgotada
-                    ? 'Espaço de armazenamento esgotado. Nenhum dado foi descartado e a revisão anterior foi preservada. Exporte uma cópia de emergência antes de liberar espaço.'
-                    : `Falha ao salvar (${snap.erro.codigo}): ${snap.erro.mensagem}`),
+                    ? 'Acabou o espaço para salvar. Baixe uma cópia do projeto antes de liberar espaço.'
+                    : `Não foi possível salvar. ${snap.erro.mensagem}`),
                 acoesBanner(
-                    botao('exportar-emergencia', 'Exportar cópia de emergência', () => {
+                    botao('exportar-emergencia', 'Baixar cópia', () => {
                         const pacote = salvamento.gerarExportacaoEmergencia();
                         if (pacote) baixarArquivoBinario(pacote.bytes, pacote.nomeArquivo, 'application/json');
                     }, signal, 'destaque')
@@ -1331,7 +1328,7 @@ export function abrirStudio(opcoes = {}) {
         } catch (erro) {
             if (signal.aborted) return;
             mostrarBannerPacote([
-                textoBanner(`Falha ao importar pacote: ${erro instanceof Error ? erro.message : String(erro)}`),
+                textoBanner(`Não foi possível importar. ${erro instanceof Error ? erro.message : String(erro)}`),
                 acoesBanner(botao('fechar-banner-pacote', 'Fechar', () => mostrarBannerPacote(), signal)),
             ], { erro: true, role: 'alert' });
         }
@@ -1434,8 +1431,8 @@ export function abrirStudio(opcoes = {}) {
         transporte,
         reproducao,
         dialogoRender,
-        solo: { ids: solo, aoMudar: () => reproducao.aoEdicao('O solo mudou: a prévia foi pausada. Toque para ouvir com o novo solo.') },
-        mudoPrivado: { ids: mudoPrivado, aoMudar: () => reproducao.aoEdicao('O mudo mudou: a prévia foi pausada. Toque para ouvir com o novo mudo.') },
+        solo: { ids: solo, aoMudar: () => reproducao.aoEdicao('Pausado para trocar o solo. Toque de novo para ouvir.') },
+        mudoPrivado: { ids: mudoPrivado, aoMudar: () => reproducao.aoEdicao('Pausado para trocar o mudo. Toque de novo para ouvir.') },
         decodificador,
         mostrarBannerPacote,
         atualizarPainelDocumento() {
@@ -1505,7 +1502,7 @@ export function abrirStudio(opcoes = {}) {
     inputAudio.addEventListener('change', async () => {
         const arquivos = inputAudio.files ? [...inputAudio.files] : [];
         if (arquivos.length === 0) return;
-        definirStatusInicio(`Carregando ${arquivos.length} arquivo(s) de áudio...`);
+        definirStatusInicio('Carregando…');
         try {
             await criarProjetoDeArquivosAudio(
                 arquivos.map((arquivo) => ({
@@ -1537,8 +1534,8 @@ export function abrirStudio(opcoes = {}) {
             listaBiblioteca.append(el('p', {
                 className: 'studio__inicio-vazio',
                 textContent: termo
-                    ? 'Nenhuma música da biblioteca corresponde ao filtro.'
-                    : 'Nenhuma música carregada na biblioteca ainda. Use “Importar áudio” acima para abrir um MP3/WAV direto do computador.',
+                    ? 'Nada encontrado.'
+                    : 'A biblioteca está vazia.',
             }));
             return;
         }
@@ -1553,13 +1550,13 @@ export function abrirStudio(opcoes = {}) {
             if (nomeArquivoLimpo && nomeArquivoLimpo.replace(/\.[^.]+$/, '').toLowerCase() !== titulo.toLowerCase()) {
                 metaPartes.push(nomeArquivoLimpo);
             }
-            const btnEditar = botao('abrir-musica-biblioteca', 'Editar no Studio', async () => {
-                definirStatusInicio(`Carregando “${titulo}” no Studio...`);
+            const btnEditar = botao('abrir-musica-biblioteca', 'Editar', async () => {
+                definirStatusInicio(`Abrindo “${titulo}”…`);
                 try {
                     await abrirMusicaNoStudio(songId);
                     definirStatusInicio(null);
                 } catch (erro) {
-                    const msg = erro instanceof Error ? erro.message : 'Não foi possível carregar esta música no Studio.';
+                    const msg = erro instanceof Error ? erro.message : 'Não foi possível abrir esta música.';
                     definirStatusInicio(msg, true);
                 }
             }, signal);
@@ -1683,7 +1680,7 @@ export async function criarProjetoDeArquivosAudio(entradas, opcoes = {}) {
             { signal: opcoes.signal }
         );
         if (!reg.entrada.hash) {
-            throw new Error(`“${item.nome}” excedeu o orçamento de leitura do Studio.`);
+            throw new Error(`“${item.nome}” é grande demais para abrir no Studio.`);
         }
         const taxaDetectada = reg.entrada.metadadosVerificados?.sampleRate
             ?? reg.entrada.metadadosDeclarados?.sampleRate

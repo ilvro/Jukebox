@@ -286,7 +286,7 @@ export function montarTimeline(opcoes) {
     // Biblioteca de fontes (à esquerda).
     const biblioteca = marcar(el('aside', 'studio__tl-biblioteca mc-papel mc-papel--leve'), { 'aria-label': 'Fontes do projeto' });
     const listaFontes = el('ul', 'studio__tl-fontes mc-rolagem');
-    biblioteca.append(el('h3', 'studio__tl-titulo mc-rot', 'Fontes'), listaFontes);
+    biblioteca.append(el('h3', 'studio__tl-titulo mc-rot', 'Áudios'), listaFontes);
 
     // Centro: barras, régua e pistas.
     const btnMenos = botao('−', 'Afastar (mais tempo visível)', 'zoom-menos');
@@ -328,7 +328,7 @@ export function montarTimeline(opcoes) {
     faixaSelecao.hidden = true;
     regua.appendChild(faixaSelecao);
 
-    const btnDesfazer = botao('Desfazer', 'Desfazer a última edição (Ctrl+Z)', 'desfazer');
+    const btnDesfazer = botao('Desfazer', 'Desfazer (Ctrl+Z). O histórico vale até fechar o projeto.', 'desfazer');
     const btnRefazer = botao('Refazer', 'Refazer a edição desfeita (Ctrl+Shift+Z ou Ctrl+Y)', 'refazer');
     const btnRecuar = botao('◀ Passo', 'Mover a seleção um passo da régua para trás (Alt+Seta esquerda)', 'mover-tras');
     const btnAvancar = botao('Passo ▶', 'Mover a seleção um passo da régua para frente (Alt+Seta direita)', 'mover-frente');
@@ -383,7 +383,7 @@ export function montarTimeline(opcoes) {
     const inputSelFim = entradaTexto('selecao-fim', 'Fim exclusivo da seleção em quadros', 'numeric');
     const btnSelAplicar = botao('Marcar', 'Marcar o intervalo digitado na régua', 'selecao-aplicar');
     const btnSelLimpar = botao('Limpar', 'Limpar a seleção da régua', 'selecao-limpar');
-    const btnRenderizar = botao('Renderizar…', 'Renderizar o projeto, uma pista, um grupo ou stems em WAV', 'renderizar');
+    const btnRenderizar = botao('Gerar áudio…', 'Renderizar o projeto, uma pista, um grupo ou stems em WAV', 'renderizar');
     const controlesReproducao = [btnTocar, btnParar, rotuloRepetir, rotuloCampo('Seleção início ', inputSelIni), rotuloCampo('fim ', inputSelFim), btnSelAplicar, btnSelLimpar];
     const barraTransporte = barraFerramentas('Reprodução da prévia', controlesReproducao, 'studio__tl-barra-transporte');
     barraTransporte.hidden = !reproducao && !opcoes.aoRenderizar;
@@ -407,7 +407,7 @@ export function montarTimeline(opcoes) {
     detMixer.append(el('summary', 'studio__tl-resumo mc-rot', 'Mixer'), corpoMixer);
     const slotStems = el('div', 'studio__tl-slot-stems');
     const detStems = marcar(el('details', 'studio__tl-painel'), {}, 'stems');
-    detStems.append(el('summary', 'studio__tl-resumo mc-rot', 'Stems sincronizados'), slotStems);
+    detStems.append(el('summary', 'studio__tl-resumo mc-rot', 'Faixas separadas'), slotStems);
     detStems.hidden = !opcoes.painelStems;
     const slotAdaptativa = el('div', 'studio__tl-slot-adaptativa');
     const detAdaptativa = marcar(el('details', 'studio__tl-painel'), {}, 'adaptativa');
@@ -560,9 +560,9 @@ export function montarTimeline(opcoes) {
     }
 
     const MENSAGENS_ONDA = {
-        'na-fila': 'Forma de onda na fila de análise.',
-        analisando: 'Analisando a forma de onda…',
-        bloqueado: 'Forma de onda indisponível: fonte acima das guardas de memória.',
+        'na-fila': 'Desenhando a onda…',
+        analisando: 'Desenhando a onda…',
+        bloqueado: 'Áudio longo demais para mostrar a onda.',
         indisponivel: 'Forma de onda indisponível: mídia não carregada.',
         erro: 'Falha ao analisar a forma de onda.',
         ausente: 'Forma de onda ainda não analisada.',
@@ -777,7 +777,7 @@ export function montarTimeline(opcoes) {
     function renderizarFontes() {
         listaFontes.textContent = '';
         if (projeto.sources.length === 0) {
-            listaFontes.appendChild(el('li', 'studio__tl-vazio', 'Nenhuma fonte no projeto.'));
+            listaFontes.appendChild(el('li', 'studio__tl-vazio', 'Nenhum áudio ainda.'));
             return;
         }
         for (const f of projeto.sources) {
@@ -785,10 +785,10 @@ export function montarTimeline(opcoes) {
             li.dataset.disponibilidade = f.availability;
             const nome = el('span', 'studio__tl-fonte-nome', f.name);
             const meta = el('span', 'studio__tl-fonte-meta',
-                `${formatarQuadroComoTempo(f.projectFrames, projeto.sampleRate)} · ${f.channels} can. · ${f.originalSampleRate} Hz` +
-                (f.availability === 'disponivel' ? '' : ' · indisponível'));
+                `${formatarQuadroComoTempo(f.projectFrames, projeto.sampleRate)} · ${f.channels === 1 ? 'mono' : 'estéreo'}` +
+                (f.availability === 'disponivel' ? '' : ' · arquivo não encontrado'));
             const usos = (projeto.clips.filter((c) => c.sourceId === f.id)).length;
-            const b = botao(`Localizar (${usos})`, `Localizar o primeiro clipe da fonte ${f.name}`, 'localizar-fonte');
+            const b = botao('Ir até o clipe', `Localizar o primeiro clipe da fonte ${f.name}`, 'localizar-fonte');
             b.disabled = usos === 0;
             b.addEventListener('click', () => {
                 const primeiro = projeto.clips
@@ -818,7 +818,7 @@ export function montarTimeline(opcoes) {
             pistas.append(linha, linhaAuto);
         }
         if (projeto.tracks.length === 0) {
-            pistas.appendChild(el('p', 'studio__tl-vazio', 'Nenhuma pista no projeto.'));
+            pistas.appendChild(el('p', 'studio__tl-vazio', 'Nenhuma pista ainda.'));
         }
         pistas.scrollTop = scrollPistas;
     }
@@ -857,12 +857,12 @@ export function montarTimeline(opcoes) {
         corpoProps.textContent = '';
         const c = selecionado ? projeto.clips.find((x) => x.id === selecionado) : null;
         if (!c) {
-            corpoProps.appendChild(el('p', 'studio__tl-vazio', 'Nenhum clipe selecionado. Use as setas na área de pistas.'));
+            corpoProps.appendChild(el('p', 'studio__tl-vazio', 'Selecione um clipe.'));
         } else {
             const taxa = projeto.sampleRate;
             corpoProps.appendChild(el('p', 'studio__tl-propriedade-titulo', rotuloClipe(c)));
             if (selecionados.size > 1) {
-                corpoProps.appendChild(el('p', 'studio__tl-dica', `${selecionados.size} clipes selecionados; os campos abaixo mostram o clipe em foco e só editam com um clipe selecionado.`));
+                corpoProps.appendChild(el('p', 'studio__tl-dica', `${selecionados.size} clipes selecionados. Para editar os valores, deixe só um.`));
             }
             const fim = fimDoIntervalo(c.startFrame, c.durationFrames);
             /** @type {Record<string, string>} */
@@ -889,7 +889,6 @@ export function montarTimeline(opcoes) {
             }, { signal });
             corpoProps.appendChild(ir);
         }
-        if (sessao) corpoProps.appendChild(el('p', 'studio__tl-dica studio__tl-aviso-historico', sessao.aviso));
     }
 
     /** @type {ReturnType<typeof montarMixer> | null} */
@@ -1079,7 +1078,7 @@ export function montarTimeline(opcoes) {
      */
     function executarPlano(plano, rotulo) {
         if (!sessao || !editavel()) {
-            mostrarMensagem('Projeto somente leitura: edição indisponível.', true);
+            mostrarMensagem('Este projeto não pode ser alterado.', true);
             return false;
         }
         if (!plano.ok) {
@@ -1236,7 +1235,7 @@ export function montarTimeline(opcoes) {
         const acao = mapa[e.key];
         if (!acao) return false;
         e.preventDefault();
-        if (!sessao || !editavel()) mostrarMensagem('Projeto somente leitura: edição indisponível.', true);
+        if (!sessao || !editavel()) mostrarMensagem('Este projeto não pode ser alterado.', true);
         else acao();
         return true;
     }

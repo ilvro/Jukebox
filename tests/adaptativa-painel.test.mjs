@@ -130,7 +130,7 @@ test('painel: fonte indisponível e análise desatualizada aparecem marcadas; pr
         assert.match(status[0], /Fonte indisponível/);
         assert.match(status[1], /desatualizada/);
         assert.equal(achar(host, 'analisar')[0].disabled, true, 'não analisa fonte indisponível');
-        assert.ok(achar(host, 'problema').some((p) => /CAMADA_DESALINHADA/.test(p.textContent)));
+        assert.ok(achar(host, 'problema').some((p) => p.dataset.codigo === 'CAMADA_DESALINHADA'));
         assert.equal(statusDaCamada({ sourceId: null }, doc).codigo, 'sem-fonte');
     } finally {
         ac.abort();

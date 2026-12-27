@@ -107,7 +107,7 @@ export function criarSecaoPublicar(opcoes) {
             for (const p of bloqueios) ul.appendChild(el('li', undefined, p.mensagem));
             secao.appendChild(ul);
         }
-        secao.appendChild(el('p', 'studio__ad-dica', 'Gera as camadas e uma mistura estéreo de reserva. A cena toca no Jukebox com o Studio fechado; quem ouve pela mesa online recebe a reserva.'));
+        secao.appendChild(el('p', 'studio__ad-dica', 'A música vira uma cena do Jukebox.'));
 
         const ocupado = emAndamento !== null;
         const ro = opcoes.somenteLeitura() || ocupado;

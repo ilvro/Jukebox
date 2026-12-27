@@ -214,7 +214,7 @@ export function criarZip(entradas, opcoes = {}) {
 /** @param {Uint8Array} bytes @param {DataView} view */
 function localizarEocd(bytes, view) {
     const len = bytes.byteLength;
-    if (len < 22) throw new ErroZip(CODIGOS_ZIP.ZIP_TRUNCADO, 'Arquivo menor que o tamanho mínimo de um ZIP (22 bytes).');
+    if (len < 22) throw new ErroZip(CODIGOS_ZIP.ZIP_TRUNCADO, 'O arquivo não é um pacote do Studio ou está incompleto.');
     const minPos = Math.max(0, len - 22 - MAX_COMENTARIO_EOCD);
     for (let pos = len - 22; pos >= minPos; pos -= 1) {
         if (view.getUint32(pos, true) === ASSINATURA_EOCD && pos + 22 + view.getUint16(pos + 20, true) === len) return pos;

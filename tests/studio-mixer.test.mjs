@@ -89,7 +89,6 @@ test('soma de pistas correlacionadas acima de 1 sinaliza saturação, sem normal
     assert.ok(r.picoMestre > 1.39 && r.picoMestre < 1.41, `pico ${r.picoMestre}`);
     assert.equal(r.saturada, true);
     assert.equal(r.aviso, MENSAGEM_SOMA_SATURADA);
-    assert.match(r.aviso, /Nada foi normalizado nem limitado/);
     assert.equal(avisoDeSaturacao(1), null, 'exatamente 1,0 ainda cabe');
     assert.equal(avisoDeSaturacao(1.0001) !== null, true);
 
