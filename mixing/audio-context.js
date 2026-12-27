@@ -12,6 +12,43 @@ const audioNodes = new Map(); // audio element -> { sourceNode, dryGainNode, wet
 // buffering tail, start-of-track drop, and underruns during normal playback.
 const directTrackVolumes = new Map();
 
+import { vigiarContexto } from './vigia-contexto.mjs';
+
+let vigiaDoContexto = null;
+let contextoVigiado = null;
+
+// algum <audio> do Jukebox está de fato tocando (com ou sem nó Web Audio)
+function algumAudioTocando() {
+    const tocando = audio => audio && !audio.paused && !audio.ended;
+    for (const audio of audioNodes.keys()) if (tocando(audio)) return true;
+    for (const audio of directTrackVolumes.keys()) if (tocando(audio)) return true;
+    return false;
+}
+
+function vigiarContextoAtual() {
+    if (!audioContext || contextoVigiado === audioContext) return;
+    contextoVigiado = audioContext;
+    vigiaDoContexto?.desligar();
+    let armazem = null;
+    try { armazem = globalThis.localStorage ?? null; } catch { armazem = null; }
+    vigiaDoContexto = vigiarContexto({
+        contexto: audioContext,
+        algoTocando: algumAudioTocando,
+        documento: typeof document !== 'undefined' ? document : null,
+        armazem,
+    });
+    if (typeof window !== 'undefined') {
+        window.jukeboxDiagnosticoAudio = () => vigiaDoContexto?.registro() ?? [];
+    }
+}
+
+// Chame antes de suspender o contexto de reprodução de propósito.
+// (Hoje nada no Jukebox suspende esse contexto; o único .suspend() é o do contexto
+// privado da escuta do estúdio.)
+export function marcarSuspensaoPropria() {
+    vigiaDoContexto?.marcarSuspensaoPropria();
+}
+
 // lets a host page (such as the online table shell) hand over its own
 // AudioContext before any song is initialized. The Jukebox page never calls it.
 export function useAudioContext(context) {
@@ -19,6 +56,7 @@ export function useAudioContext(context) {
         throw new Error('A different AudioContext is already in use by the mixing module');
     }
     audioContext = context;
+    vigiarContextoAtual();
 }
 
 function ensureAudioContext() {
@@ -32,6 +70,7 @@ function ensureAudioContext() {
 
         audioContext = new (window.AudioContext || window.webkitAudioContext)(contextOptions);
     }
+    vigiarContextoAtual();
     if (!mainGainNode) {
         mainGainNode = audioContext.createGain();
         mainGainNode.gain.value = masterVolume;
